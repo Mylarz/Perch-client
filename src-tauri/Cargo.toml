@@ -1,0 +1,52 @@
+[package]
+name = "blossom-client"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+name = "blossom_client_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "blossom-client"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-ico", "image-png"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
+futures = "0.3"
+futures-util = "0.3"
+anyhow = "1"
+thiserror = "1"
+keyring = "2"
+open = "5"
+sha1 = "0.10"
+hex = "0.4"
+dirs = "5"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+url = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

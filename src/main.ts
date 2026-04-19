@@ -1,0 +1,209 @@
+// Blossom Client — Main TypeScript SPA Entry Point
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { renderHomePage } from './pages/home';
+import { renderInstancesPage } from './pages/instances';
+import { renderModsPage } from './pages/mods';
+import { renderCosmeticsPage } from './pages/cosmetics';
+import { renderSettingsPage } from './pages/settings';
+import { showToast } from './utils/toast';
+import type { AppConfig } from './types';
+
+// ── State ─────────────────────────────────────────────────────────
+let currentPage = 'home';
+export let appConfig: AppConfig | null = null;
+
+// ── Routing ───────────────────────────────────────────────────────
+const PAGES: Record<string, () => Promise<void>> = {
+  home: async () => renderHomePage(),
+  instances: async () => renderInstancesPage(),
+  mods: async () => renderModsPage(),
+  cosmetics: async () => renderCosmeticsPage(),
+  settings: async () => renderSettingsPage(),
+};
+
+export function navigateTo(page: string) {
+  if (page === currentPage) return;
+
+  // Deactivate old
+  document.getElementById(`page-${currentPage}`)?.classList.remove('active');
+  document.querySelector(`[data-page="${currentPage}"]`)?.classList.remove('active');
+
+  currentPage = page;
+
+  // Activate new
+  document.getElementById(`page-${page}`)?.classList.add('active');
+  document.querySelector(`[data-page="${page}"]`)?.classList.add('active');
+
+  PAGES[page]?.();
+}
+
+// ── Window controls ───────────────────────────────────────────────
+function setupWindowControls() {
+  document.getElementById('btn-minimize')?.addEventListener('click', () =>
+    invoke('cmd_minimize_window')
+  );
+  document.getElementById('btn-maximize')?.addEventListener('click', () =>
+    invoke('cmd_maximize_window')
+  );
+  document.getElementById('btn-close')?.addEventListener('click', () =>
+    invoke('cmd_close_to_tray')
+  );
+}
+
+// ── Navigation ────────────────────────────────────────────────────
+function setupNavigation() {
+  document.querySelectorAll<HTMLElement>('[data-page]').forEach(el => {
+    el.addEventListener('click', e => {
+      e.preventDefault();
+      navigateTo(el.dataset.page!);
+    });
+  });
+
+  document.getElementById('account-badge')?.addEventListener('click', () => {
+    openAuthModal();
+  });
+}
+
+// ── Config loading ────────────────────────────────────────────────
+export async function reloadConfig() {
+  try {
+    appConfig = await invoke<AppConfig>('cmd_get_config');
+    updateAccountDisplay();
+  } catch (e) {
+    console.error('Config load failed:', e);
+  }
+}
+
+function updateAccountDisplay() {
+  if (!appConfig) return;
+  const activeUuid = appConfig.active_account;
+  const account = appConfig.accounts.find(a => a.uuid === activeUuid);
+  const nameEl = document.getElementById('account-name')!;
+  const statusEl = document.getElementById('account-status')!;
+  const avatarEl = document.getElementById('account-avatar')!;
+
+  if (account) {
+    nameEl.textContent = account.username;
+    statusEl.textContent = '● online';
+    avatarEl.textContent = account.username[0].toUpperCase();
+  } else {
+    nameEl.textContent = 'Not logged in';
+    statusEl.textContent = 'Click to login';
+    avatarEl.textContent = '?';
+  }
+}
+
+// ── Auth modal ────────────────────────────────────────────────────
+async function openAuthModal() {
+  const isLoggedIn = !!appConfig?.active_account;
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal">
+      <div class="modal-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
+      <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account'}</div>
+      <div id="auth-step-start">
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;">
+          Click below to generate a device code. You'll be redirected to Microsoft to sign in.
+        </p>
+        <button class="btn btn-primary" id="btn-start-auth" style="width:100%">
+          Generate Login Code
+        </button>
+      </div>
+      <div id="auth-step-code" style="display:none">
+        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">
+          Go to <strong style="color:var(--accent)">microsoft.com/devicelogin</strong> and enter:
+        </p>
+        <div class="device-code-display">
+          <div class="device-code" id="auth-device-code">------</div>
+          <div class="device-code-hint">Waiting for authentication <span class="spinner"></span></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-auth-cancel">Cancel</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+  requestAnimationFrame(() => overlay.classList.add('open'));
+
+  const close = () => {
+    overlay.classList.remove('open');
+    setTimeout(() => overlay.remove(), 300);
+  };
+
+  document.getElementById('btn-auth-cancel')?.addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+
+  document.getElementById('btn-start-auth')?.addEventListener('click', async () => {
+    try {
+      document.getElementById('auth-step-start')!.style.display = 'none';
+      document.getElementById('auth-step-code')!.style.display = 'block';
+
+      const result = await invoke<{user_code: string; verification_url: string; device_code: string; interval: number}>('cmd_start_auth');
+      document.getElementById('auth-device-code')!.textContent = result.user_code;
+    } catch (e: any) {
+      showToast('Auth failed: ' + e, 'error');
+      close();
+    }
+  });
+}
+
+// ── Event listeners ───────────────────────────────────────────────
+async function setupEventListeners() {
+  await listen('launch_status', (event) => {
+    const statusEl = document.getElementById('launch-status');
+    if (statusEl) statusEl.textContent = event.payload as string;
+  });
+
+  await listen('download_progress', (event: any) => {
+    const { downloaded, total, file } = event.payload;
+    const pct = Math.round((downloaded / total) * 100);
+    const fill = document.getElementById('progress-fill');
+    const label = document.getElementById('progress-label');
+    if (fill) (fill as HTMLElement).style.width = `${pct}%`;
+    if (label) label.textContent = `${file} (${downloaded}/${total})`;
+  });
+
+  await listen('game_exited', () => {
+    const btn = document.getElementById('btn-launch') as HTMLButtonElement;
+    if (btn) btn.disabled = false;
+    showToast('Game session ended', 'info');
+    reloadConfig();
+  });
+
+  await listen('auth_success', async () => {
+    const overlay = document.querySelector('.modal-overlay');
+    if (overlay) {
+      overlay.classList.remove('open');
+      setTimeout(() => overlay.remove(), 300);
+    }
+    await reloadConfig();
+    await PAGES['home']();
+    showToast('Microsoft Login Successful!', 'success');
+  });
+
+  await listen('auth_error', (event) => {
+    const overlay = document.querySelector('.modal-overlay');
+    if (overlay) {
+      overlay.classList.remove('open');
+      setTimeout(() => overlay.remove(), 300);
+    }
+    showToast('Login failed: ' + (event.payload as string), 'error');
+  });
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────
+async function init() {
+  setupWindowControls();
+  setupNavigation();
+  await reloadConfig();
+  await setupEventListeners();
+
+  // Render initial page
+  await PAGES['home']();
+}
+
+document.addEventListener('DOMContentLoaded', init);

@@ -1,0 +1,353 @@
+// Microsoft OAuth2 Authentication Module
+// Uses the Microsoft device-code OAuth2 flow for Minecraft account auth
+
+use anyhow::{anyhow, Result};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+use crate::config;
+
+const MS_CLIENT_ID: &str = "00000000402b5328"; // Xbox Live client ID (public)
+const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
+const XBOX_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
+const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
+const MC_AUTH_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
+const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthAccount {
+    pub uuid: String,
+    pub username: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at: u64,
+    pub xuid: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct DeviceCodeResponse {
+    device_code: String,
+    user_code: String,
+    verification_uri: String,
+    expires_in: u64,
+    interval: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_in: u64,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct XboxAuthResponse {
+    #[serde(rename = "Token")]
+    token: String,
+    #[serde(rename = "DisplayClaims")]
+    display_claims: XboxDisplayClaims,
+}
+
+#[derive(Debug, Deserialize)]
+struct XboxDisplayClaims {
+    xui: Vec<XboxXui>,
+}
+
+#[derive(Debug, Deserialize)]
+struct XboxXui {
+    uhs: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MinecraftAuthResponse {
+    access_token: String,
+    expires_in: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct MinecraftProfile {
+    id: String,
+    name: String,
+}
+
+pub struct AuthManager;
+
+impl AuthManager {
+    pub async fn start_device_auth(http: &Client) -> Result<DeviceCodeResponse> {
+        let params = [
+            ("client_id", MS_CLIENT_ID),
+            ("scope", "XboxLive.signin offline_access"),
+        ];
+
+        let res = http
+            .post(format!("{}/devicecode", MS_AUTH_URL))
+            .form(&params)
+            .send()
+            .await?;
+
+        let code: DeviceCodeResponse = res.json().await?;
+        Ok(code)
+    }
+
+    pub async fn poll_device_auth(
+        http: &Client,
+        device_code: &str,
+        interval: u64,
+    ) -> Result<(String, String)> {
+        let params = [
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("client_id", MS_CLIENT_ID),
+            ("device_code", device_code),
+        ];
+
+        loop {
+            tokio::time::sleep(Duration::from_secs(interval)).await;
+
+            let res = http
+                .post(format!("{}/token", MS_AUTH_URL))
+                .form(&params)
+                .send()
+                .await?;
+
+            let token: TokenResponse = res.json().await?;
+
+            if let Some(err) = &token.error {
+                if err == "authorization_pending" {
+                    continue;
+                } else if err == "slow_down" {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    continue;
+                } else {
+                    return Err(anyhow!("Auth error: {}", err));
+                }
+            }
+
+            return Ok((token.access_token, token.refresh_token.unwrap_or_default()));
+        }
+    }
+
+    pub async fn full_auth_flow(
+        http: &Client,
+        ms_access_token: &str,
+        ms_refresh_token: &str,
+    ) -> Result<AuthAccount> {
+        // Step 1: Xbox Live auth
+        let xbox_body = serde_json::json!({
+            "Properties": {
+                "AuthMethod": "RPS",
+                "SiteName": "user.auth.xboxlive.com",
+                "RpsTicket": format!("d={}", ms_access_token)
+            },
+            "RelyingParty": "http://auth.xboxlive.com",
+            "TokenType": "JWT"
+        });
+
+        let xbox_res: XboxAuthResponse = http
+            .post(XBOX_AUTH_URL)
+            .json(&xbox_body)
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        let uhs = xbox_res.display_claims.xui.first()
+            .ok_or_else(|| anyhow!("No Xbox UHS"))?.uhs.clone();
+
+        // Step 2: XSTS token
+        let xsts_body = serde_json::json!({
+            "Properties": {
+                "SandboxId": "RETAIL",
+                "UserTokens": [xbox_res.token]
+            },
+            "RelyingParty": "rp://api.minecraftservices.com/",
+            "TokenType": "JWT"
+        });
+
+        let xsts_res: XboxAuthResponse = http
+            .post(XSTS_AUTH_URL)
+            .json(&xsts_body)
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        // Step 3: Minecraft token
+        let mc_body = serde_json::json!({
+            "identityToken": format!("XBL3.0 x={};{}", uhs, xsts_res.token)
+        });
+
+        let mc_res: MinecraftAuthResponse = http
+            .post(MC_AUTH_URL)
+            .json(&mc_body)
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        // Step 4: Get profile
+        let profile: MinecraftProfile = http
+            .get(MC_PROFILE_URL)
+            .bearer_auth(&mc_res.access_token)
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        let expires_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_secs()
+            + mc_res.expires_in;
+
+        Ok(AuthAccount {
+            uuid: profile.id,
+            username: profile.name,
+            access_token: mc_res.access_token,
+            refresh_token: ms_refresh_token.to_string(),
+            expires_at,
+            xuid: uhs,
+            active: true,
+        })
+    }
+
+    pub async fn refresh_account(http: &Client, account: &AuthAccount) -> Result<AuthAccount> {
+        let params = [
+            ("grant_type", "refresh_token"),
+            ("client_id", MS_CLIENT_ID),
+            ("refresh_token", &account.refresh_token),
+        ];
+
+        let token: TokenResponse = http
+            .post(format!("{}/token", MS_AUTH_URL))
+            .form(&params)
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        if let Some(err) = &token.error {
+            return Err(anyhow!("Refresh error: {}", err));
+        }
+
+        let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
+        Self::full_auth_flow(http, &token.access_token, &refresh).await
+    }
+}
+
+// --- Tauri Commands ---
+
+#[derive(Serialize)]
+pub struct DeviceCodeInfo {
+    pub user_code: String,
+    pub verification_url: String,
+    pub device_code: String,
+    pub interval: u64,
+}
+
+#[tauri::command]
+pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
+    let http = Client::builder()
+        .user_agent("BlossomClient/1.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let code = AuthManager::start_device_auth(&http)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Open browser for user
+    let _ = open::that(&code.verification_uri);
+
+    let info = DeviceCodeInfo {
+        user_code: code.user_code.clone(),
+        verification_url: code.verification_uri.clone(),
+        device_code: code.device_code.clone(),
+        interval: code.interval,
+    };
+
+    // Spawn background polling task
+    let dc = code.device_code.clone();
+    let interval = code.interval;
+    let app_clone = app.clone();
+    let http_clone = http.clone();
+    tauri::async_runtime::spawn(async move {
+        match AuthManager::poll_device_auth(&http_clone, &dc, interval).await {
+            Ok((ms_access, ms_refresh)) => {
+                tracing::info!("Got MS tokens, completing Minecraft auth flow...");
+                match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
+                    Ok(mut account) => {
+                        let mut config = match config::load_config(&app_clone).await {
+                            Ok(c) => c,
+                            Err(_) => config::AppConfig::default(),
+                        };
+                        account.active = true;
+
+                        config.accounts.retain(|a| a.uuid != account.uuid);
+                        config.accounts.push(account.clone());
+                        config.active_account = Some(account.uuid.clone());
+
+                        if let Err(e) = config::save_config(&app_clone, &config).await {
+                            tracing::error!("Auth config save failed: {}", e);
+                            let _ = app_clone.emit("auth_error", format!("Failed to save account: {}", e));
+                        } else {
+                            tracing::info!("Auth complete for {}", account.username);
+                            let _ = app_clone.emit("auth_success", ());
+                        }
+                    }
+                    Err(e) => {
+                        tracing::error!("Full auth flow failed: {}", e);
+                        let _ = app_clone.emit("auth_error", format!("Authentication failed: {}", e));
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!("Auth poll failed: {}", e);
+                let _ = app_clone.emit("auth_error", format!("Login timed out or was cancelled: {}", e));
+            }
+        }
+    });
+
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccount>, String> {
+    let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    Ok(config.accounts)
+}
+
+#[tauri::command]
+pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), String> {
+    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    config.accounts.retain(|a| a.uuid != uuid);
+    config::save_config(&app, &config).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccount, String> {
+    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let account = config.accounts.iter().find(|a| a.uuid == uuid)
+        .cloned()
+        .ok_or("Account not found")?;
+
+    let http = Client::builder()
+        .user_agent("BlossomClient/1.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let refreshed = AuthManager::refresh_account(&http, &account)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    for acc in &mut config.accounts {
+        if acc.uuid == uuid {
+            *acc = refreshed.clone();
+        }
+    }
+
+    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    Ok(refreshed)
+}

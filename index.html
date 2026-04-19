@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blossom Client</title>
+  <meta name="description" content="Blossom — A high-performance Minecraft client launcher with built-in mods and cosmetics." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles/index.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Title bar (custom, since decorations=false) -->
+    <div id="titlebar" data-tauri-drag-region>
+      <div class="titlebar-logo" data-tauri-drag-region>
+        <span class="logo-icon">✿</span>
+        <span class="logo-text">Blossom</span>
+        <span class="logo-tag">Client</span>
+      </div>
+      <div class="titlebar-controls">
+        <button id="btn-minimize" class="titlebar-btn" title="Minimize">─</button>
+        <button id="btn-maximize" class="titlebar-btn" title="Maximize">□</button>
+        <button id="btn-close" class="titlebar-btn close-btn" title="Close to tray">×</button>
+      </div>
+    </div>
+
+    <!-- Main layout -->
+    <div id="layout">
+      <!-- Sidebar -->
+      <nav id="sidebar">
+        <div class="nav-section">
+          <a href="#home" class="nav-item active" data-page="home" id="nav-home">
+            <span class="nav-icon">⚡</span>
+            <span class="nav-label">Launch</span>
+          </a>
+          <a href="#instances" class="nav-item" data-page="instances" id="nav-instances">
+            <span class="nav-icon">◈</span>
+            <span class="nav-label">Instances</span>
+          </a>
+          <a href="#mods" class="nav-item" data-page="mods" id="nav-mods">
+            <span class="nav-icon">◉</span>
+            <span class="nav-label">Mods</span>
+          </a>
+          <a href="#cosmetics" class="nav-item" data-page="cosmetics" id="nav-cosmetics">
+            <span class="nav-icon">◈</span>
+            <span class="nav-label">Cosmetics</span>
+          </a>
+          <a href="#settings" class="nav-item" data-page="settings" id="nav-settings">
+            <span class="nav-icon">⊞</span>
+            <span class="nav-label">Settings</span>
+          </a>
+        </div>
+
+        <div class="sidebar-footer">
+          <div id="account-badge">
+            <div class="account-avatar" id="account-avatar">?</div>
+            <div class="account-info">
+              <span class="account-name" id="account-name">Not logged in</span>
+              <span class="account-status" id="account-status">Click to login</span>
+            </div>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Page content -->
+      <main id="content">
+        <div id="page-home" class="page active"></div>
+        <div id="page-instances" class="page"></div>
+        <div id="page-mods" class="page"></div>
+        <div id="page-cosmetics" class="page"></div>
+        <div id="page-settings" class="page"></div>
+      </main>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

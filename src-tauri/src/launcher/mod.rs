@@ -1,0 +1,775 @@
+// Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
+// Supports Vanilla, Fabric, and Forge with Aikar's JVM flags
+
+use anyhow::{anyhow, Result};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::assets::{self, AssetIndex, AssetObject, download_file_with_hash};
+use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
+use crate::java;
+
+// ─── Mojang API Types ────────────────────────────────────────────────────────
+
+const VERSION_MANIFEST: &str =
+    "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+const FABRIC_LOADER_META: &str =
+    "https://meta.fabricmc.net/v2/versions/loader";
+const FABRIC_PROFILE_URL: &str =
+    "https://meta.fabricmc.net/v2/versions/loader/{MC}/{LOADER}/profile/json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VersionManifest {
+    pub latest: LatestVersions,
+    pub versions: Vec<VersionEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LatestVersions {
+    pub release: String,
+    pub snapshot: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VersionEntry {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub version_type: String,
+    pub url: String,
+    pub sha1: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct VersionProfile {
+    id: String,
+    #[serde(rename = "mainClass")]
+    main_class: String,
+    arguments: Option<Arguments>,
+    #[serde(rename = "minecraftArguments")]
+    minecraft_arguments: Option<String>,
+    libraries: Vec<Library>,
+    #[serde(rename = "assetIndex")]
+    asset_index: AssetIndexMeta,
+    assets: String,
+    #[serde(rename = "javaVersion")]
+    java_version: Option<JavaVersion>,
+    downloads: Option<HashMap<String, Download>>,
+    #[serde(rename = "inheritsFrom")]
+    inherits_from: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Arguments {
+    game: Option<Vec<serde_json::Value>>,
+    jvm: Option<Vec<serde_json::Value>>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct Library {
+    name: String,
+    downloads: Option<LibraryDownloads>,
+    url: Option<String>,
+    rules: Option<Vec<LibraryRule>>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct LibraryDownloads {
+    artifact: Option<Download>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct Download {
+    url: String,
+    sha1: Option<String>,
+    path: Option<String>,
+    size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct LibraryRule {
+    action: String,
+    os: Option<OsRule>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+struct OsRule {
+    name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AssetIndexMeta {
+    id: String,
+    url: String,
+    sha1: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct JavaVersion {
+    #[serde(rename = "majorVersion")]
+    major_version: u8,
+}
+
+#[derive(Debug, Deserialize)]
+struct FabricLoaderVersion {
+    loader: FabricLoader,
+}
+
+#[derive(Debug, Deserialize)]
+struct FabricLoader {
+    version: String,
+}
+
+// ─── Launch Options ───────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LaunchOptions {
+    pub instance_id: String,
+    pub account_uuid: String,
+    pub close_launcher: bool,
+}
+
+// ─── Game Launcher ────────────────────────────────────────────────────────────
+
+pub struct GameLauncher;
+
+impl GameLauncher {
+    pub async fn launch(app: &AppHandle, opts: LaunchOptions) -> Result<()> {
+        let config = crate::config::load_config(app).await?;
+        
+        let instance = config.instances.iter()
+            .find(|i| i.id == opts.instance_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Instance not found: {}", opts.instance_id))?;
+
+        let account = config.accounts.iter()
+            .find(|a| a.uuid == opts.account_uuid)
+            .cloned()
+            .ok_or_else(|| anyhow!("Account not found: {}", opts.account_uuid))?;
+
+        let http = Client::builder()
+            .user_agent("BlossomClient/1.0")
+            .build()?;
+
+        let data_dir = app.path().app_data_dir()?;
+        let game_dir = if let Some(dir) = &instance.game_dir {
+            PathBuf::from(dir)
+        } else {
+            data_dir.join("instances").join(&instance.id)
+        };
+
+        tokio::fs::create_dir_all(&game_dir).await?;
+
+        let _ = app.emit("launch_status", "Resolving version manifest...");
+
+        // ── 1. Resolve version profile ────────────────────────────────────────
+        let mut version_profile = Self::resolve_version_profile(
+            &http, &app, &data_dir, &instance
+        ).await?;
+
+        // ── 2. Download libraries ─────────────────────────────────────────────
+        let _ = app.emit("launch_status", "Downloading libraries...");
+        let libs_dir = data_dir.join("libraries");
+        let classpath = Self::download_libraries(
+            &http, &libs_dir, &version_profile.libraries
+        ).await?;
+
+        // ── 3. Download game JAR ──────────────────────────────────────────────
+        let _ = app.emit("launch_status", "Downloading game JAR...");
+        let versions_dir = data_dir.join("versions");
+        let client_jar = Self::download_client_jar(
+            &http, &versions_dir, &version_profile
+        ).await?;
+
+        // ── 4. Download & verify assets ──────────────────────────────────────
+        let _ = app.emit("launch_status", "Checking assets...");
+        let assets_dir = data_dir.join("assets");
+        Self::ensure_assets(&http, app, &assets_dir, &version_profile.asset_index).await?;
+
+        // ── 5. Inject bundled Blossom mods ───────────────────────────────────
+        let _ = app.emit("launch_status", "Injecting Blossom mods...");
+        let cape_url = config.cosmetics.capes.get(&opts.account_uuid).cloned().unwrap_or_default();
+        Self::inject_blossom_mods(app, &game_dir, &instance.mods, &instance.loader, cape_url).await?;
+
+        // ── 6. Resolve Java ───────────────────────────────────────────────────
+        let _ = app.emit("launch_status", "Resolving Java runtime...");
+        let java_ver = version_profile.java_version.as_ref()
+            .map(|j| j.major_version)
+            .unwrap_or(21);
+        let java_exe = Self::resolve_java(app, &config, java_ver).await?;
+
+        // ── 7. Build classpath ────────────────────────────────────────────────
+        let mut full_classpath = classpath;
+        full_classpath.push(client_jar.to_string_lossy().to_string());
+
+        // Include bundled mod jar in classpath for Fabric
+        if instance.loader == LoaderType::Fabric {
+            let mod_jar = Self::blossom_jar_path(app);
+            if mod_jar.exists() {
+                full_classpath.push(mod_jar.to_string_lossy().to_string());
+            }
+        }
+
+        let cp_sep = if cfg!(target_os = "windows") { ";" } else { ":" };
+        let classpath_str = full_classpath.join(cp_sep);
+
+        // ── 8. Build JVM args (Aikar's flags) ────────────────────────────────
+        let memory_mb = instance.memory_mb;
+        let jvm_args = Self::build_jvm_args(memory_mb, &instance.java_args);
+
+        // ── 9. Build game args ────────────────────────────────────────────────
+        let natives_dir = data_dir.join("natives").join(&instance.version);
+        let game_args = Self::build_game_args(
+            &version_profile,
+            &account,
+            &game_dir,
+            &assets_dir,
+            &natives_dir,
+            &version_profile.asset_index.id,
+        );
+
+        // ── 10. Spawn JVM process ─────────────────────────────────────────────
+        let _ = app.emit("launch_status", "Launching Minecraft...");
+
+        let mut cmd = tokio::process::Command::new(&java_exe);
+        cmd.args(&jvm_args)
+            .arg(format!("-Djava.library.path={}", natives_dir.display()))
+            .arg("-cp").arg(&classpath_str)
+            .arg(&version_profile.main_class)
+            .args(&game_args)
+            .current_dir(&game_dir)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null());
+
+        tracing::info!("Spawning JVM: {} {:?}", java_exe, cmd);
+        let mut child = cmd.spawn()?;
+
+        let _ = app.emit("launch_status", "Game started!");
+
+        // Merge stdout/stderr and emit to frontend
+        let app_clone = app.clone();
+        tokio::spawn(async move {
+            if let Some(stdout) = child.stdout.take() {
+                use tokio::io::{AsyncBufReadExt, BufReader};
+                let mut reader = BufReader::new(stdout).lines();
+                while let Ok(Some(line)) = reader.next_line().await {
+                    let _ = app_clone.emit("game_log", &line);
+                }
+            }
+            let status = child.wait().await;
+            tracing::info!("Game exited: {:?}", status);
+            let _ = app_clone.emit("game_exited", ());
+        });
+
+        Ok(())
+    }
+
+    async fn resolve_version_profile(
+        http: &Client,
+        app: &AppHandle,
+        data_dir: &Path,
+        instance: &Instance,
+    ) -> Result<VersionProfile> {
+        match instance.loader {
+            LoaderType::Vanilla => {
+                Self::fetch_vanilla_profile(http, data_dir, &instance.version).await
+            }
+            LoaderType::Fabric => {
+                Self::fetch_fabric_profile(http, data_dir, &instance.version, &instance.loader_version).await
+            }
+            LoaderType::Forge => {
+                // For Forge, fall back to vanilla for now (full Forge install is complex)
+                Self::fetch_vanilla_profile(http, data_dir, &instance.version).await
+            }
+        }
+    }
+
+    async fn fetch_vanilla_profile(
+        http: &Client,
+        data_dir: &Path,
+        version: &str,
+    ) -> Result<VersionProfile> {
+        let manifest: VersionManifest = http
+            .get(VERSION_MANIFEST)
+            .send().await?.json().await?;
+
+        let entry = manifest.versions.iter()
+            .find(|v| v.id == version)
+            .ok_or_else(|| anyhow!("Version not found: {}", version))?;
+
+        let profile_path = data_dir
+            .join("versions")
+            .join(version)
+            .join(format!("{}.json", version));
+
+        let profile_json = if profile_path.exists() {
+            tokio::fs::read_to_string(&profile_path).await?
+        } else {
+            let json = http.get(&entry.url).send().await?.text().await?;
+            if let Some(parent) = profile_path.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::write(&profile_path, &json).await?;
+            json
+        };
+
+        Ok(serde_json::from_str(&profile_json)?)
+    }
+
+    async fn fetch_fabric_profile(
+        http: &Client,
+        data_dir: &Path,
+        mc_version: &str,
+        loader_version: &Option<String>,
+    ) -> Result<VersionProfile> {
+        // Get latest Fabric loader version if not specified
+        let loader_ver = if let Some(v) = loader_version {
+            v.clone()
+        } else {
+            let loaders: Vec<FabricLoaderVersion> = http
+                .get(format!("{}/{}", FABRIC_LOADER_META, mc_version))
+                .send().await?.json().await?;
+            loaders.first()
+                .ok_or_else(|| anyhow!("No Fabric loaders for {}", mc_version))?
+                .loader.version.clone()
+        };
+
+        let profile_url = FABRIC_PROFILE_URL
+            .replace("{MC}", mc_version)
+            .replace("{LOADER}", &loader_ver);
+
+        let profile_path = data_dir
+            .join("versions")
+            .join(format!("fabric-loader-{}-{}", loader_ver, mc_version))
+            .join(format!("fabric-loader-{}-{}.json", loader_ver, mc_version));
+
+        let profile_json = if profile_path.exists() {
+            tokio::fs::read_to_string(&profile_path).await?
+        } else {
+            let json = http.get(&profile_url).send().await?.text().await?;
+            if let Some(parent) = profile_path.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::write(&profile_path, &json).await?;
+            json
+        };
+
+        // Fabric profile inherits from vanilla — merge them
+        let mut fabric: VersionProfile = serde_json::from_str(&profile_json)?;
+        if let Some(inherits) = &fabric.inherits_from.clone() {
+            let vanilla = Self::fetch_vanilla_profile(http, data_dir, inherits).await?;
+            // Merge vanilla libraries into fabric
+            fabric.libraries.extend(vanilla.libraries);
+            // Use vanilla downloads for client jar
+            if fabric.downloads.is_none() {
+                fabric.downloads = vanilla.downloads;
+            }
+            fabric.java_version = fabric.java_version.or(vanilla.java_version);
+            // Use vanilla assets
+            if fabric.assets.is_empty() {
+                fabric.assets = vanilla.assets;
+            }
+            fabric.asset_index = vanilla.asset_index;
+        }
+
+        Ok(fabric)
+    }
+
+    async fn download_libraries(
+        http: &Client,
+        libs_dir: &Path,
+        libraries: &[Library],
+    ) -> Result<Vec<String>> {
+        let mut classpath = Vec::new();
+        let mut handles = Vec::new();
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+
+        for lib in libraries {
+            // Check OS rules
+            if !Self::library_applies(lib) {
+                continue;
+            }
+
+            if let Some(dl) = &lib.downloads {
+                if let Some(artifact) = &dl.artifact {
+                    let path_str = artifact.path.as_deref()
+                        .unwrap_or("")
+                        .to_string();
+                    if path_str.is_empty() {
+                        continue;
+                    }
+                    let lib_path = libs_dir.join(&path_str);
+                    classpath.push(lib_path.to_string_lossy().to_string());
+
+                    let http = http.clone();
+                    let url = artifact.url.clone();
+                    let hash = artifact.sha1.clone();
+                    let sem = sem.clone();
+
+                    handles.push(tokio::spawn(async move {
+                        let _permit = sem.acquire().await.unwrap();
+                        download_file_with_hash(&http, &url, &lib_path, hash.as_deref()).await
+                    }));
+                }
+            } else if let Some(url) = &lib.url {
+                // Maven-style lib with url base
+                let maven_path = Self::maven_path(&lib.name);
+                let lib_path = libs_dir.join(&maven_path);
+                let full_url = format!("{}{}", url, maven_path);
+                classpath.push(lib_path.to_string_lossy().to_string());
+
+                let http = http.clone();
+                let sem = sem.clone();
+                handles.push(tokio::spawn(async move {
+                    let _permit = sem.acquire().await.unwrap();
+                    download_file_with_hash(&http, &full_url, &lib_path, None).await
+                }));
+            }
+        }
+
+        for h in handles {
+            if let Err(e) = h.await? {
+                tracing::warn!("Library download error: {}", e);
+            }
+        }
+
+        Ok(classpath)
+    }
+
+    fn library_applies(lib: &Library) -> bool {
+        let rules = match &lib.rules {
+            Some(r) => r,
+            None => return true,
+        };
+
+        let current_os = if cfg!(target_os = "windows") { "windows" }
+            else if cfg!(target_os = "macos") { "osx" }
+            else { "linux" };
+
+        let mut allow = false;
+        for rule in rules {
+            match rule.action.as_str() {
+                "allow" => {
+                    if let Some(os) = &rule.os {
+                        if os.name.as_deref() == Some(current_os) {
+                            allow = true;
+                        }
+                    } else {
+                        allow = true;
+                    }
+                }
+                "disallow" => {
+                    if let Some(os) = &rule.os {
+                        if os.name.as_deref() == Some(current_os) {
+                            allow = false;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        allow
+    }
+
+    fn maven_path(name: &str) -> String {
+        // "net.fabricmc:fabric-loader:0.15.0" → "net/fabricmc/fabric-loader/0.15.0/fabric-loader-0.15.0.jar"
+        let parts: Vec<&str> = name.splitn(3, ':').collect();
+        if parts.len() < 3 {
+            return String::new();
+        }
+        let group = parts[0].replace('.', "/");
+        let artifact = parts[1];
+        let version = parts[2];
+        format!("{}/{}/{}/{}-{}.jar", group, artifact, version, artifact, version)
+    }
+
+    async fn download_client_jar(
+        http: &Client,
+        versions_dir: &Path,
+        profile: &VersionProfile,
+    ) -> Result<PathBuf> {
+        let jar_path = versions_dir
+            .join(&profile.id)
+            .join(format!("{}.jar", profile.id));
+
+        if let Some(downloads) = &profile.downloads {
+            if let Some(client) = downloads.get("client") {
+                download_file_with_hash(
+                    http,
+                    &client.url,
+                    &jar_path,
+                    client.sha1.as_deref(),
+                )
+                .await?;
+            }
+        }
+
+        Ok(jar_path)
+    }
+
+    async fn ensure_assets(
+        http: &Client,
+        app: &AppHandle,
+        assets_dir: &Path,
+        meta: &AssetIndexMeta,
+    ) -> Result<()> {
+        let index_path = assets_dir.join("indexes").join(format!("{}.json", meta.id));
+
+        let index_json = if index_path.exists() {
+            tokio::fs::read_to_string(&index_path).await?
+        } else {
+            let json = http.get(&meta.url).send().await?.text().await?;
+            if let Some(parent) = index_path.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::write(&index_path, &json).await?;
+            json
+        };
+
+        let index: AssetIndex = serde_json::from_str(&index_json)?;
+        assets::download_assets(app, assets_dir, &index).await
+    }
+
+    async fn inject_blossom_mods(
+        app: &AppHandle,
+        game_dir: &Path,
+        mods_config: &ModConfig,
+        loader: &LoaderType,
+        cape_url: String,
+    ) -> Result<()> {
+        if *loader != LoaderType::Fabric {
+            return Ok(()); // Only inject for Fabric instances
+        }
+
+        let mods_dir = game_dir.join("mods");
+        tokio::fs::create_dir_all(&mods_dir).await?;
+
+        let blossom_jar = Self::blossom_jar_path(app);
+        if blossom_jar.exists() {
+            let dest = mods_dir.join("blossom-client-mod.jar");
+            tokio::fs::copy(&blossom_jar, &dest).await?;
+        } else {
+            tracing::warn!("Blossom mod JAR not found at {:?}", blossom_jar);
+        }
+
+        // Write mod config JSON so the Fabric mod knows which modules to enable
+        let mod_config_path = game_dir.join("config").join("blossom.json");
+        if let Some(parent) = mod_config_path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        
+        #[derive(Serialize)]
+        struct InstanceBlossomConfig<'a> {
+            #[serde(rename = "freeCamera")]
+            free_camera: bool,
+            #[serde(rename = "cpsCounter")]
+            cps_counter: bool,
+            #[serde(rename = "comboCounter")]
+            combo_counter: bool,
+            #[serde(rename = "reachDisplay")]
+            reach_display: bool,
+            fullbright: bool,
+            #[serde(rename = "keystrokesHud")]
+            keystrokes_hud: bool,
+            #[serde(rename = "fpsTpsDisplay")]
+            fps_tps_display: bool,
+            #[serde(rename = "capeUrl")]
+            cape_url: &'a str,
+        }
+
+        let instance_config = InstanceBlossomConfig {
+            free_camera: mods_config.free_camera,
+            cps_counter: mods_config.cps_counter,
+            combo_counter: mods_config.combo_counter,
+            reach_display: mods_config.reach_display,
+            fullbright: mods_config.fullbright,
+            keystrokes_hud: mods_config.keystrokes_hud,
+            fps_tps_display: mods_config.fps_tps_display,
+            cape_url: &cape_url,
+        };
+
+        let config_json = serde_json::to_string_pretty(&instance_config)?;
+        tokio::fs::write(&mod_config_path, config_json).await?;
+
+        Ok(())
+    }
+
+    fn blossom_jar_path(app: &AppHandle) -> PathBuf {
+        // The bundled mod JAR is shipped inside the Tauri resources
+        app.path().resource_dir()
+            .unwrap_or_default()
+            .join("resources")
+            .join("blossom-client-mod.jar")
+    }
+
+    async fn resolve_java(
+        app: &AppHandle,
+        config: &AppConfig,
+        required_version: u8,
+    ) -> Result<String> {
+        // 1. Use explicitly configured path
+        if let Some(path) = &config.java_path {
+            if !path.is_empty() && tokio::fs::metadata(path).await.is_ok() {
+                return Ok(path.clone());
+            }
+        }
+
+        // 2. Detect from system
+        let installs = java::detect_java().await;
+        for install in &installs {
+            let major: u8 = install.version
+                .split('.')
+                .next()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            if major >= required_version {
+                return Ok(install.path.clone());
+            }
+        }
+
+        // 3. Auto-download
+        tracing::info!("No suitable Java found, downloading Java {}", required_version);
+        let path = java::download_java(app, required_version).await?;
+        Ok(path)
+    }
+
+    fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
+        let mut args = vec![
+            format!("-Xms{}M", memory_mb / 2),
+            format!("-Xmx{}M", memory_mb),
+            // ── Aikar's JVM Flags ──────────────────────────────────────────────
+            "-XX:+UseG1GC".to_string(),
+            "-XX:+ParallelRefProcEnabled".to_string(),
+            "-XX:MaxGCPauseMillis=200".to_string(),
+            "-XX:+UnlockExperimentalVMOptions".to_string(),
+            "-XX:+DisableExplicitGC".to_string(),
+            "-XX:+AlwaysPreTouch".to_string(),
+            "-XX:G1NewSizePercent=30".to_string(),
+            "-XX:G1MaxNewSizePercent=40".to_string(),
+            "-XX:G1HeapRegionSize=8M".to_string(),
+            "-XX:G1ReservePercent=20".to_string(),
+            "-XX:G1HeapWastePercent=5".to_string(),
+            "-XX:G1MixedGCCountTarget=4".to_string(),
+            "-XX:InitiatingHeapOccupancyPercent=15".to_string(),
+            "-XX:G1MixedGCLiveThresholdPercent=90".to_string(),
+            "-XX:G1RSetUpdatingPauseTimePercent=5".to_string(),
+            "-XX:SurvivorRatio=32".to_string(),
+            "-XX:+PerfDisableSharedMem".to_string(),
+            "-XX:MaxTenuringThreshold=1".to_string(),
+            "-Dusing.aikars.flags=https://mcflags.emc.gs".to_string(),
+            "-Daikars.new.flags=true".to_string(),
+        ];
+
+        if let Some(extra) = extra_args {
+            for arg in extra.split_whitespace() {
+                args.push(arg.to_string());
+            }
+        }
+
+        args
+    }
+
+    fn build_game_args(
+        profile: &VersionProfile,
+        account: &crate::auth::AuthAccount,
+        game_dir: &Path,
+        assets_dir: &Path,
+        natives_dir: &Path,
+        asset_index_name: &str,
+    ) -> Vec<String> {
+        let replacements: HashMap<&str, String> = [
+            ("${auth_player_name}", account.username.clone()),
+            ("${version_name}", profile.id.clone()),
+            ("${game_directory}", game_dir.to_string_lossy().to_string()),
+            ("${assets_root}", assets_dir.to_string_lossy().to_string()),
+            ("${assets_index_name}", asset_index_name.to_string()),
+            ("${auth_uuid}", account.uuid.clone()),
+            ("${auth_access_token}", account.access_token.clone()),
+            ("${user_type}", "msa".to_string()),
+            ("${version_type}", "release".to_string()),
+            ("${natives_directory}", natives_dir.to_string_lossy().to_string()),
+            ("${launcher_name}", "BlossomClient".to_string()),
+            ("${launcher_version}", "1.0.0".to_string()),
+        ]
+        .into_iter()
+        .collect();
+
+        let mut args = Vec::new();
+
+        if let Some(arguments) = &profile.arguments {
+            if let Some(game) = &arguments.game {
+                for arg in game {
+                    match arg {
+                        serde_json::Value::String(s) => {
+                            args.push(Self::replace_vars(s, &replacements));
+                        }
+                        _ => {} // Skip conditional args for now
+                    }
+                }
+            }
+        } else if let Some(mc_args) = &profile.minecraft_arguments {
+            for part in mc_args.split_whitespace() {
+                args.push(Self::replace_vars(part, &replacements));
+            }
+        }
+
+        args
+    }
+
+    fn replace_vars(s: &str, vars: &HashMap<&str, String>) -> String {
+        let mut result = s.to_string();
+        for (k, v) in vars {
+            result = result.replace(k, v);
+        }
+        result
+    }
+}
+
+// ─── Tauri Commands ───────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn cmd_launch_game(app: AppHandle, opts: LaunchOptions) -> Result<(), String> {
+    GameLauncher::launch(&app, opts).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn cmd_get_versions() -> Result<VersionManifest, String> {
+    let http = Client::builder().user_agent("BlossomClient/1.0").build()
+        .map_err(|e| e.to_string())?;
+    http.get(VERSION_MANIFEST)
+        .send().await.map_err(|e| e.to_string())?
+        .json::<VersionManifest>().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> {
+    let config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    Ok(config.instances)
+}
+
+#[tauri::command]
+pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    config.instances.push(instance);
+    crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
+    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    config.instances.retain(|i| i.id != id);
+    crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    if let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) {
+        *existing = instance;
+    }
+    crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
+}

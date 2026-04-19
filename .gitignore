@@ -1,0 +1,14 @@
+node_modules/
+dist/
+releases/
+src-tauri/target/
+target/
+.cargo/registry/
+mod/.gradle/
+mod/build/
+mod/run/
+*.log
+*.lock~
+.env
+App_Icon_square.png
+.claude/
