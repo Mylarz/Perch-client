@@ -1,1 +1,1 @@
-{}
+{"auth-window":{"identifier":"auth-window","description":"Capabilities for the Microsoft auth popup window","local":true,"windows":["msa-auth"],"permissions":["core:default"]},"default":{"identifier":"default","description":"Default capabilities for the main launcher window","local":true,"windows":["main"],"permissions":["core:default","shell:allow-open","fs:default","fs:allow-read-file","fs:allow-write-file","fs:allow-mkdir","fs:allow-read-dir","fs:allow-exists","fs:allow-remove","dialog:default","notification:default"]}}

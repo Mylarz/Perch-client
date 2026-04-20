@@ -105,19 +105,18 @@ async function openAuthModal() {
       <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account'}</div>
       <div id="auth-step-start">
         <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;">
-          Click below to generate a device code. You'll be redirected to Microsoft to sign in.
+          A Microsoft login window will open. Sign in there to connect your account.
         </p>
         <button class="btn btn-primary" id="btn-start-auth" style="width:100%">
-          Generate Login Code
+          Sign in with Microsoft
         </button>
       </div>
-      <div id="auth-step-code" style="display:none">
-        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">
-          Go to <strong style="color:var(--accent)">microsoft.com/devicelogin</strong> and enter:
+      <div id="auth-step-waiting" style="display:none">
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;text-align:center;">
+          A Microsoft login window has opened.<br>Complete sign-in there to continue.
         </p>
-        <div class="device-code-display">
-          <div class="device-code" id="auth-device-code">------</div>
-          <div class="device-code-hint">Waiting for authentication <span class="spinner"></span></div>
+        <div style="text-align:center;color:var(--text-secondary);font-size:12px;">
+          Waiting for authentication <span class="spinner"></span>
         </div>
       </div>
       <div class="modal-footer">
@@ -140,10 +139,8 @@ async function openAuthModal() {
   document.getElementById('btn-start-auth')?.addEventListener('click', async () => {
     try {
       document.getElementById('auth-step-start')!.style.display = 'none';
-      document.getElementById('auth-step-code')!.style.display = 'block';
-
-      const result = await invoke<{user_code: string; verification_url: string; device_code: string; interval: number}>('cmd_start_auth');
-      document.getElementById('auth-device-code')!.textContent = result.user_code;
+      document.getElementById('auth-step-waiting')!.style.display = 'block';
+      await invoke('cmd_start_auth');
     } catch (e: any) {
       showToast('Auth failed: ' + e, 'error');
       close();

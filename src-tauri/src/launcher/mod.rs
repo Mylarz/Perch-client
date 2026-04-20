@@ -53,7 +53,8 @@ struct VersionProfile {
     minecraft_arguments: Option<String>,
     libraries: Vec<Library>,
     #[serde(rename = "assetIndex")]
-    asset_index: AssetIndexMeta,
+    asset_index: Option<AssetIndexMeta>,
+    #[serde(default)]
     assets: String,
     #[serde(rename = "javaVersion")]
     java_version: Option<JavaVersion>,
@@ -187,7 +188,9 @@ impl GameLauncher {
         // ── 4. Download & verify assets ──────────────────────────────────────
         let _ = app.emit("launch_status", "Checking assets...");
         let assets_dir = data_dir.join("assets");
-        Self::ensure_assets(&http, app, &assets_dir, &version_profile.asset_index).await?;
+        let asset_meta = version_profile.asset_index.as_ref()
+            .ok_or_else(|| anyhow!("Version profile is missing assetIndex (vanilla merge may have failed)"))?;
+        Self::ensure_assets(&http, app, &assets_dir, asset_meta).await?;
 
         // ── 5. Inject bundled Blossom mods ───────────────────────────────────
         let _ = app.emit("launch_status", "Injecting Blossom mods...");
@@ -205,12 +208,10 @@ impl GameLauncher {
         let mut full_classpath = classpath;
         full_classpath.push(client_jar.to_string_lossy().to_string());
 
-        // Include bundled mod jar in classpath for Fabric
-        if instance.loader == LoaderType::Fabric {
+        // Include bundled mod jar in classpath for Fabric (only if valid)
+        if instance.loader == LoaderType::Fabric && Self::blossom_jar_valid(app).await {
             let mod_jar = Self::blossom_jar_path(app);
-            if mod_jar.exists() {
-                full_classpath.push(mod_jar.to_string_lossy().to_string());
-            }
+            full_classpath.push(mod_jar.to_string_lossy().to_string());
         }
 
         let cp_sep = if cfg!(target_os = "windows") { ";" } else { ":" };
@@ -222,13 +223,16 @@ impl GameLauncher {
 
         // ── 9. Build game args ────────────────────────────────────────────────
         let natives_dir = data_dir.join("natives").join(&instance.version);
+        let asset_index_id = version_profile.asset_index.as_ref()
+            .map(|a| a.id.as_str())
+            .unwrap_or(&instance.version);
         let game_args = Self::build_game_args(
             &version_profile,
             &account,
             &game_dir,
             &assets_dir,
             &natives_dir,
-            &version_profile.asset_index.id,
+            asset_index_id,
         );
 
         // ── 10. Spawn JVM process ─────────────────────────────────────────────
@@ -373,7 +377,9 @@ impl GameLauncher {
             if fabric.assets.is_empty() {
                 fabric.assets = vanilla.assets;
             }
-            fabric.asset_index = vanilla.asset_index;
+            if fabric.asset_index.is_none() {
+                fabric.asset_index = vanilla.asset_index;
+            }
         }
 
         Ok(fabric)
@@ -549,11 +555,13 @@ impl GameLauncher {
         tokio::fs::create_dir_all(&mods_dir).await?;
 
         let blossom_jar = Self::blossom_jar_path(app);
-        if blossom_jar.exists() {
-            let dest = mods_dir.join("blossom-client-mod.jar");
+        let dest = mods_dir.join("blossom-client-mod.jar");
+        // Always remove any previously-copied (potentially corrupt) jar first
+        let _ = tokio::fs::remove_file(&dest).await;
+        if Self::blossom_jar_valid(app).await {
             tokio::fs::copy(&blossom_jar, &dest).await?;
         } else {
-            tracing::warn!("Blossom mod JAR not found at {:?}", blossom_jar);
+            tracing::warn!("Blossom mod JAR missing or invalid at {:?} — skipping mod injection", blossom_jar);
         }
 
         // Write mod config JSON so the Fabric mod knows which modules to enable
@@ -599,11 +607,29 @@ impl GameLauncher {
     }
 
     fn blossom_jar_path(app: &AppHandle) -> PathBuf {
-        // The bundled mod JAR is shipped inside the Tauri resources
         app.path().resource_dir()
             .unwrap_or_default()
             .join("resources")
             .join("blossom-client-mod.jar")
+    }
+
+    async fn blossom_jar_valid(app: &AppHandle) -> bool {
+        let path = Self::blossom_jar_path(app);
+        // Valid JARs (ZIP files) start with "PK" magic bytes and are non-trivially sized
+        if let Ok(meta) = tokio::fs::metadata(&path).await {
+            if meta.len() < 1024 {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        if let Ok(mut f) = tokio::fs::File::open(&path).await {
+            use tokio::io::AsyncReadExt;
+            let mut magic = [0u8; 2];
+            matches!(f.read_exact(&mut magic).await, Ok(_)) && magic == [0x50, 0x4B] // "PK"
+        } else {
+            false
+        }
     }
 
     async fn resolve_java(
