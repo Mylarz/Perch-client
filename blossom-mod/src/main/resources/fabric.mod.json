@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "blossom-client",
+  "version": "${version}",
+  "name": "Blossom Client",
+  "description": "Built-in HUD, camera, and visual features for Blossom Client",
+  "authors": [ "Blossom" ],
+  "contact": {},
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [ "com.blossom.client.BlossomClient" ]
+  },
+  "mixins": [ "blossom-client.mixins.json" ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
