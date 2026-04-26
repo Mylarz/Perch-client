@@ -42,6 +42,14 @@ public class BlossomConfig {
         return defaults;
     }
 
+    /** Save current state back to blossom.json in the game's config directory. */
+    public void save() {
+        Path configFile = FabricLoader.getInstance()
+            .getConfigDir()
+            .resolve("blossom.json");
+        save(configFile);
+    }
+
     private void save(Path path) {
         try {
             Files.createDirectories(path.getParent());
@@ -51,7 +59,7 @@ public class BlossomConfig {
         } catch (Exception ignored) {}
     }
 
-    // Fix import — needs to re-import
+    // Shadow logger to avoid circular dependency with main entrypoint
     private static class BlossomClient {
         static final org.slf4j.Logger LOGGER =
             org.slf4j.LoggerFactory.getLogger("blossom-client");

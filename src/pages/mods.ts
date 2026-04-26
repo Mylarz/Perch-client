@@ -31,7 +31,7 @@ export async function renderModsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title"><span class="title-icon">◉</span> Mods</h1>
-      <div class="page-subtitle">Configure bundled mods per instance</div>
+      <div class="page-subtitle">Configure bundled modules per instance</div>
     </div>
 
     ${instances.length === 0 ? `
@@ -39,23 +39,19 @@ export async function renderModsPage() {
         No instances found. Create one in the Instances tab first.
       </div>
     ` : `
-      <!-- Instance picker -->
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
-        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.1em">Instance:</span>
-        <select class="select-field" id="mod-instance-select">
+        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.1em;flex-shrink:0">Instance</span>
+        <select class="select-field" id="mod-instance-select" style="flex:1;max-width:300px">
           ${instances.map(i => `<option value="${i.id}">${i.name} · ${i.version}</option>`).join('')}
         </select>
         <button class="btn btn-primary" id="btn-save-mods" style="margin-left:auto">Save Changes</button>
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
-        <!-- Mod toggles -->
         <div>
           <div class="panel-title" style="margin-bottom:12px">Modules</div>
           <div id="mod-toggles"></div>
         </div>
-
-        <!-- Keybind editor -->
         <div>
           <div class="panel-title" style="margin-bottom:12px">Keybinds</div>
           <div id="keybind-editor"></div>
@@ -76,7 +72,6 @@ export async function renderModsPage() {
   });
 
   document.getElementById('btn-save-mods')?.addEventListener('click', saveMods);
-
   refreshModUI();
 }
 
@@ -87,7 +82,6 @@ function getSelectedInstance(): Instance | null {
 function refreshModUI() {
   const inst = getSelectedInstance();
   if (!inst) return;
-
   renderToggles(inst.mods);
   renderKeybinds(inst.keybinds);
 }
@@ -101,7 +95,7 @@ function renderToggles(mods: ModConfig) {
       <div class="toggle-row">
         <div class="toggle-info">
           <div class="toggle-name">
-            <span style="color:var(--accent);margin-right:6px">${meta.icon}</span>${meta.name}
+            <span style="color:var(--accent);margin-right:6px;font-size:12px">${meta.icon}</span>${meta.name}
           </div>
           <div class="toggle-desc">${meta.desc}</div>
         </div>
@@ -119,18 +113,16 @@ function renderKeybinds(keybinds: KeybindConfig) {
   container.innerHTML = (Object.keys(KEYBIND_META) as (keyof KeybindConfig)[]).map(key => {
     const meta = KEYBIND_META[key];
     const current = keybinds[key];
-    const displayKey = formatKeyName(current);
     return `
       <div class="keybind-row">
         <span class="keybind-name">${meta.name}</span>
         <button class="keybind-key" id="keybind-${key}" data-binding="${key}" data-value="${current}">
-          ${displayKey}
+          ${formatKeyName(current)}
         </button>
       </div>
     `;
   }).join('');
 
-  // Attach keybind listeners
   (Object.keys(KEYBIND_META) as (keyof KeybindConfig)[]).forEach(key => {
     const btn = document.getElementById(`keybind-${key}`)!;
     btn.addEventListener('click', () => startListening(key, btn));
@@ -138,7 +130,7 @@ function renderKeybinds(keybinds: KeybindConfig) {
 }
 
 function startListening(key: string, btn: HTMLElement) {
-  if (listeningFor) return; // Already listening
+  if (listeningFor) return;
   listeningFor = key;
   btn.textContent = '[ press key ]';
   btn.classList.add('listening');
@@ -160,7 +152,6 @@ function formatKeyName(keyId: string): string {
   return keyId
     .replace('key.keyboard.', '')
     .toUpperCase()
-    .replace('SPACE', 'SPACE')
     .replace('LEFT', 'L-')
     .replace('RIGHT', 'R-');
 }
@@ -169,14 +160,12 @@ async function saveMods() {
   const inst = getSelectedInstance();
   if (!inst) return;
 
-  // Collect toggle states
   const mods: ModConfig = {} as ModConfig;
   (Object.keys(MOD_META) as (keyof ModConfig)[]).forEach(key => {
     const el = document.getElementById(`mod-toggle-${key}`) as HTMLInputElement;
     mods[key] = el?.checked ?? false;
   });
 
-  // Collect keybind states
   const keybinds: KeybindConfig = {} as KeybindConfig;
   (Object.keys(KEYBIND_META) as (keyof KeybindConfig)[]).forEach(key => {
     const el = document.getElementById(`keybind-${key}`) as HTMLButtonElement;

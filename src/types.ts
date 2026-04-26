@@ -39,6 +39,8 @@ export interface Instance {
   keybinds: KeybindConfig;
   java_args: string | null;
   memory_mb: number;
+  /** Paths to user-added .jar mods */
+  custom_mods: string[];
 }
 
 export interface CosmeticsConfig {
@@ -50,6 +52,7 @@ export interface LauncherSettings {
   auto_update: boolean;
   discord_rpc: boolean;
   theme: string;
+  discord_app_id: string;
 }
 
 export interface AppConfig {

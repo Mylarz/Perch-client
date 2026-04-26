@@ -13,6 +13,14 @@ import type { AppConfig } from './types';
 let currentPage = 'home';
 export let appConfig: AppConfig | null = null;
 
+const PAGE_TITLES: Record<string, string> = {
+  home: 'Launch',
+  instances: 'Instances',
+  mods: 'Mods',
+  cosmetics: 'Cosmetics',
+  settings: 'Settings',
+};
+
 // ── Routing ───────────────────────────────────────────────────────
 const PAGES: Record<string, () => Promise<void>> = {
   home: async () => renderHomePage(),
@@ -21,6 +29,11 @@ const PAGES: Record<string, () => Promise<void>> = {
   cosmetics: async () => renderCosmeticsPage(),
   settings: async () => renderSettingsPage(),
 };
+
+function updateSectionTitle(page: string) {
+  const el = document.getElementById('section-title');
+  if (el) el.textContent = PAGE_TITLES[page] ?? page;
+}
 
 export function navigateTo(page: string) {
   if (page === currentPage) return;
@@ -35,6 +48,7 @@ export function navigateTo(page: string) {
   document.getElementById(`page-${page}`)?.classList.add('active');
   document.querySelector(`[data-page="${page}"]`)?.classList.add('active');
 
+  updateSectionTitle(page);
   PAGES[page]?.();
 }
 
@@ -163,8 +177,10 @@ async function setupEventListeners() {
     const pct = Math.round((downloaded / total) * 100);
     const fill = document.getElementById('progress-fill');
     const label = document.getElementById('progress-label');
+    const pctEl = document.getElementById('progress-pct');
     if (fill) (fill as HTMLElement).style.width = `${pct}%`;
-    if (label) label.textContent = `${file} (${downloaded}/${total})`;
+    if (label) label.textContent = file;
+    if (pctEl) pctEl.textContent = `${pct}%`;
   });
 
   await listen('game_exited', () => {

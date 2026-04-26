@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::assets::{self, AssetIndex, AssetObject, download_file_with_hash};
+use crate::assets::{self, AssetIndex, download_file_with_hash};
 use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
 use crate::java;
 
@@ -52,8 +52,9 @@ struct VersionProfile {
     #[serde(rename = "minecraftArguments")]
     minecraft_arguments: Option<String>,
     libraries: Vec<Library>,
-    #[serde(rename = "assetIndex")]
-    asset_index: AssetIndexMeta,
+    #[serde(rename = "assetIndex", default)]
+    asset_index: Option<AssetIndexMeta>,
+    #[serde(default)]
     assets: String,
     #[serde(rename = "javaVersion")]
     java_version: Option<JavaVersion>,
@@ -187,12 +188,52 @@ impl GameLauncher {
         // ── 4. Download & verify assets ──────────────────────────────────────
         let _ = app.emit("launch_status", "Checking assets...");
         let assets_dir = data_dir.join("assets");
-        Self::ensure_assets(&http, app, &assets_dir, &version_profile.asset_index).await?;
+        let asset_index = version_profile.asset_index.as_ref()
+            .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
+        Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
 
-        // ── 5. Inject bundled Blossom mods ───────────────────────────────────
-        let _ = app.emit("launch_status", "Injecting Blossom mods...");
+        // ── 5. Inject bundled Blossom mods (1.21.4 only) ─────────────────────
+        // The mod JAR is compiled against 1.21.4 Yarn intermediary class names.
+        // Injecting it on any other MC version causes a NoClassDefFoundError at
+        // entrypoint instantiation. Skip entirely for other versions so the game
+        // launches cleanly without Blossom features.
         let cape_url = config.cosmetics.capes.get(&opts.account_uuid).cloned().unwrap_or_default();
-        Self::inject_blossom_mods(app, &game_dir, &instance.mods, &instance.loader, cape_url).await?;
+        if instance.version == "1.21.4" {
+            let _ = app.emit("launch_status", "Injecting Blossom mods...");
+            Self::inject_blossom_mods(app, &game_dir, &instance.mods, &instance.loader, cape_url).await?;
+        } else {
+            // Remove any stale blossom jar left over from a previous launch on this instance
+            let stale = game_dir.join("mods").join("blossom-client-mod.jar");
+            if stale.exists() {
+                let _ = tokio::fs::remove_file(&stale).await;
+                tracing::info!("[Launcher] Removed stale blossom mod from non-1.21.4 instance");
+            }
+            tracing::info!(
+                "[Launcher] Skipping Blossom mod injection for MC {} (mod compiled for 1.21.4)",
+                instance.version
+            );
+        }
+
+        // ── 5b. Copy user custom mods ─────────────────────────────────────────
+        if !instance.custom_mods.is_empty() {
+            let _ = app.emit("launch_status", "Copying custom mods...");
+            let mods_dir = game_dir.join("mods");
+            tokio::fs::create_dir_all(&mods_dir).await?;
+            for src_path in &instance.custom_mods {
+                let src = std::path::Path::new(src_path);
+                if !src.exists() {
+                    tracing::warn!("Custom mod not found, skipping: {}", src_path);
+                    continue;
+                }
+                let filename = src.file_name().unwrap_or_default();
+                let dest = mods_dir.join(filename);
+                let _ = tokio::fs::remove_file(&dest).await;
+                match tokio::fs::copy(src, &dest).await {
+                    Ok(_) => tracing::info!("Copied custom mod: {:?} → {:?}", src, dest),
+                    Err(e) => tracing::warn!("Failed to copy custom mod {:?}: {}", src, e),
+                }
+            }
+        }
 
         // ── 6. Resolve Java ───────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Resolving Java runtime...");
@@ -205,10 +246,9 @@ impl GameLauncher {
         let mut full_classpath = classpath;
         full_classpath.push(client_jar.to_string_lossy().to_string());
 
-        // Include bundled mod jar in classpath for Fabric
-        if instance.loader == LoaderType::Fabric {
+        if instance.loader == LoaderType::Fabric && instance.version == "1.21.4" {
             let mod_jar = Self::blossom_jar_path(app);
-            if mod_jar.exists() {
+            if Self::blossom_jar_valid(&mod_jar) {
                 full_classpath.push(mod_jar.to_string_lossy().to_string());
             }
         }
@@ -228,7 +268,7 @@ impl GameLauncher {
             &game_dir,
             &assets_dir,
             &natives_dir,
-            &version_profile.asset_index.id,
+            asset_index.id.as_str(),
         );
 
         // ── 10. Spawn JVM process ─────────────────────────────────────────────
@@ -250,7 +290,31 @@ impl GameLauncher {
 
         let _ = app.emit("launch_status", "Game started!");
 
-        // Merge stdout/stderr and emit to frontend
+        // ── Start Discord Rich Presence (if enabled) ──────────────────────────
+        // Uses the Minecraft Discord app ID by default — no registration needed.
+        // Users can override with their own app ID in settings.
+        const MINECRAFT_DISCORD_APP_ID: &str = "438122941302046720";
+        let discord_app_id = if config.settings.discord_app_id.is_empty() {
+            MINECRAFT_DISCORD_APP_ID
+        } else {
+            config.settings.discord_app_id.as_str()
+        };
+        let discord_handle = if config.settings.discord_rpc {
+            match crate::discord::start_rpc(discord_app_id, instance.version.clone()).await {
+                Ok(h) => {
+                    tracing::info!("[Discord] Rich Presence started");
+                    Some(h)
+                }
+                Err(e) => {
+                    tracing::warn!("[Discord] Failed to start RPC: {}", e);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        // Merge stdout/stderr and emit to frontend; stop Discord on exit
         let app_clone = app.clone();
         tokio::spawn(async move {
             if let Some(stdout) = child.stdout.take() {
@@ -262,6 +326,12 @@ impl GameLauncher {
             }
             let status = child.wait().await;
             tracing::info!("Game exited: {:?}", status);
+
+            // Stop Discord RPC when game closes
+            if let Some(handle) = discord_handle {
+                handle.stop();
+            }
+
             let _ = app_clone.emit("game_exited", ());
         });
 
@@ -369,11 +439,12 @@ impl GameLauncher {
                 fabric.downloads = vanilla.downloads;
             }
             fabric.java_version = fabric.java_version.or(vanilla.java_version);
-            // Use vanilla assets
             if fabric.assets.is_empty() {
                 fabric.assets = vanilla.assets;
             }
-            fabric.asset_index = vanilla.asset_index;
+            if fabric.asset_index.is_none() {
+                fabric.asset_index = vanilla.asset_index;
+            }
         }
 
         Ok(fabric)
@@ -549,11 +620,13 @@ impl GameLauncher {
         tokio::fs::create_dir_all(&mods_dir).await?;
 
         let blossom_jar = Self::blossom_jar_path(app);
-        if blossom_jar.exists() {
+        if Self::blossom_jar_valid(&blossom_jar) {
             let dest = mods_dir.join("blossom-client-mod.jar");
+            // Remove stale copy first so a partial write can't persist
+            let _ = tokio::fs::remove_file(&dest).await;
             tokio::fs::copy(&blossom_jar, &dest).await?;
         } else {
-            tracing::warn!("Blossom mod JAR not found at {:?}", blossom_jar);
+            tracing::warn!("Blossom mod JAR missing or invalid at {:?}", blossom_jar);
         }
 
         // Write mod config JSON so the Fabric mod knows which modules to enable
@@ -599,11 +672,22 @@ impl GameLauncher {
     }
 
     fn blossom_jar_path(app: &AppHandle) -> PathBuf {
-        // The bundled mod JAR is shipped inside the Tauri resources
         app.path().resource_dir()
             .unwrap_or_default()
             .join("resources")
             .join("blossom-client-mod.jar")
+    }
+
+    fn blossom_jar_valid(path: &Path) -> bool {
+        // A real ZIP/JAR starts with the PK magic bytes (0x50 0x4B) and must
+        // be at least 1 KB — placeholder files are always < 1 KB.
+        let Ok(mut f) = std::fs::File::open(path) else { return false };
+        use std::io::Read;
+        let mut header = [0u8; 4];
+        if f.read_exact(&mut header).is_err() { return false }
+        if header[0] != 0x50 || header[1] != 0x4B { return false }
+        let Ok(meta) = std::fs::metadata(path) else { return false };
+        meta.len() >= 1024
     }
 
     async fn resolve_java(
@@ -662,6 +746,21 @@ impl GameLauncher {
             "-XX:MaxTenuringThreshold=1".to_string(),
             "-Dusing.aikars.flags=https://mcflags.emc.gs".to_string(),
             "-Daikars.new.flags=true".to_string(),
+            // ── Java 21 / Blossom performance extras ──────────────────────────
+            // G1GC string deduplication — saves RAM on servers with lots of chat
+            "-XX:+UseStringDeduplication".to_string(),
+            // JIT: optimize string concatenation (StringBuilder chains)
+            "-XX:+OptimizeStringConcat".to_string(),
+            // NUMA awareness — better memory locality on multi-core CPUs
+            "-XX:+UseNUMA".to_string(),
+            // Increase thread stack size — prevents stack overflows with deep mod chains
+            "-Xss1M".to_string(),
+            // Consistent UTF-8 encoding across all locales
+            "-Dfile.encoding=UTF-8".to_string(),
+            // Prevent log4j JNDI lookups (log4shell safety + skips lookup overhead)
+            "-Dlog4j2.formatMsgNoLookups=true".to_string(),
+            // Disable remote class loading (security + avoids DNS lookups)
+            "-Djava.rmi.server.useCodebaseOnly=true".to_string(),
         ];
 
         if let Some(extra) = extra_args {
