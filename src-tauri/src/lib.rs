@@ -6,6 +6,8 @@ mod launcher;
 mod config;
 mod java;
 mod assets;
+pub mod discord;
+mod modrinth;
 
 use tauri::{
     Manager, AppHandle, WindowEvent,
@@ -113,6 +115,10 @@ pub fn run() {
             java::cmd_download_java,
             // Assets commands
             assets::cmd_check_assets,
+            // Modrinth commands
+            modrinth::cmd_search_modrinth,
+            modrinth::cmd_get_mod_versions,
+            modrinth::cmd_download_mod_file,
             // Window commands
             cmd_minimize_window,
             cmd_close_to_tray,

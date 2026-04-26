@@ -10,7 +10,6 @@ let versions: VersionManifest | null = null;
 export async function renderHomePage() {
   const container = document.getElementById('page-home')!;
 
-  // Load versions list (cached after first load)
   if (!versions) {
     try {
       versions = await invoke<VersionManifest>('cmd_get_versions');
@@ -21,6 +20,8 @@ export async function renderHomePage() {
 
   const instances = appConfig?.instances ?? [];
   selectedInstanceId = instances[0]?.id ?? null;
+  const hasAccount = (appConfig?.accounts ?? []).length > 0;
+  const canLaunch = instances.length > 0 && hasAccount;
 
   container.innerHTML = `
     <div class="launch-hero">
@@ -28,16 +29,17 @@ export async function renderHomePage() {
       <div class="hero-subtitle">High Performance Minecraft Client</div>
     </div>
 
-    <div style="max-width:600px;margin:0 auto;">
-      <!-- Instance & version selector -->
+    <div style="max-width:580px;margin:0 auto;display:flex;flex-direction:column;gap:20px">
+
+      <!-- Selectors row -->
       <div class="launch-config">
-        <select class="select-field" id="select-instance" style="flex:1">
+        <select class="select-field" id="select-instance" style="flex:1;min-width:0">
           ${instances.length === 0
             ? '<option value="">— No instances —</option>'
             : instances.map(i => `<option value="${i.id}">${i.name} · ${i.version}</option>`).join('')
           }
         </select>
-        <select class="select-field" id="select-account" style="min-width:140px">
+        <select class="select-field" id="select-account" style="min-width:140px;flex-shrink:0">
           ${(appConfig?.accounts ?? []).length === 0
             ? '<option value="">— No accounts —</option>'
             : (appConfig?.accounts ?? []).map(a =>
@@ -48,8 +50,8 @@ export async function renderHomePage() {
       </div>
 
       <!-- Launch button -->
-      <div style="display:flex;justify-content:center;margin:24px 0 20px;">
-        <button class="btn-launch" id="btn-launch" ${instances.length === 0 || (appConfig?.accounts ?? []).length === 0 ? 'disabled' : ''}>
+      <div style="display:flex;justify-content:center">
+        <button class="btn-launch" id="btn-launch" ${canLaunch ? '' : 'disabled'}>
           LAUNCH
         </button>
       </div>
@@ -57,24 +59,24 @@ export async function renderHomePage() {
       <!-- Progress -->
       <div class="progress-container" id="progress-section" style="display:none">
         <div class="progress-label">
-          <span id="progress-label" style="font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px"></span>
-          <span id="progress-pct" style="flex-shrink:0">0%</span>
+          <span id="progress-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:400px"></span>
+          <span id="progress-pct" style="flex-shrink:0;margin-left:8px">0%</span>
         </div>
         <div class="progress-bar">
           <div class="progress-fill" id="progress-fill" style="width:0%"></div>
         </div>
-        <div class="status-text" id="launch-status">Initializing...</div>
+        <div class="status-text" id="launch-status"></div>
       </div>
 
-      <!-- Active instance info panel -->
+      <!-- Active instance info -->
       <div class="panel" id="instance-info-panel">
         <div class="panel-title">Active Instance</div>
         <div id="instance-info-body">${renderInstanceInfo(instances[0] ?? null)}</div>
       </div>
+
     </div>
   `;
 
-  // Events
   const selectInstance = document.getElementById('select-instance') as HTMLSelectElement;
   selectInstance?.addEventListener('change', () => {
     selectedInstanceId = selectInstance.value;
@@ -87,31 +89,33 @@ export async function renderHomePage() {
 
 function renderInstanceInfo(inst: Instance | null) {
   if (!inst) {
-    return `<p style="color:var(--text-muted);font-family:var(--font-mono);font-size:12px;">No instance selected. Create one in the Instances tab.</p>`;
+    return `<p style="color:var(--text-muted);font-family:var(--font-mono);font-size:12px;">
+      No instance selected. Create one in the Instances tab.
+    </p>`;
   }
 
   const loaderClass = inst.loader.toLowerCase();
   const mods = inst.mods;
   const activeModCount = Object.values(mods).filter(Boolean).length;
+  const totalMods = Object.keys(mods).length;
 
   return `
-    <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
-      <div style="flex:1;min-width:200px">
-        <div style="font-size:16px;font-weight:700;margin-bottom:8px;">${inst.name}</div>
+    <div style="display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap">
+      <div style="flex:1;min-width:180px">
+        <div style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:8px">${inst.name}</div>
         <div class="instance-meta" style="margin-bottom:10px">
           <span class="badge badge-${loaderClass}">${inst.loader}</span>
           <span class="badge badge-version">${inst.version}</span>
         </div>
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">
-          RAM: ${inst.memory_mb} MB &nbsp;·&nbsp; Mods: ${activeModCount}/7 active
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);display:flex;flex-direction:column;gap:3px">
+          <span>${inst.memory_mb} MB RAM</span>
+          <span>${activeModCount}/${totalMods} modules active</span>
         </div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:4px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 20px">
         ${Object.entries(mods).map(([key, val]) => `
-          <div style="font-family:var(--font-mono);font-size:10px;display:flex;align-items:center;gap:6px">
-            <span style="color:${val ? 'var(--success)' : 'var(--text-muted)'}">
-              ${val ? '●' : '○'}
-            </span>
+          <div style="font-family:var(--font-mono);font-size:10px;display:flex;align-items:center;gap:5px">
+            <span style="color:${val ? 'var(--accent)' : 'var(--text-muted)'}">●</span>
             <span style="color:${val ? 'var(--text-secondary)' : 'var(--text-muted)'}">
               ${key.replace(/_/g, ' ')}
             </span>
@@ -137,6 +141,13 @@ async function handleLaunch() {
   const progressSection = document.getElementById('progress-section')!;
   progressSection.style.display = 'block';
 
+  const fill = document.getElementById('progress-fill') as HTMLElement;
+  const pctEl = document.getElementById('progress-pct');
+  const labelEl = document.getElementById('progress-label');
+  if (fill) fill.style.width = '0%';
+  if (pctEl) pctEl.textContent = '0%';
+  if (labelEl) labelEl.textContent = '';
+
   const opts: LaunchOptions = {
     instance_id: selectedInstanceId,
     account_uuid: accountId,
@@ -145,7 +156,7 @@ async function handleLaunch() {
 
   try {
     await invoke('cmd_launch_game', { opts });
-    showToast('Game launched successfully!', 'success');
+    showToast('Game launched!', 'success');
     btn.textContent = 'RUNNING...';
   } catch (e: any) {
     showToast('Launch failed: ' + e, 'error');

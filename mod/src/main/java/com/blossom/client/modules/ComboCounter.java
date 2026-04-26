@@ -16,7 +16,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
  */
 public class ComboCounter {
 
-    private final boolean enabled;
+    private boolean enabled;
 
     private int   combo       = 0;
     private int   bestCombo   = 0;
@@ -32,6 +32,8 @@ public class ComboCounter {
 
     public boolean isEnabled() { return enabled; }
     public int getCombo()      { return combo; }
+
+    public void toggle() { enabled = !enabled; }
     public int getBestCombo()  { return bestCombo; }
 
     /** Called by mixin when player's attack hits a living entity */

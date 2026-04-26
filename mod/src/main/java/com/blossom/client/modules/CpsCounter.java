@@ -15,7 +15,7 @@ import java.util.Deque;
  */
 public class CpsCounter {
 
-    private final boolean enabled;
+    private boolean enabled;
 
     private final Deque<Long> leftClicks  = new ArrayDeque<>();
     private final Deque<Long> rightClicks = new ArrayDeque<>();
@@ -29,6 +29,8 @@ public class CpsCounter {
     }
 
     public boolean isEnabled() { return enabled; }
+
+    public void toggle() { enabled = !enabled; }
 
     /** Called by MouseMixin when left mouse button pressed */
     public void recordLeft() {

@@ -27,6 +27,9 @@ pub struct Instance {
     pub keybinds: KeybindConfig,
     pub java_args: Option<String>,
     pub memory_mb: u32,
+    /// Paths to user-added .jar mods to copy into mods/ on launch
+    #[serde(default)]
+    pub custom_mods: Vec<String>,
 }
 
 impl Default for Instance {
@@ -42,6 +45,7 @@ impl Default for Instance {
             keybinds: KeybindConfig::default(),
             java_args: None,
             memory_mb: 2048,
+            custom_mods: Vec::new(),
         }
     }
 }
@@ -108,6 +112,9 @@ pub struct LauncherSettings {
     pub auto_update: bool,
     pub discord_rpc: bool,
     pub theme: String,
+    /// Discord Application ID for Rich Presence (get from discord.com/developers)
+    #[serde(default)]
+    pub discord_app_id: String,
 }
 
 impl Default for LauncherSettings {
@@ -117,6 +124,7 @@ impl Default for LauncherSettings {
             auto_update: true,
             discord_rpc: false,
             theme: "default".to_string(),
+            discord_app_id: String::new(),
         }
     }
 }

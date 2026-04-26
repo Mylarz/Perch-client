@@ -1,6 +1,7 @@
 package com.blossom.client;
 
 import com.blossom.client.config.BlossomConfig;
+import com.blossom.client.gui.BlossomMenuScreen;
 import com.blossom.client.modules.*;
 import com.blossom.client.cosmetics.CapeManager;
 import net.fabricmc.api.ClientModInitializer;
@@ -22,6 +23,9 @@ public class BlossomClient implements ClientModInitializer {
     public static final String MOD_ID = "blossom-client";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
+    // Live config — kept in sync by BlossomMenuScreen when the user toggles mods
+    public static BlossomConfig config;
+
     // Singleton module instances (accessed by mixins)
     public static FreeCamera     freeCamera;
     public static CpsCounter     cpsCounter;
@@ -36,13 +40,14 @@ public class BlossomClient implements ClientModInitializer {
     public static KeyBinding kbFreeCamera;
     public static KeyBinding kbFullbright;
     public static KeyBinding kbComboReset;
+    public static KeyBinding kbMenu;       // Right Shift → opens BlossomMenuScreen
 
     @Override
     public void onInitializeClient() {
         LOGGER.info("[Blossom] Initializing client modules...");
 
         // Load launcher config (written by Rust launcher)
-        BlossomConfig config = BlossomConfig.load();
+        config = BlossomConfig.load();
 
         // ── Register keybindings ──────────────────────────────────────────────
         kbFreeCamera = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -63,6 +68,12 @@ public class BlossomClient implements ClientModInitializer {
             GLFW.GLFW_KEY_R,
             "category.blossom"
         ));
+        kbMenu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+            "key.blossom.menu",
+            InputUtil.Type.KEYSYM,
+            GLFW.GLFW_KEY_RIGHT_SHIFT,
+            "category.blossom"
+        ));
 
         // ── Init modules ──────────────────────────────────────────────────────
         freeCamera    = new FreeCamera(config.freeCamera);
@@ -79,6 +90,11 @@ public class BlossomClient implements ClientModInitializer {
             if (kbFreeCamera.wasPressed()) freeCamera.toggle();
             if (kbFullbright.wasPressed()) fullbright.toggle();
             if (kbComboReset.wasPressed()) comboCounter.reset();
+
+            // Right Shift → open Blossom mod menu (only when no other screen is open)
+            if (kbMenu.wasPressed() && client.currentScreen == null) {
+                client.setScreen(new BlossomMenuScreen());
+            }
 
             cpsCounter.tick();
             comboCounter.tick(client);
@@ -100,6 +116,6 @@ public class BlossomClient implements ClientModInitializer {
             if (config.keystrokesHud) keystrokesHud.render(drawContext, client);
         });
 
-        LOGGER.info("[Blossom] All modules initialized.");
+        LOGGER.info("[Blossom] All modules initialized. Press Right Shift in-game to open mod menu.");
     }
 }

@@ -18,7 +18,7 @@ import net.minecraft.util.math.Vec3d;
  */
 public class ReachDisplay {
 
-    private final boolean enabled;
+    private boolean enabled;
     private double currentReach = 0.0;
     private String targetType = "";
 
@@ -27,6 +27,8 @@ public class ReachDisplay {
     }
 
     public boolean isEnabled() { return enabled; }
+
+    public void toggle() { enabled = !enabled; }
 
     /** Called every client tick */
     public void tick(MinecraftClient client) {

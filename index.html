@@ -12,12 +12,11 @@
 </head>
 <body>
   <div id="app">
-    <!-- Title bar (custom, since decorations=false) -->
+    <!-- Thin titlebar: shows current section + window controls -->
     <div id="titlebar" data-tauri-drag-region>
-      <div class="titlebar-logo" data-tauri-drag-region>
-        <span class="logo-icon">✿</span>
-        <span class="logo-text">Blossom</span>
-        <span class="logo-tag">Client</span>
+      <div class="titlebar-section" data-tauri-drag-region>
+        <span class="section-sep">›</span>
+        <span id="section-title" class="section-title-text">Launch</span>
       </div>
       <div class="titlebar-controls">
         <button id="btn-minimize" class="titlebar-btn" title="Minimize">─</button>
@@ -30,13 +29,22 @@
     <div id="layout">
       <!-- Sidebar -->
       <nav id="sidebar">
+        <!-- Logo -->
+        <div class="sidebar-logo">
+          <div class="logo-mark">✿</div>
+          <div class="logo-words">
+            <span class="logo-title">Blossom</span>
+            <span class="logo-sub">Client</span>
+          </div>
+        </div>
+
         <div class="nav-section">
           <a href="#home" class="nav-item active" data-page="home" id="nav-home">
             <span class="nav-icon">⚡</span>
             <span class="nav-label">Launch</span>
           </a>
           <a href="#instances" class="nav-item" data-page="instances" id="nav-instances">
-            <span class="nav-icon">◈</span>
+            <span class="nav-icon">◧</span>
             <span class="nav-label">Instances</span>
           </a>
           <a href="#mods" class="nav-item" data-page="mods" id="nav-mods">
@@ -48,7 +56,7 @@
             <span class="nav-label">Cosmetics</span>
           </a>
           <a href="#settings" class="nav-item" data-page="settings" id="nav-settings">
-            <span class="nav-icon">⊞</span>
+            <span class="nav-icon">⊹</span>
             <span class="nav-label">Settings</span>
           </a>
         </div>

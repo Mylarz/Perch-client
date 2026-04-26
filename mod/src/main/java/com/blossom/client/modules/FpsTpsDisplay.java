@@ -18,7 +18,7 @@ import net.minecraft.network.packet.s2c.play.WorldTimeUpdateS2CPacket;
  */
 public class FpsTpsDisplay {
 
-    private final boolean enabled;
+    private boolean enabled;
 
     // TPS tracking
     private long   lastTimePacket  = 0;
@@ -30,6 +30,8 @@ public class FpsTpsDisplay {
     }
 
     public boolean isEnabled() { return enabled; }
+
+    public void toggle() { enabled = !enabled; }
 
     /** Called by ClientPlayNetworkHandlerMixin each time a time-update packet arrives */
     public void recordTimeUpdate() {

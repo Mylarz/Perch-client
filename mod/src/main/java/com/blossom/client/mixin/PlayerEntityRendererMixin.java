@@ -30,7 +30,7 @@ public abstract class PlayerEntityRendererMixin {
      * Intercept getCapeTexture() for the local player only.
      * Returns Blossom's registered cape texture if it's loaded.
      */
-    @Inject(method = "getCapeTexture", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getCapeTexture", at = @At("RETURN"), cancellable = true, require = 0)
     private void onGetCapeTexture(CallbackInfoReturnable<Identifier> cir) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) return;

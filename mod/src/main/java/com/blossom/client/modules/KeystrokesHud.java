@@ -19,7 +19,7 @@ import net.minecraft.client.option.KeyBinding;
  */
 public class KeystrokesHud {
 
-    private final boolean enabled;
+    private boolean enabled;
 
     // Flash durations (frames)
     private static final int FLASH_DURATION = 4;
@@ -42,6 +42,8 @@ public class KeystrokesHud {
     }
 
     public boolean isEnabled() { return enabled; }
+
+    public void toggle() { enabled = !enabled; }
 
     /** Called by MouseMixin */
     public void flashLmb() { flashLmb = FLASH_DURATION; }
