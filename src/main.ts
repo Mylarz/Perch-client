@@ -1,6 +1,7 @@
 // Blossom Client — Main TypeScript SPA Entry Point
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { renderHomePage } from './pages/home';
 import { renderInstancesPage } from './pages/instances';
 import { renderModsPage } from './pages/mods';
@@ -13,42 +14,40 @@ import type { AppConfig } from './types';
 let currentPage = 'home';
 export let appConfig: AppConfig | null = null;
 
-const PAGE_TITLES: Record<string, string> = {
-  home: 'Launch',
-  instances: 'Instances',
-  mods: 'Mods',
-  cosmetics: 'Cosmetics',
-  settings: 'Settings',
-};
-
 // ── Routing ───────────────────────────────────────────────────────
 const PAGES: Record<string, () => Promise<void>> = {
-  home: async () => renderHomePage(),
+  home:      async () => renderHomePage(),
   instances: async () => renderInstancesPage(),
-  mods: async () => renderModsPage(),
+  mods:      async () => renderModsPage(),
   cosmetics: async () => renderCosmeticsPage(),
-  settings: async () => renderSettingsPage(),
+  settings:  async () => renderSettingsPage(),
 };
-
-function updateSectionTitle(page: string) {
-  const el = document.getElementById('section-title');
-  if (el) el.textContent = PAGE_TITLES[page] ?? page;
-}
 
 export function navigateTo(page: string) {
   if (page === currentPage) return;
 
-  // Deactivate old
+  // Deactivate old page and tab
   document.getElementById(`page-${currentPage}`)?.classList.remove('active');
-  document.querySelector(`[data-page="${currentPage}"]`)?.classList.remove('active');
+  document.querySelector(`.top-tab[data-page="${currentPage}"]`)?.classList.remove('active');
+  // Also clear active from settings gear if it was active
+  if (currentPage === 'settings') {
+    document.getElementById('btn-settings')?.classList.remove('active');
+  }
 
   currentPage = page;
 
-  // Activate new
+  // Activate new page
   document.getElementById(`page-${page}`)?.classList.add('active');
-  document.querySelector(`[data-page="${page}"]`)?.classList.add('active');
 
-  updateSectionTitle(page);
+  // Activate matching tab (only Play/Mods/Skins/Servers tabs, not Settings)
+  const tab = document.querySelector(`.top-tab[data-page="${page}"]`);
+  if (tab) {
+    tab.classList.add('active');
+  } else if (page === 'settings') {
+    // Settings has a gear icon button, not a tab — highlight it
+    document.getElementById('btn-settings')?.classList.add('active');
+  }
+
   PAGES[page]?.();
 }
 
@@ -63,23 +62,44 @@ function setupWindowControls() {
   document.getElementById('btn-close')?.addEventListener('click', () =>
     invoke('cmd_close_to_tray')
   );
+
+  // Window drag — data-tauri-drag-region only covers truly-empty pixels;
+  // with buttons/tabs filling the whole bar there is no empty space.
+  // Use startDragging() on mousedown of the topbar, skipping interactive elements.
+  const topbar = document.getElementById('topbar');
+  if (topbar) {
+    topbar.addEventListener('mousedown', async (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('button, input, select, a, .account-badge, #account-badge')) return;
+      try {
+        await getCurrentWindow().startDragging();
+      } catch { /* non-fatal */ }
+    });
+  }
 }
 
 // ── Navigation ────────────────────────────────────────────────────
 function setupNavigation() {
-  document.querySelectorAll<HTMLElement>('[data-page]').forEach(el => {
+  // Top tabs (Play / Mods / Skins / Servers)
+  document.querySelectorAll<HTMLElement>('.top-tab[data-page]').forEach(el => {
     el.addEventListener('click', e => {
       e.preventDefault();
       navigateTo(el.dataset.page!);
     });
   });
 
+  // Settings gear button
+  document.getElementById('btn-settings')?.addEventListener('click', () => {
+    navigateTo('settings');
+  });
+
+  // Account badge → auth modal
   document.getElementById('account-badge')?.addEventListener('click', () => {
     openAuthModal();
   });
 }
 
-// ── Config loading ────────────────────────────────────────────────
+// ── Config ────────────────────────────────────────────────────────
 export async function reloadConfig() {
   try {
     appConfig = await invoke<AppConfig>('cmd_get_config');
@@ -92,18 +112,15 @@ export async function reloadConfig() {
 function updateAccountDisplay() {
   if (!appConfig) return;
   const activeUuid = appConfig.active_account;
-  const account = appConfig.accounts.find(a => a.uuid === activeUuid);
-  const nameEl = document.getElementById('account-name')!;
-  const statusEl = document.getElementById('account-status')!;
-  const avatarEl = document.getElementById('account-avatar')!;
+  const account    = appConfig.accounts.find(a => a.uuid === activeUuid);
+  const nameEl     = document.getElementById('account-name')!;
+  const avatarEl   = document.getElementById('account-avatar')!;
 
   if (account) {
-    nameEl.textContent = account.username;
-    statusEl.textContent = '● online';
+    nameEl.textContent   = account.username;
     avatarEl.textContent = account.username[0].toUpperCase();
   } else {
-    nameEl.textContent = 'Not logged in';
-    statusEl.textContent = 'Click to login';
+    nameEl.textContent   = 'Not logged in';
     avatarEl.textContent = '?';
   }
 }
@@ -116,21 +133,21 @@ async function openAuthModal() {
   overlay.innerHTML = `
     <div class="modal">
       <div class="modal-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
-      <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account'}</div>
+      <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account to play'}</div>
       <div id="auth-step-start">
-        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;">
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;line-height:1.6">
           Click below to generate a device code. You'll be redirected to Microsoft to sign in.
         </p>
-        <button class="btn btn-primary" id="btn-start-auth" style="width:100%">
+        <button class="btn btn-primary" id="btn-start-auth" style="width:100%;justify-content:center">
           Generate Login Code
         </button>
       </div>
       <div id="auth-step-code" style="display:none">
-        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">
-          Go to <strong style="color:var(--accent)">microsoft.com/devicelogin</strong> and enter:
+        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">
+          Go to <strong style="color:var(--pink)">microsoft.com/devicelogin</strong> and enter:
         </p>
-        <div class="device-code-display">
-          <div class="device-code" id="auth-device-code">------</div>
+        <div class="device-code-box">
+          <div class="device-code" id="auth-device-code">——————</div>
           <div class="device-code-hint">Waiting for authentication <span class="spinner"></span></div>
         </div>
       </div>
@@ -154,9 +171,14 @@ async function openAuthModal() {
   document.getElementById('btn-start-auth')?.addEventListener('click', async () => {
     try {
       document.getElementById('auth-step-start')!.style.display = 'none';
-      document.getElementById('auth-step-code')!.style.display = 'block';
+      document.getElementById('auth-step-code')!.style.display  = 'block';
 
-      const result = await invoke<{user_code: string; verification_url: string; device_code: string; interval: number}>('cmd_start_auth');
+      const result = await invoke<{
+        user_code: string;
+        verification_url: string;
+        device_code: string;
+        interval: number;
+      }>('cmd_start_auth');
       document.getElementById('auth-device-code')!.textContent = result.user_code;
     } catch (e: any) {
       showToast('Auth failed: ' + e, 'error');
@@ -174,18 +196,20 @@ async function setupEventListeners() {
 
   await listen('download_progress', (event: any) => {
     const { downloaded, total, file } = event.payload;
-    const pct = Math.round((downloaded / total) * 100);
-    const fill = document.getElementById('progress-fill');
+    const pct   = Math.round((downloaded / total) * 100);
+    const fill  = document.getElementById('progress-fill')  as HTMLElement;
     const label = document.getElementById('progress-label');
     const pctEl = document.getElementById('progress-pct');
-    if (fill) (fill as HTMLElement).style.width = `${pct}%`;
+    if (fill)  fill.style.width  = `${pct}%`;
     if (label) label.textContent = file;
     if (pctEl) pctEl.textContent = `${pct}%`;
   });
 
   await listen('game_exited', () => {
     const btn = document.getElementById('btn-launch') as HTMLButtonElement;
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'LAUNCH'; }
+    const prog = document.getElementById('progress-section');
+    if (prog) prog.classList.remove('visible');
     showToast('Game session ended', 'info');
     reloadConfig();
   });
@@ -217,8 +241,6 @@ async function init() {
   setupNavigation();
   await reloadConfig();
   await setupEventListeners();
-
-  // Render initial page
   await PAGES['home']();
 }
 

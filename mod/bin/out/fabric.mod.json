@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "blossom-client",
+  "version": "${version}",
+  "name": "Blossom Client",
+  "description": "Built-in Blossom Client mods: FreeCamera, CPS, Combo, Reach, Fullbright, Keystrokes, FPS/TPS, Cape",
+  "authors": ["Blossom Team"],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/blossom-client/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.blossom.client.BlossomClient"]
+  },
+  "mixins": ["blossom.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "*",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

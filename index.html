@@ -4,82 +4,86 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Blossom Client</title>
-  <meta name="description" content="Blossom — A high-performance Minecraft client launcher with built-in mods and cosmetics." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles/index.css" />
 </head>
 <body>
   <div id="app">
-    <!-- Thin titlebar: shows current section + window controls -->
-    <div id="titlebar" data-tauri-drag-region>
-      <div class="titlebar-section" data-tauri-drag-region>
-        <span class="section-sep">›</span>
-        <span id="section-title" class="section-title-text">Launch</span>
+
+    <!-- ─── Top navigation bar ─────────────────────────────────── -->
+    <div id="topbar" data-tauri-drag-region>
+
+      <!-- Brand (left) -->
+      <div class="topbar-brand" data-tauri-drag-region>
+        <span class="brand-mark">✿</span>
+        <span class="brand-name">Blossom</span>
       </div>
-      <div class="titlebar-controls">
-        <button id="btn-minimize" class="titlebar-btn" title="Minimize">─</button>
-        <button id="btn-maximize" class="titlebar-btn" title="Maximize">□</button>
-        <button id="btn-close" class="titlebar-btn close-btn" title="Close to tray">×</button>
+
+      <!-- Center tabs -->
+      <div class="top-tabs">
+        <button class="top-tab active" data-page="home">Play</button>
+        <button class="top-tab" data-page="mods">Mods</button>
+        <button class="top-tab" data-page="cosmetics">Skins</button>
+        <button class="top-tab" data-page="instances">Instances</button>
+      </div>
+
+      <!-- Right controls -->
+      <div class="topbar-right">
+
+        <!-- Account badge -->
+        <div id="account-badge">
+          <div class="account-avatar" id="account-avatar">?</div>
+          <span id="account-name">Not logged in</span>
+        </div>
+
+        <!-- Settings gear -->
+        <button class="topbar-icon-btn" id="btn-settings" data-page="settings" title="Settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33
+              1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06
+              a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09
+              A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06
+              A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51
+              1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9
+              a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+
+        <!-- Window controls -->
+        <div class="window-controls">
+          <button id="btn-minimize" class="win-btn" title="Minimize">─</button>
+          <button id="btn-maximize" class="win-btn" title="Maximize">□</button>
+          <button id="btn-close"    class="win-btn close-btn" title="Close">×</button>
+        </div>
+
       </div>
     </div>
 
-    <!-- Main layout -->
+    <!-- ─── Main layout ────────────────────────────────────────── -->
     <div id="layout">
-      <!-- Sidebar -->
-      <nav id="sidebar">
-        <!-- Logo -->
-        <div class="sidebar-logo">
-          <div class="logo-mark">✿</div>
-          <div class="logo-words">
-            <span class="logo-title">Blossom</span>
-            <span class="logo-sub">Client</span>
-          </div>
-        </div>
-
-        <div class="nav-section">
-          <a href="#home" class="nav-item active" data-page="home" id="nav-home">
-            <span class="nav-icon">⚡</span>
-            <span class="nav-label">Launch</span>
-          </a>
-          <a href="#instances" class="nav-item" data-page="instances" id="nav-instances">
-            <span class="nav-icon">◧</span>
-            <span class="nav-label">Instances</span>
-          </a>
-          <a href="#mods" class="nav-item" data-page="mods" id="nav-mods">
-            <span class="nav-icon">◉</span>
-            <span class="nav-label">Mods</span>
-          </a>
-          <a href="#cosmetics" class="nav-item" data-page="cosmetics" id="nav-cosmetics">
-            <span class="nav-icon">◈</span>
-            <span class="nav-label">Cosmetics</span>
-          </a>
-          <a href="#settings" class="nav-item" data-page="settings" id="nav-settings">
-            <span class="nav-icon">⊹</span>
-            <span class="nav-label">Settings</span>
-          </a>
-        </div>
-
-        <div class="sidebar-footer">
-          <div id="account-badge">
-            <div class="account-avatar" id="account-avatar">?</div>
-            <div class="account-info">
-              <span class="account-name" id="account-name">Not logged in</span>
-              <span class="account-status" id="account-status">Click to login</span>
-            </div>
-          </div>
-        </div>
-      </nav>
 
       <!-- Page content -->
       <main id="content">
-        <div id="page-home" class="page active"></div>
+        <div id="page-home"      class="page active"></div>
         <div id="page-instances" class="page"></div>
-        <div id="page-mods" class="page"></div>
+        <div id="page-mods"      class="page"></div>
         <div id="page-cosmetics" class="page"></div>
-        <div id="page-settings" class="page"></div>
+        <div id="page-settings"  class="page"></div>
       </main>
+
+      <!-- Right sidebar -->
+      <aside id="sidebar-right">
+        <div class="sidebar-watermark">✿</div>
+        <div class="promo-card">
+          <div class="promo-icon">🌸</div>
+          <div class="promo-title">Blossom Client</div>
+          <div class="promo-sub">You're on the latest version. Enjoy the game!</div>
+        </div>
+      </aside>
+
     </div>
   </div>
 

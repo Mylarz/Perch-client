@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "package": "com.blossom.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "GameRendererMixin",
+    "MouseMixin",
+    "AbstractClientPlayerEntityMixin",
+    "PlayerEntityRendererMixin",
+    "ClientPlayNetworkHandlerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

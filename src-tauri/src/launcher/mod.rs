@@ -146,14 +146,41 @@ impl GameLauncher {
             .cloned()
             .ok_or_else(|| anyhow!("Instance not found: {}", opts.instance_id))?;
 
-        let account = config.accounts.iter()
+        let http = Client::builder()
+            .user_agent("BlossomClient/1.0")
+            .build()?;
+
+        let base_account = config.accounts.iter()
             .find(|a| a.uuid == opts.account_uuid)
             .cloned()
             .ok_or_else(|| anyhow!("Account not found: {}", opts.account_uuid))?;
 
-        let http = Client::builder()
-            .user_agent("BlossomClient/1.0")
-            .build()?;
+        // Refresh Minecraft access token if expired or within 5 minutes of expiry
+        let account = {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            if base_account.expires_at.saturating_sub(now) < 300 {
+                let _ = app.emit("launch_status", "Refreshing account token...");
+                match crate::auth::AuthManager::refresh_account(&http, &base_account).await {
+                    Ok(refreshed) => {
+                        let mut cfg = config.clone();
+                        for a in &mut cfg.accounts {
+                            if a.uuid == refreshed.uuid { *a = refreshed.clone(); }
+                        }
+                        let _ = crate::config::save_config(app, &cfg).await;
+                        refreshed
+                    }
+                    Err(e) => {
+                        tracing::warn!("Token refresh failed ({}), proceeding with cached token", e);
+                        base_account
+                    }
+                }
+            } else {
+                base_account
+            }
+        };
 
         let data_dir = app.path().app_data_dir()?;
         let game_dir = if let Some(dir) = &instance.game_dir {
@@ -192,26 +219,27 @@ impl GameLauncher {
             .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
         Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
 
-        // ── 5. Inject bundled Blossom mods (1.21.4 only) ─────────────────────
-        // The mod JAR is compiled against 1.21.4 Yarn intermediary class names.
-        // Injecting it on any other MC version causes a NoClassDefFoundError at
-        // entrypoint instantiation. Skip entirely for other versions so the game
-        // launches cleanly without Blossom features.
+        // ── 5. Inject bundled Blossom mods (all Fabric versions) ─────────────
+        // The mixin config ships with required:false / defaultRequire:0 so
+        // injections that don't match the running MC version are silently
+        // skipped rather than crashing. Non-Fabric instances get any stale
+        // blossom JAR removed so it can't be picked up by a vanilla/Forge run.
         let cape_url = config.cosmetics.capes.get(&opts.account_uuid).cloned().unwrap_or_default();
-        if instance.version == "1.21.4" {
+        if instance.loader == LoaderType::Fabric {
             let _ = app.emit("launch_status", "Injecting Blossom mods...");
-            Self::inject_blossom_mods(app, &game_dir, &instance.mods, &instance.loader, cape_url).await?;
+            if let Err(e) = Self::inject_blossom_mods(
+                app, &game_dir, &instance.mods, &instance.loader, cape_url,
+            ).await {
+                // Non-fatal — log and continue; game still launches without blossom features
+                tracing::warn!("Blossom injection failed (continuing): {}", e);
+            }
         } else {
-            // Remove any stale blossom jar left over from a previous launch on this instance
+            // Clean up any stale blossom JAR left from a previous Fabric launch
             let stale = game_dir.join("mods").join("blossom-client-mod.jar");
             if stale.exists() {
                 let _ = tokio::fs::remove_file(&stale).await;
-                tracing::info!("[Launcher] Removed stale blossom mod from non-1.21.4 instance");
+                tracing::info!("Removed stale blossom JAR from non-Fabric instance");
             }
-            tracing::info!(
-                "[Launcher] Skipping Blossom mod injection for MC {} (mod compiled for 1.21.4)",
-                instance.version
-            );
         }
 
         // ── 5b. Copy user custom mods ─────────────────────────────────────────
@@ -246,19 +274,29 @@ impl GameLauncher {
         let mut full_classpath = classpath;
         full_classpath.push(client_jar.to_string_lossy().to_string());
 
-        if instance.loader == LoaderType::Fabric && instance.version == "1.21.4" {
-            let mod_jar = Self::blossom_jar_path(app);
-            if Self::blossom_jar_valid(&mod_jar) {
-                full_classpath.push(mod_jar.to_string_lossy().to_string());
-            }
-        }
+        // NOTE: Do NOT add blossom-client-mod.jar to the classpath here.
+        // It is a Fabric mod and must be loaded exclusively through Fabric's mods/
+        // folder. Adding it to -cp causes Fabric's KnotClassLoader to delegate class
+        // loading to the parent (system) classloader, which makes the entrypoint class
+        // invisible to Knot → ClassNotFoundException at launch.
 
         let cp_sep = if cfg!(target_os = "windows") { ";" } else { ":" };
         let classpath_str = full_classpath.join(cp_sep);
 
-        // ── 8. Build JVM args (Aikar's flags) ────────────────────────────────
+        // ── 8. Build JVM args (Aikar's flags + profile-specified) ────────────
         let memory_mb = instance.memory_mb;
-        let jvm_args = Self::build_jvm_args(memory_mb, &instance.java_args);
+        let mut jvm_args = Self::build_jvm_args(memory_mb, &instance.java_args);
+
+        // Append unconditional JVM args from the version profile (e.g. Fabric's -DFabricMcEmu)
+        if let Some(ref arguments) = version_profile.arguments {
+            if let Some(ref jvm) = arguments.jvm {
+                for arg in jvm {
+                    if let serde_json::Value::String(s) = arg {
+                        jvm_args.push(s.clone());
+                    }
+                }
+            }
+        }
 
         // ── 9. Build game args ────────────────────────────────────────────────
         let natives_dir = data_dir.join("natives").join(&instance.version);
@@ -271,7 +309,10 @@ impl GameLauncher {
             asset_index.id.as_str(),
         );
 
-        // ── 10. Spawn JVM process ─────────────────────────────────────────────
+        // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
+        tokio::fs::create_dir_all(&natives_dir).await?;
+
+        // ── 11. Spawn JVM process ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Launching Minecraft...");
 
         let mut cmd = tokio::process::Command::new(&java_exe);
@@ -282,7 +323,9 @@ impl GameLauncher {
             .args(&game_args)
             .current_dir(&game_dir)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            // Discard stderr — piping it without a reader deadlocks the JVM
+            // because Fabric/Mixin fills the 4 KB pipe buffer during startup.
+            .stderr(Stdio::null())
             .stdin(Stdio::null());
 
         tracing::info!("Spawning JVM: {} {:?}", java_exe, cmd);
@@ -444,6 +487,19 @@ impl GameLauncher {
             }
             if fabric.asset_index.is_none() {
                 fabric.asset_index = vanilla.asset_index;
+            }
+            // Merge game arguments — Fabric profile only has jvm args, not game args
+            if let Some(vanilla_args) = vanilla.arguments {
+                match fabric.arguments.as_mut() {
+                    Some(fab_args) if fab_args.game.is_none() => {
+                        fab_args.game = vanilla_args.game;
+                    }
+                    None => fabric.arguments = Some(vanilla_args),
+                    _ => {}
+                }
+            }
+            if fabric.minecraft_arguments.is_none() {
+                fabric.minecraft_arguments = vanilla.minecraft_arguments;
             }
         }
 
@@ -749,10 +805,6 @@ impl GameLauncher {
             // ── Java 21 / Blossom performance extras ──────────────────────────
             // G1GC string deduplication — saves RAM on servers with lots of chat
             "-XX:+UseStringDeduplication".to_string(),
-            // JIT: optimize string concatenation (StringBuilder chains)
-            "-XX:+OptimizeStringConcat".to_string(),
-            // NUMA awareness — better memory locality on multi-core CPUs
-            "-XX:+UseNUMA".to_string(),
             // Increase thread stack size — prevents stack overflows with deep mod chains
             "-Xss1M".to_string(),
             // Consistent UTF-8 encoding across all locales

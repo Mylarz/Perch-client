@@ -5,6 +5,7 @@ import { showToast } from '../utils/toast';
 import type { Instance, LoaderType, VersionManifest } from '../types';
 
 let versions: VersionManifest | null = null;
+let systemRamMb: number = 16384; // updated once on first load
 
 export async function renderInstancesPage() {
   const container = document.getElementById('page-instances')!;
@@ -17,11 +18,18 @@ export async function renderInstancesPage() {
     }
   }
 
+  // Fetch system RAM once so we can cap the RAM input to what the machine actually has
+  try {
+    systemRamMb = await invoke<number>('cmd_get_system_ram');
+  } catch {
+    systemRamMb = 16384;
+  }
+
   const instances = appConfig?.instances ?? [];
 
   container.innerHTML = `
     <div class="page-header">
-      <h1 class="page-title"><span class="title-icon">◈</span> Instances</h1>
+      <h1 class="page-title">Instances</h1>
       <div class="page-subtitle">Manage your Minecraft instances</div>
     </div>
 
@@ -60,19 +68,23 @@ export async function renderInstancesPage() {
 
 function renderInstanceCard(inst: Instance) {
   const loaderClass = inst.loader.toLowerCase();
+  const modCount    = Object.values(inst.mods).filter(Boolean).length;
+
   return `
     <div class="instance-card">
-      <div class="instance-name">${inst.name}</div>
-      <div class="instance-meta">
-        <span class="badge badge-${loaderClass}">${inst.loader}</span>
-        <span class="badge badge-version">${inst.version}</span>
+      <div class="instance-card-head">
+        <div class="instance-name">${inst.name}</div>
+        <div class="instance-meta">
+          <span class="badge badge-${loaderClass}">${inst.loader}</span>
+          <span class="badge badge-version">${inst.version}</span>
+        </div>
       </div>
-      <div style="margin-top:8px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">
-        ${inst.memory_mb} MB RAM
-      </div>
-      <div class="instance-actions">
-        <button class="btn btn-secondary" id="inst-edit-${inst.id}" style="font-size:11px;padding:5px 12px">Edit</button>
-        <button class="btn btn-danger" id="inst-delete-${inst.id}" style="font-size:11px;padding:5px 12px">Delete</button>
+      <div class="instance-card-body">
+        <div class="instance-stat">${inst.memory_mb} MB RAM &nbsp;·&nbsp; ${modCount} modules</div>
+        <div class="instance-actions">
+          <button class="btn btn-secondary" id="inst-edit-${inst.id}">Edit</button>
+          <button class="btn btn-danger"    id="inst-delete-${inst.id}">Delete</button>
+        </div>
       </div>
     </div>
   `;
@@ -90,7 +102,7 @@ function openInstanceModal(existing: Instance | null) {
   overlay.innerHTML = `
     <div class="modal" style="width:520px">
       <div class="modal-title">${existing ? 'Edit Instance' : 'New Instance'}</div>
-      <div class="modal-subtitle">Configure your instance</div>
+      <div class="modal-subtitle">Configure your instance settings</div>
 
       <div class="form-group">
         <label class="form-label">Instance Name</label>
@@ -101,28 +113,30 @@ function openInstanceModal(existing: Instance | null) {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div class="form-group">
           <label class="form-label">Minecraft Version</label>
-          <select class="select-field input-field" id="inst-version" style="cursor:pointer">
+          <select class="select-field input-field" id="inst-version">
             ${versionOptions}
           </select>
         </div>
         <div class="form-group">
           <label class="form-label">Loader</label>
-          <select class="select-field input-field" id="inst-loader" style="cursor:pointer">
-            <option value="Fabric" ${existing?.loader === 'Fabric' ? 'selected' : ''}>Fabric</option>
-            <option value="Forge" ${existing?.loader === 'Forge' ? 'selected' : ''}>Forge</option>
+          <select class="select-field input-field" id="inst-loader">
+            <option value="Fabric"  ${existing?.loader === 'Fabric'  ? 'selected' : ''}>Fabric</option>
+            <option value="Forge"   ${existing?.loader === 'Forge'   ? 'selected' : ''}>Forge</option>
             <option value="Vanilla" ${existing?.loader === 'Vanilla' ? 'selected' : ''}>Vanilla</option>
           </select>
         </div>
       </div>
 
       <div class="form-group">
-        <label class="form-label">RAM (MB)</label>
-        <input class="input-field" id="inst-ram" type="number" min="512" max="32768" step="256"
-          value="${existing?.memory_mb ?? 2048}" />
+        <label class="form-label">RAM (MB)
+          <span style="font-weight:400;opacity:0.55;font-size:11px">— system total: ${systemRamMb.toLocaleString()} MB</span>
+        </label>
+        <input class="input-field" id="inst-ram" type="number" min="512" max="${systemRamMb}" step="256"
+          value="${Math.min(existing?.memory_mb ?? 2048, systemRamMb)}" />
       </div>
 
       <div class="form-group">
-        <label class="form-label">Extra JVM Arguments (optional)</label>
+        <label class="form-label">Extra JVM Arguments <span style="font-weight:400;opacity:0.6">(optional)</span></label>
         <input class="input-field" id="inst-jvmargs" type="text"
           placeholder="-Xss4M -Dfml.ignoreInvalidMinecraftCertificates=true"
           value="${existing?.java_args ?? ''}" />
@@ -130,7 +144,7 @@ function openInstanceModal(existing: Instance | null) {
 
       <div class="modal-footer">
         <button class="btn btn-secondary" id="btn-inst-cancel">Cancel</button>
-        <button class="btn btn-primary" id="btn-inst-save">
+        <button class="btn btn-primary"   id="btn-inst-save">
           ${existing ? 'Save Changes' : 'Create Instance'}
         </button>
       </div>
@@ -149,10 +163,13 @@ function openInstanceModal(existing: Instance | null) {
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
 
   document.getElementById('btn-inst-save')?.addEventListener('click', async () => {
-    const name = (document.getElementById('inst-name') as HTMLInputElement).value.trim();
-    const version = (document.getElementById('inst-version') as HTMLSelectElement).value;
-    const loader = (document.getElementById('inst-loader') as HTMLSelectElement).value as LoaderType;
-    const memory_mb = parseInt((document.getElementById('inst-ram') as HTMLInputElement).value) || 2048;
+    const name      = (document.getElementById('inst-name')    as HTMLInputElement).value.trim();
+    const version   = (document.getElementById('inst-version') as HTMLSelectElement).value;
+    const loader    = (document.getElementById('inst-loader')  as HTMLSelectElement).value as LoaderType;
+    const memory_mb = Math.min(
+      Math.max(512, parseInt((document.getElementById('inst-ram') as HTMLInputElement).value) || 2048),
+      systemRamMb
+    );
     const java_args = (document.getElementById('inst-jvmargs') as HTMLInputElement).value.trim() || null;
 
     if (!name) {
@@ -161,28 +178,29 @@ function openInstanceModal(existing: Instance | null) {
     }
 
     const instance: Instance = {
-      id: existing?.id ?? crypto.randomUUID(),
+      id:             existing?.id ?? crypto.randomUUID(),
       name,
       version,
       loader,
       loader_version: null,
-      game_dir: existing?.game_dir ?? null,
+      game_dir:       existing?.game_dir ?? null,
       mods: existing?.mods ?? {
-        free_camera: true,
-        cps_counter: true,
-        combo_counter: true,
-        reach_display: true,
-        fullbright: false,
-        keystrokes_hud: true,
+        free_camera:     true,
+        cps_counter:     true,
+        combo_counter:   true,
+        reach_display:   true,
+        fullbright:      false,
+        keystrokes_hud:  true,
         fps_tps_display: true,
       },
       keybinds: existing?.keybinds ?? {
-        free_camera: 'key.keyboard.f5',
-        fullbright: 'key.keyboard.f6',
+        free_camera:         'key.keyboard.f5',
+        fullbright:          'key.keyboard.f6',
         combo_counter_reset: 'key.keyboard.r',
       },
       java_args,
       memory_mb,
+      custom_mods: existing?.custom_mods ?? [],
     };
 
     try {

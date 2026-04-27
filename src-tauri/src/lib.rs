@@ -123,9 +123,45 @@ pub fn run() {
             cmd_minimize_window,
             cmd_close_to_tray,
             cmd_maximize_window,
+            // System commands
+            cmd_get_system_ram,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Blossom Client");
+}
+
+/// Returns total physical RAM in MB. Uses Windows GlobalMemoryStatusEx so no extra
+/// crate is needed. Falls back to 16 384 MB on non-Windows or if the call fails.
+#[tauri::command]
+async fn cmd_get_system_ram() -> u64 {
+    #[cfg(target_os = "windows")]
+    {
+        use std::mem;
+        #[repr(C)]
+        #[allow(non_snake_case, dead_code)]
+        struct MEMORYSTATUSEX {
+            dwLength:                 u32,
+            dwMemoryLoad:             u32,
+            ullTotalPhys:             u64,
+            ullAvailPhys:             u64,
+            ullTotalPageFile:         u64,
+            ullAvailPageFile:         u64,
+            ullTotalVirtual:          u64,
+            ullAvailVirtual:          u64,
+            ullAvailExtendedVirtual:  u64,
+        }
+        extern "system" {
+            fn GlobalMemoryStatusEx(lpBuffer: *mut MEMORYSTATUSEX) -> i32;
+        }
+        unsafe {
+            let mut status: MEMORYSTATUSEX = mem::zeroed();
+            status.dwLength = mem::size_of::<MEMORYSTATUSEX>() as u32;
+            if GlobalMemoryStatusEx(&mut status) != 0 {
+                return status.ullTotalPhys / (1024 * 1024);
+            }
+        }
+    }
+    16_384 // safe fallback
 }
 
 #[tauri::command]

@@ -6,66 +6,89 @@ import { showToast } from '../utils/toast';
 
 export async function renderCosmeticsPage() {
   const container = document.getElementById('page-cosmetics')!;
-  const accounts = appConfig?.accounts ?? [];
+  const accounts  = appConfig?.accounts ?? [];
   const activeUuid = appConfig?.active_account ?? accounts[0]?.uuid ?? '';
-  const capes = appConfig?.cosmetics?.capes ?? {};
+  const capes      = appConfig?.cosmetics?.capes ?? {};
 
   container.innerHTML = `
     <div class="page-header">
-      <h1 class="page-title"><span class="title-icon">◈</span> Cosmetics</h1>
+      <h1 class="page-title">Cosmetics</h1>
       <div class="page-subtitle">Custom cape per account — rendered in-game via Fabric mixin</div>
     </div>
 
     ${accounts.length === 0 ? `
-      <div style="text-align:center;padding:60px 0;color:var(--text-muted);font-family:var(--font-mono);font-size:13px">
-        No accounts added. Login in the sidebar first.
+      <div class="empty-state">
+        <div class="empty-icon">✿</div>
+        <div class="empty-title">No accounts added</div>
+        <div class="empty-sub">Login via the sidebar first.</div>
       </div>
     ` : `
       <div class="cosmetics-grid">
-        <!-- Left: config panel -->
-        <div>
+
+        <!-- Left: configuration -->
+        <div style="display:flex;flex-direction:column;gap:16px">
+
           <!-- Account selector -->
-          <div class="form-group" style="margin-bottom:20px">
-            <label class="form-label">Account</label>
-            <select class="select-field input-field" id="cape-account-select">
-              ${accounts.map(a => `<option value="${a.uuid}" ${a.uuid === activeUuid ? 'selected' : ''}>${a.username}</option>`).join('')}
-            </select>
-          </div>
-
-          <!-- Cape URL input -->
-          <div class="form-group">
-            <label class="form-label">Cape Image URL</label>
-            <div style="display:flex;gap:8px">
-              <input class="input-field" id="cape-url-input" type="text"
-                placeholder="https://example.com/my-cape.png"
-                value="${capes[activeUuid] ?? ''}"
-                style="flex:1" />
-              <button class="btn btn-secondary" id="btn-preview-url">Preview</button>
+          <div class="settings-card">
+            <div class="settings-card-head">
+              <div class="settings-head-icon">◈</div>
+              <div class="settings-head-title">Account</div>
+            </div>
+            <div class="settings-card-body">
+              <div class="form-group" style="margin-bottom:0">
+                <label class="form-label">Select account</label>
+                <div class="select-wrapper">
+                  <select class="select-field" id="cape-account-select">
+                    ${accounts.map(a =>
+                      `<option value="${a.uuid}" ${a.uuid === activeUuid ? 'selected' : ''}>${a.username}</option>`
+                    ).join('')}
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- OR local file -->
-          <div style="text-align:center;margin:12px 0;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">
-            — or —
-          </div>
+          <!-- Cape source -->
+          <div class="settings-card">
+            <div class="settings-card-head">
+              <div class="settings-head-icon">🌸</div>
+              <div class="settings-head-title">Cape Source</div>
+            </div>
+            <div class="settings-card-body">
+              <div class="form-group">
+                <label class="form-label">Image URL</label>
+                <div style="display:flex;gap:8px">
+                  <input class="input-field" id="cape-url-input" type="text"
+                    placeholder="https://example.com/my-cape.png"
+                    value="${capes[activeUuid] ?? ''}"
+                    style="flex:1" />
+                  <button class="btn btn-secondary" id="btn-preview-url">Preview</button>
+                </div>
+              </div>
 
-          <button class="btn btn-secondary" id="btn-upload-cape" style="width:100%;justify-content:center;gap:8px">
-            <span>📁</span> Upload Local File
-          </button>
+              <div style="text-align:center;margin:10px 0;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">
+                — or —
+              </div>
 
-          <!-- Requirements hint -->
-          <div style="margin-top:16px;padding:12px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-md)">
-            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);line-height:1.8">
-              <span style="color:var(--accent);font-weight:600">Cape Requirements</span><br>
-              Format: PNG, transparent background<br>
-              Size: 64×32 px (classic) or 64×64 px<br>
-              The cape is rendered only on your local client<br>
-              and visible to other Blossom users on the same server.
+              <button class="btn btn-secondary" id="btn-upload-cape" style="width:100%;justify-content:center">
+                📁 Upload Local File
+              </button>
+
+              <!-- Requirements -->
+              <div style="margin-top:14px;padding:12px 14px;background:rgba(168,85,247,0.04);
+                border:1px solid rgba(168,85,247,0.14);border-radius:var(--radius-md)">
+                <div style="font-size:10px;font-family:var(--font-mono);color:var(--text-muted);line-height:1.9">
+                  <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
+                  Format: PNG, transparent background<br>
+                  Size: 64×32 px (classic) or 64×64 px<br>
+                  Visible locally + to other Blossom users.
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- Action buttons -->
-          <div style="display:flex;gap:10px;margin-top:20px">
+          <!-- Actions -->
+          <div style="display:flex;gap:10px">
             <button class="btn btn-primary" id="btn-save-cape" style="flex:1;justify-content:center">
               Save Cape
             </button>
@@ -77,13 +100,11 @@ export async function renderCosmeticsPage() {
 
         <!-- Right: preview -->
         <div>
-          <div class="cape-preview" id="cape-preview-panel">
+          <div class="cape-preview-card" id="cape-preview-panel">
             <div id="cape-preview-inner">
               ${renderCapePreviewContent(capes[activeUuid] ?? null)}
             </div>
-          </div>
-          <div style="text-align:center;margin-top:8px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)">
-            LIVE PREVIEW — actual rendering may vary
+            <div class="cape-label">Live Preview</div>
           </div>
         </div>
       </div>
@@ -96,12 +117,12 @@ export async function renderCosmeticsPage() {
   const accountSelect = document.getElementById('cape-account-select') as HTMLSelectElement;
   accountSelect?.addEventListener('change', () => {
     const uuid = accountSelect.value;
-    const url = appConfig?.cosmetics.capes[uuid] ?? '';
+    const url  = appConfig?.cosmetics.capes[uuid] ?? '';
     (document.getElementById('cape-url-input') as HTMLInputElement).value = url;
     updatePreview(url);
   });
 
-  // Preview on URL change
+  // Preview on button click
   document.getElementById('btn-preview-url')?.addEventListener('click', () => {
     const url = (document.getElementById('cape-url-input') as HTMLInputElement).value.trim();
     updatePreview(url);
@@ -112,10 +133,9 @@ export async function renderCosmeticsPage() {
     try {
       const selected = await openDialog({
         multiple: false,
-        filters: [{ name: 'Image', extensions: ['png', 'jpg', 'gif'] }],
+        filters:  [{ name: 'Image', extensions: ['png', 'jpg', 'gif'] }],
       });
       if (selected && typeof selected === 'string') {
-        // Convert to a file:// URL for preview
         const fileUrl = `asset://localhost/${selected.replace(/\\/g, '/')}`;
         (document.getElementById('cape-url-input') as HTMLInputElement).value = selected;
         updatePreview(fileUrl);
@@ -126,10 +146,7 @@ export async function renderCosmeticsPage() {
     }
   });
 
-  // Save
-  document.getElementById('btn-save-cape')?.addEventListener('click', () => saveCape(false));
-
-  // Remove
+  document.getElementById('btn-save-cape')?.addEventListener('click',   () => saveCape(false));
   document.getElementById('btn-remove-cape')?.addEventListener('click', () => saveCape(true));
 }
 
@@ -137,12 +154,12 @@ function renderCapePreviewContent(url: string | null) {
   if (!url) {
     return `
       <div class="cape-placeholder">
-        <span class="icon">◈</span>
-        <span>No cape set</span>
-      </div>
-    `;
+        <div class="cape-ph-icon">✿</div>
+        <div class="cape-ph-text">No cape set</div>
+      </div>`;
   }
-  return `<img class="cape-img" src="${url}" alt="Cape preview" onerror="this.parentElement.innerHTML='<div class=cape-placeholder><span class=icon>✗</span><span>Invalid image</span></div>'" />`;
+  return `<img class="cape-img" src="${url}" alt="Cape preview"
+    onerror="this.parentElement.innerHTML='<div class=cape-placeholder><div class=cape-ph-icon>✗</div><div class=cape-ph-text>Invalid image</div></div>'" />`;
 }
 
 function updatePreview(url: string) {
@@ -159,7 +176,6 @@ async function saveCape(remove: boolean) {
     ? ''
     : (document.getElementById('cape-url-input') as HTMLInputElement).value.trim();
 
-  // Update config
   const config = { ...appConfig };
   if (!config.cosmetics) config.cosmetics = { capes: {} };
   if (remove || !url) {
