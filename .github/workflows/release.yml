@@ -62,3 +62,4 @@ jobs:
           args: --target x86_64-pc-windows-msvc
           owner: Mylarz
           repo: blossom-client-releases
+          target_commitish: main
