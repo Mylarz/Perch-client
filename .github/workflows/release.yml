@@ -44,7 +44,7 @@ jobs:
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Blossom Client ${{ github.ref_name }}"
@@ -52,3 +52,5 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target x86_64-pc-windows-msvc
+          owner: Mylarz
+          repo: blossom-client-releases
