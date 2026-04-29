@@ -45,20 +45,24 @@ jobs:
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
 
       - name: Find and publish installer
-        shell: bash
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          echo "Searching for installer..."
-          find . -name "*-setup.exe" -not -path "*/node_modules/*" 2>/dev/null
-          INSTALLER=$(find . -name "*-setup.exe" -not -path "*/node_modules/*" 2>/dev/null | head -1)
-          if [ -z "$INSTALLER" ]; then
-            echo "ERROR: No installer found!"
+          Write-Host "Workspace: $env:GITHUB_WORKSPACE"
+          Write-Host "LOCALAPPDATA: $env:LOCALAPPDATA"
+          Write-Host "Searching for *-setup.exe everywhere..."
+          $found = Get-ChildItem -Path $env:GITHUB_WORKSPACE, $env:LOCALAPPDATA -Recurse -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notlike "*node_modules*" }
+          $found | ForEach-Object { Write-Host "Found: $($_.FullName)" }
+          $installer = $found | Select-Object -First 1
+          if (-not $installer) {
+            Write-Error "No installer found!"
             exit 1
-          fi
-          echo "Found: $INSTALLER"
-          gh release create ${{ github.ref_name }} \
-            --repo Mylarz/blossom-client-releases \
-            --title "Blossom Client ${{ github.ref_name }}" \
-            --notes "Download the installer below." \
-            "$INSTALLER"
+          }
+          Write-Host "Using: $($installer.FullName)"
+          gh release create "${{ github.ref_name }}" `
+            --repo Mylarz/blossom-client-releases `
+            --title "Blossom Client ${{ github.ref_name }}" `
+            --notes "Download the installer below." `
+            "$($installer.FullName)"
