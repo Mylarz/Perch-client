@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:mod": "node -e \"const {execSync}=require('child_process');const fs=require('fs');try{execSync('gradle build',{cwd:'mod',stdio:'pipe'});fs.mkdirSync('src-tauri/resources',{recursive:true});fs.copyFileSync('mod/build/libs/blossom-client-mod-1.0.0.jar','src-tauri/resources/blossom-client-mod.jar');console.log('Mod compiled')}catch(e){console.log('Gradle not found, skipping mod compile')}\"",
+    "build:mod": "node -e \"const {execSync}=require('child_process');const fs=require('fs');try{execSync('gradle build',{cwd:'mod',stdio:'inherit'});fs.mkdirSync('src-tauri/resources',{recursive:true});fs.copyFileSync('mod/build/libs/blossom-client-mod-1.0.0.jar','src-tauri/resources/blossom-client-mod.jar');console.log('Mod compiled')}catch(e){console.log('Mod build failed or Gradle not found:',e.message)}\"",
     "build:ensure-jar": "node -e \"const fs=require('fs');fs.mkdirSync('src-tauri/resources',{recursive:true});if(!fs.existsSync('src-tauri/resources/blossom-client-mod.jar'))fs.writeFileSync('src-tauri/resources/blossom-client-mod.jar','');\"",
     "build": "npm run build:mod && npm run build:ensure-jar && tsc && vite build",
     "release": "npm run tauri -- build && node scripts/copy-release.cjs",
