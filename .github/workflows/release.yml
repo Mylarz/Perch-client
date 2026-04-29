@@ -41,25 +41,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Push tag to releases repo
-        shell: bash
-        run: |
-          git clone https://x-access-token:${{ secrets.RELEASES_TOKEN }}@github.com/Mylarz/blossom-client-releases.git _releases
-          cd _releases
-          git tag ${{ github.ref_name }}
-          git push origin ${{ github.ref_name }}
-
       - name: Build Tauri app
-        uses: tauri-apps/tauri-action@v0
+        run: npm run tauri -- build --target x86_64-pc-windows-msvc
+
+      - name: Publish release to releases repo
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Blossom Client ${{ github.ref_name }}"
-          releaseBody: "Download the installer below."
-          releaseDraft: false
-          prerelease: false
-          args: --target x86_64-pc-windows-msvc
-          owner: Mylarz
-          repo: blossom-client-releases
-          target_commitish: main
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          INSTALLER=$(find src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -name "*-setup.exe" | head -1)
+          gh release create ${{ github.ref_name }} \
+            --repo Mylarz/blossom-client-releases \
+            --title "Blossom Client ${{ github.ref_name }}" \
+            --notes "Download the installer below." \
+            "$INSTALLER"
