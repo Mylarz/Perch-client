@@ -42,6 +42,8 @@ jobs:
         run: npm ci
 
       - name: Build Tauri app
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
 
       - name: Find and publish installer
@@ -52,7 +54,7 @@ jobs:
           Write-Host "Workspace: $env:GITHUB_WORKSPACE"
           Write-Host "LOCALAPPDATA: $env:LOCALAPPDATA"
           Write-Host "Searching for *-setup.exe everywhere..."
-          $found = Get-ChildItem -Path $env:GITHUB_WORKSPACE, $env:LOCALAPPDATA -Recurse -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
+          $found = Get-ChildItem -Path $env:GITHUB_WORKSPACE, $env:LOCALAPPDATA, "C:\Users\nikla\AppData\Local" -Recurse -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -notlike "*node_modules*" }
           $found | ForEach-Object { Write-Host "Found: $($_.FullName)" }
           $installer = $found | Select-Object -First 1
