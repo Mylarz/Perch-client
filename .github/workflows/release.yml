@@ -44,12 +44,19 @@ jobs:
       - name: Build Tauri app
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
 
-      - name: Publish release to releases repo
+      - name: Find and publish installer
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          INSTALLER=$(find src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -name "*-setup.exe" | head -1)
+          echo "Searching for installer..."
+          find . -name "*-setup.exe" -not -path "*/node_modules/*" 2>/dev/null
+          INSTALLER=$(find . -name "*-setup.exe" -not -path "*/node_modules/*" 2>/dev/null | head -1)
+          if [ -z "$INSTALLER" ]; then
+            echo "ERROR: No installer found!"
+            exit 1
+          fi
+          echo "Found: $INSTALLER"
           gh release create ${{ github.ref_name }} \
             --repo Mylarz/blossom-client-releases \
             --title "Blossom Client ${{ github.ref_name }}" \
