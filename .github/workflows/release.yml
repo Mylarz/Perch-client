@@ -41,6 +41,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Push tag to releases repo
+        shell: bash
+        run: |
+          git clone https://x-access-token:${{ secrets.RELEASES_TOKEN }}@github.com/Mylarz/blossom-client-releases.git _releases
+          cd _releases
+          git tag ${{ github.ref_name }}
+          git push origin ${{ github.ref_name }}
+
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
         env:
