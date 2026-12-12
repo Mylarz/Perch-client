@@ -19,7 +19,9 @@ const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profil
 pub struct AuthAccount {
     pub uuid: String,
     pub username: String,
+    #[serde(default, skip_serializing)]
     pub access_token: String,
+    #[serde(default, skip_serializing)]
     pub refresh_token: String,
     pub expires_at: u64,
     pub xuid: String,
