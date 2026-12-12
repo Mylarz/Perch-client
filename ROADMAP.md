@@ -55,7 +55,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 
 ### Critical — security and account protection
 - [x] **Stop exposing tokens to the frontend.** Implemented on `security/auth-secrets-webview`: account/config commands now return redacted DTOs, refresh results are redacted, and frontend config updates cannot submit account records.
-- [ ] **Move tokens out of plaintext config.** `keyring` is already a dependency but is not used. Store refresh tokens in the OS credential store; keep only non-secret account metadata in `config.json`.
+- [~] **Move tokens out of plaintext config.** Access and refresh tokens now use the OS credential store, legacy plaintext entries migrate on load, and JSON serialization omits token fields. Windows credential-store and migration tests remain outstanding.
 - [~] **Fix HTML injection surfaces.** Modrinth cards, installed mod paths, instance cards/modals, cape previews, settings, and home page dynamic values have been moved to DOM APIs and `textContent` on the open security branches. Toast rendering is fixed separately on PR #4. Remaining work is a final source scan and payload tests before marking this complete.
 - [~] **Set a restrictive Tauri CSP.** A policy is now configured on `security/instances-cosmetics-dom`: scripts are self-only, inline styles remain allowed for existing style attributes, fonts are restricted to Google Fonts, images allow app assets and HTTPS cape/icon sources, and Tauri IPC is explicitly allowed. Dev and production WebView verification remains outstanding.
 - [~] **Validate Modrinth downloads in Rust.** Implemented on `security/modrinth-download-validation`: HTTPS CDN allowlisting (including redirects), strict filename/hash validation, a 200 MiB streaming limit, request timeouts, HTTP status checks, and hash-verified temporary-file replacement. Rust tests and live redirect/size/path tests remain outstanding.
@@ -86,7 +86,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
 - [x] **Validate instance IDs.** Create rejects duplicate IDs; update, delete, and mod-config get/save commands return errors for unknown IDs.
-- [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
+- [~] **Make config writes atomic and remove the working-directory fallback.** Config paths now require Tauri's app config directory. Saves store credentials first, write and sync a unique same-directory temporary file, then rename it into place. Windows replacement/interruption tests remain outstanding.
 - [~] **Avoid full-config round trips from the frontend.** `AppConfigUpdate` now excludes accounts and credentials, and server-side validation protects instances/settings/cosmetics. The frontend still submits the full non-secret editable config; narrower settings/cosmetics commands remain desirable.
 
 ### High — Fabric mod features
@@ -574,3 +574,16 @@ This section maps security guidance to the current master source. It records con
 - [x] Added a single-flight auth guard and a cancellation signal that can be reset safely for subsequent sign-ins.
 - [x] Registered cmd_cancel_auth and wired the auth modal Cancel button and backdrop close action to stop the background flow.
 - [x] Cancellation is observed during device-code polling and the Microsoft/Xbox/Minecraft token exchange. The flow checks cancellation again before saving the account.
+
+### Remediation progress — OS credentials and atomic config persistence
+
+- [x] Mark access and refresh token fields as defaultable on deserialization but never serializable.
+- [x] Store tokens in the existing keyring dependency, keyed by account UUID and token type.
+- [x] Hydrate credentials inside Rust when loading accounts. Missing credential entries return empty tokens; credential-store failures return errors.
+- [x] Migrate legacy plaintext config entries by storing credentials before rewriting JSON. A keyring failure leaves the original config unchanged.
+- [x] Delete credential-store entries after a successful account removal from config.
+- [x] Require Tauri's app config directory. Removed the current-working-directory fallback.
+- [x] Write config to a unique same-directory temporary file, flush and sync it, then rename it into place. Clean up the temporary file after failures.
+- [x] Serialize config reads that may migrate credentials and all read-modify-write mutations through the shared async lock. Mutation call sites use the unlocked loader only while holding that lock.
+- [ ] Verify Windows Credential Manager behavior, legacy migration from an actual config file, missing/locked credentials, interrupted writes, and replacement of an existing config file.
+- Validation: source-level review completed. Rust tests and Windows runtime tests have not been executed.
