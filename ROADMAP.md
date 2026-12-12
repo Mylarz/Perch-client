@@ -563,3 +563,10 @@ This section maps security guidance to the current master source. It records con
 - [~] The Mojang version manifest request now disables redirects, checks the approved origin and HTTP status, uses connect/total timeouts, and caps the streamed JSON body at 8 MiB.
 - [~] Java PATH and installed-runtime probes now have five-second timeouts and require successful process exit before parsing a version.
 - [ ] These limits still require the Windows CI build and runtime tests. The dependency audit report remains pending owner approval of the GitHub Actions run.
+
+
+### Launcher download integrity follow-up — 2026-12-12
+
+- [~] Launcher HTTP clients now restrict redirects to the explicit Minecraft/Fabric/Maven download host allow-list. This prevents a trusted manifest URL from redirecting requests to arbitrary local or private-network destinations.
+- [x] Required library download failures now stop launch instead of returning a classpath containing missing JARs.
+- [~] Vanilla/Fabric version metadata requests now check HTTP status before parsing or caching responses. Cache hash validation and runtime network-fault tests remain outstanding.
