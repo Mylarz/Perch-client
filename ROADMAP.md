@@ -81,7 +81,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Honor `close_launcher`.** The launch option is passed from the UI but never used by the Rust launcher. Implement the setting or remove the misleading option.
 
 ### High — authentication and configuration
-- [ ] **Handle OAuth expiry and cancellation.** Device-code polling has no expiry deadline or cancellation path. Closing the modal does not stop the background task. Track the task, cancel it when requested, respect `expires_in`, and implement the required increasing interval for `slow_down`.
+- [~] **Handle OAuth expiry and cancellation.** Device-code polling now respects `expires_in`, validates the polling interval, increases the interval after `slow_down`, bounds responses, and validates the Microsoft verification URL. Explicit cancellation and modal-close wiring remain.
 - [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
@@ -190,7 +190,7 @@ Immediate fix order:
 - [ ] Auth modal can be duplicated. openAuthModal has no guard against opening multiple overlays, and event handlers query global IDs rather than elements scoped to the new overlay.
 - [ ] Account removal does not repair active account state. cmd_remove_account removes the account but leaves active_account unchanged when the removed account was active.
 - [x] Instance/config mutations now return errors for missing IDs and reject duplicate IDs. Create/update/save paths also validate instance UUIDs and editable fields before persistence.
-- [ ] Concurrent config updates can overwrite one another. Commands load and rewrite the entire config without a shared lock or transactional update. Serialize mutations and update only targeted fields.
+- [x] Config mutation commands now share an async lock. Token refreshes reload the latest config after the network request, and launch-time refreshes no longer save a stale full-config snapshot. Atomic file replacement is tracked separately.
 - [ ] Config path fallback is unsafe. config_path falls back to the current working directory if Tauri cannot resolve the app config directory. Return an error instead of silently writing to an unexpected location.
 - [ ] Config writes are non-atomic. A process interruption during tokio::fs::write can leave a truncated config. Write a temporary file, flush, and atomically replace.
 - [ ] The keyring dependency is already present. keyring = "2" is in Cargo.toml, but token storage still uses plaintext config. Verify platform credential-store behavior and use the existing dependency before adding another one.
@@ -558,3 +558,15 @@ This section maps security guidance to the current master source. It records con
 - [x] Add Rust tests for invalid IDs, versions, memory, keybinds, custom mod paths, duplicate IDs, unsafe cape URLs, and relative Java paths.
 - [ ] Custom game directory policy still permits any absolute path. Decide whether to restrict it to user-approved directories and test Windows drive/UNC/symlink cases.
 - Validation: source-level review completed. Rust tests and Windows path behavior have not been executed.
+
+### Remediation progress — config concurrency and OAuth flow
+
+- [x] Added a process-wide async mutex for config mutations.
+- [x] Serialized config saves, mod-config saves, instance create/update/delete, account removal, and background auth account insertion.
+- [x] Changed account refresh to release the lock during network calls, then reload the latest config and update only the matching account.
+- [x] Changed launch-time token refresh to reload the latest config under the lock rather than saving a stale snapshot.
+- [x] Enforced device-code expiry, bounded the polling interval, and increased the interval after Microsoft returns slow_down.
+- [x] Bound OAuth response bodies to 64 KiB, added request timeouts, checked status codes, and disabled redirects for auth requests.
+- [x] Validate the device verification URL against HTTPS Microsoft domains before opening it.
+- [ ] Add an explicit cancellation command and connect it to the auth modal close/cancel action.
+- Validation: source-level review completed. Rust tests and Microsoft sign-in flow tests have not been executed.
