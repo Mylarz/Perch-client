@@ -409,5 +409,6 @@ This section maps security guidance to the current master source. It records con
 - [x] Migrate legacy config files on load: existing plaintext credentials are written to the credential store first, then the config is rewritten without token fields. If credential storage fails, migration returns an error before overwriting the original file.
 - [x] Hydrate credentials inside Rust when loading accounts. The frontend continues to receive only redacted account summaries.
 - [x] Delete stored credentials when an account is removed.
+- [x] Do not replace an unreadable existing config with defaults after login. If credential loading fails, authentication reports an error and preserves the existing config.
 - [x] Added a serialization test asserting that config JSON contains neither token field names nor token values.
 - Validation: source-level review completed. Rust tests have not been executed. Windows Credential Manager behavior, upgrade migration from a real existing config, and recovery from missing/locked credentials require runtime testing before marking this item complete.
