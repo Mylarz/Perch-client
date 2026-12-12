@@ -302,6 +302,8 @@ pub struct DeviceCodeInfo {
 pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let http = Client::builder()
         .user_agent("BlossomClient/1.0")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -329,6 +331,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
                     Ok(mut account) => {
+                        let _guard = config::lock_config_mutations().await;
                         let mut config = match config::load_config(&app_clone).await {
                             Ok(c) => c,
                             Err(_) => config::AppConfig::default(),
@@ -369,6 +372,8 @@ pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>,
 
 #[tauri::command]
 pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), String> {
+    uuid::Uuid::parse_str(&uuid).map_err(|_| "Invalid account ID".to_string())?;
+    let _guard = config::lock_config_mutations().await;
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
     if !remove_account_from_config(&mut config, &uuid) {
         return Err("Account not found".to_string());
@@ -378,13 +383,19 @@ pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccountSummary, String> {
-    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    let account = config.accounts.iter().find(|a| a.uuid == uuid)
-        .cloned()
-        .ok_or("Account not found")?;
+    uuid::Uuid::parse_str(&uuid).map_err(|_| "Invalid account ID".to_string())?;
+    let account = {
+        let _guard = config::lock_config_mutations().await;
+        let stored = config::load_config(&app).await.map_err(|e| e.to_string())?;
+        stored.accounts.iter().find(|account| account.uuid == uuid)
+            .cloned()
+            .ok_or("Account not found")?
+    };
 
     let http = Client::builder()
         .user_agent("BlossomClient/1.0")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -392,11 +403,12 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
         .await
         .map_err(|e| e.to_string())?;
 
-    for acc in &mut config.accounts {
-        if acc.uuid == uuid {
-            *acc = refreshed.clone();
-        }
-    }
+    let _guard = config::lock_config_mutations().await;
+    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let stored_account = config.accounts.iter_mut()
+        .find(|account| account.uuid == uuid)
+        .ok_or("Account was removed while refresh was in progress")?;
+    *stored_account = refreshed.clone();
 
     config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
     Ok(AuthAccountSummary::from(&refreshed))
