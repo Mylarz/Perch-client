@@ -10,7 +10,7 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [
       {
         "title": "Blossom Client",
@@ -39,7 +39,8 @@
         "base-uri": "'self'",
         "form-action": "'self'",
         "frame-ancestors": "'none'"
-      }
+      },
+      "capabilities": ["main"]
     }
   },
   "bundle": {
