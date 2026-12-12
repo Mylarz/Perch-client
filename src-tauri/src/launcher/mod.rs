@@ -419,7 +419,13 @@ impl GameLauncher {
 
         // Never log the full command line: Minecraft arguments contain access tokens.
         tracing::info!("Spawning JVM for instance {} using {}", instance.id, java_exe);
-        let mut child = cmd.spawn()?;
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = tokio::fs::remove_dir_all(&natives_dir).await;
+                return Err(error.into());
+            }
+        };
 
         let _ = app.emit("launch_status", "Game started!");
 
@@ -525,6 +531,7 @@ impl GameLauncher {
         });
 
         let app_clone = app.clone();
+        let natives_dir_for_cleanup = natives_dir.clone();
         tokio::spawn(async move {
             let status = child.wait().await;
             if let Err(error) = stdout_task.await {
@@ -537,6 +544,10 @@ impl GameLauncher {
             {
                 let mut log = shared_log.lock().await;
                 let _ = log.file.sync_all().await;
+            }
+
+            if let Err(error) = tokio::fs::remove_dir_all(&natives_dir_for_cleanup).await {
+                tracing::warn!("Could not remove temporary native directory: {}", error);
             }
 
             match status {
