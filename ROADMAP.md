@@ -55,7 +55,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 
 ### Critical — security and account protection
 - [x] **Stop exposing tokens to the frontend.** Implemented on `security/auth-secrets-webview`: account/config commands now return redacted DTOs, refresh results are redacted, and frontend config updates cannot submit account records.
-- [ ] **Move tokens out of plaintext config.** `keyring` is already a dependency but is not used. Store refresh tokens in the OS credential store; keep only non-secret account metadata in `config.json`.
+- [~] **Move tokens out of plaintext config.** Access and refresh tokens are stored in the OS credential store and omitted from config serialization. Legacy JSON credentials migrate on load. Clean Windows-account migration, failure, and recovery tests remain required.
 - [~] **Fix HTML injection surfaces.** Modrinth cards, installed mod paths, instance cards/modals, cape previews, settings, and home page dynamic values have been moved to DOM APIs and `textContent` on the open security branches. Toast rendering is fixed separately on PR #4. Remaining work is a final source scan and payload tests before marking this complete.
 - [~] **Set a restrictive Tauri CSP.** A policy is now configured on `security/instances-cosmetics-dom`: scripts are self-only, inline styles remain allowed for existing style attributes, fonts are restricted to Google Fonts, images allow app assets and HTTPS cape/icon sources, and Tauri IPC is explicitly allowed. Dev and production WebView verification remains outstanding.
 - [~] **Validate Modrinth downloads in Rust.** Implemented on `security/modrinth-download-validation`: HTTPS CDN allowlisting (including redirects), strict filename/hash validation, a 200 MiB streaming limit, request timeouts, HTTP status checks, and hash-verified temporary-file replacement. Rust tests and live redirect/size/path tests remain outstanding.
@@ -186,25 +186,25 @@ Immediate fix order:
 ### Additional source findings
 
 #### Authentication, account state, and config
-- [ ] Device code is sent to the WebView. DeviceCodeInfo serializes device_code to the frontend even though the UI only needs user_code and the verification URL. Remove the secret device code from the frontend response.
-- [ ] Auth modal can be duplicated. openAuthModal has no guard against opening multiple overlays, and event handlers query global IDs rather than elements scoped to the new overlay.
-- [ ] Account removal does not repair active account state. cmd_remove_account removes the account but leaves active_account unchanged when the removed account was active.
-- [ ] Instance/config mutations silently succeed for missing IDs. cmd_update_instance, cmd_delete_instance, and cmd_save_mod_config should return a not-found error when no target exists. cmd_create_instance should reject duplicate IDs.
-- [ ] Concurrent config updates can overwrite one another. Commands load and rewrite the entire config without a shared lock or transactional update. Serialize mutations and update only targeted fields.
-- [ ] Config path fallback is unsafe. config_path falls back to the current working directory if Tauri cannot resolve the app config directory. Return an error instead of silently writing to an unexpected location.
-- [ ] Config writes are non-atomic. A process interruption during tokio::fs::write can leave a truncated config. Write a temporary file, flush, and atomically replace.
-- [ ] The keyring dependency is already present. keyring = "2" is in Cargo.toml, but token storage still uses plaintext config. Verify platform credential-store behavior and use the existing dependency before adding another one.
+- [x] Device code stays in Rust. The WebView receives only the user code, verification URL, and polling interval.
+- [x] Auth modal duplication is blocked and its controls are scoped to the modal. Closing it cancels the device-code task.
+- [x] Removing an account repairs active-account selection and deletes its credential-store entries.
+- [x] Instance/config mutation commands reject missing IDs and duplicate instance IDs.
+- [~] Config mutation commands use a shared async lock. Frontend settings/cosmetics payloads no longer round-trip instance records. Audit any future config mutation commands before adding them.
+- [x] Config path resolution now returns an error instead of falling back to the current working directory.
+- [~] Config writes use a same-directory temporary file, sync, and platform-specific replacement. Windows interruption and recovery tests remain required.
+- [~] The existing keyring dependency stores access and refresh tokens. Credential-store failure handling and Windows migration tests remain required.
 
 #### Launcher, Java runtime, and downloads
-- [ ] Java selection accepts an invalid configured runtime. resolve_java returns the configured path if it exists without checking its version. Run java -version and enforce the version required by the selected Minecraft profile.
-- [ ] Java download is Windows-only despite platform branching. Non-Windows paths still search for java.exe, and archive extraction only runs through PowerShell. Either implement platform-specific extraction and executable names or explicitly restrict support to Windows.
-- [ ] Java download integrity is not checked. Adoptium package size is parsed but unused; the archive response status, size, and checksum are not verified before extraction.
+- [x] Java selection runs the configured executable with a timeout and checks the actual Java major version against the Minecraft profile.
+- [x] Automatic Java installation explicitly supports Windows x64 only and rejects unsupported platforms.
+- [~] Java downloads verify HTTPS hosts, redirects, HTTP status, archive size, SHA-256, safe ZIP entry paths, and symlink rejection before extraction. Windows extraction tests remain required.
 - [ ] HTTP clients lack explicit timeouts. Several API/download clients use default timeout behavior. Add connect and total timeouts, status checks, and bounded response sizes.
-- [ ] Asset download can panic on malformed hashes. download_assets slices hash[..2] without validating length/hex first. Validate metadata before spawning tasks.
-- [ ] Asset object size is ignored. Compare downloaded byte length with the manifest size and enforce a reasonable upper bound.
-- [ ] Asset and library writes are not atomic. Download to a temporary file, verify hash/size, then rename. Avoid leaving partial cache files.
-- [ ] Library download errors are swallowed. download_libraries logs failed downloads and still returns a classpath containing those missing files. Required library failures must abort launch with a clear error.
-- [ ] Maven library path parsing is incomplete. maven_path assumes a simple three-part coordinate and does not handle classifier/extension suffixes. Use Mojang's declared artifact path when present and parse coordinates safely otherwise.
+- [x] Asset SHA-1 hashes are validated before prefix slicing or task creation.
+- [x] Asset downloads enforce declared size, actual size, and a 100 MiB per-object limit.
+- [~] Asset and library downloads stream to temporary files and verify size/hash before replacement. Windows replacement and interrupted-download tests remain required.
+- [x] Required library download failures now abort launch instead of returning a classpath with missing files.
+- [x] Maven coordinates validate group/artifact/version/classifier/extension components and support classifier/extension suffixes.
 - [ ] Configured Java path and custom JVM arguments need validation. Check the Java executable and parse extra JVM args with a quoting-aware parser rather than split_whitespace, which breaks paths/values containing spaces.
 - [ ] The process monitor can miss diagnostics. Stderr is discarded, exit status is only logged, and stdout read errors are ignored. Capture stdout/stderr concurrently to files, preserve exit status, and surface crash logs.
 - [ ] close_launcher is never read after being passed to Rust. Implement the option or remove it from the UI/type contract.
@@ -215,15 +215,15 @@ Immediate fix order:
 
 #### Frontend behavior and injection
 - [ ] Several dynamic HTML templates interpolate untrusted strings. In addition to Modrinth cards, instance names, IDs, file paths, cape URLs, Java paths, and error strings are inserted into innerHTML or inline handlers. Escape text and avoid inline event handlers; use DOM APIs and textContent.
-- [ ] The toast helper inserts arbitrary messages as HTML. Change the message node to textContent.
-- [ ] Java detection results build inline onclick code from a filesystem path. Bind click handlers directly and put the path in a closure, not executable HTML.
+- [x] Toast messages render with textContent.
+- [x] Java detection results use DOM nodes and event listeners instead of inline handlers.
 - [ ] Cape preview uses a URL directly in an HTML string. Validate scheme and use an image element with a safe src; do not interpolate arbitrary input into markup.
 - [ ] Home account selection is only a launch-time selection. It does not update active_account; decide whether that is intended and persist selection if the UI implies it is the active account.
 - [ ] Home version dropdown is decorative. Selecting an item only closes the dropdown and does not update the instance version.
 - [ ] Home cards contain stale/static content. Server player counts are hardcoded, Mineplex's status/address should be rechecked before display, and the April 2025 news card is stale. Use verified live data or remove the claims.
 - [ ] Search state can get stuck. doSearch sets searchLoading = true before checking whether the grid exists; the early return bypasses finally. Concurrent searches also block newer queries. Use request IDs/AbortController and reset loading in every path.
 - [ ] Mod install failure can leave controls disabled. The no-compatible-version and no-file early returns do not restore the button state.
-- [ ] Modrinth results are not fully validated. Validate project IDs, filenames, URLs, file sizes, hashes, and compatibility on the Rust side before download/install.
+- [~] Modrinth search parameters, project IDs, filenames, download hosts, response sizes, and SHA-1 values are validated in Rust. Server-side validation of every returned version/file field and compatibility relationship remains open.
 - [ ] Keybind capture is incomplete. The editor does not support Escape to cancel, duplicate-binding warnings, mouse bindings, or robust key-code mapping; it can remain listening if the component rerenders before the key event.
 - [ ] Page routing has no explicit unknown-page guard. navigateTo updates active classes before checking whether a renderer exists. Validate page names against PAGES first and handle render failures.
 - [ ] Async page renders can race. Navigating away while an async page render is pending can write stale content into a page. Add lifecycle/request cancellation.
@@ -235,19 +235,19 @@ Immediate fix order:
 - [ ] Combo counter counts attack calls, not confirmed hits. MultiPlayerGameMode.attack fires on an attack attempt; track actual hit confirmation or label it accurately.
 - [ ] Mod config persistence hides errors. BlossomConfig.save catches all exceptions and ignores them. Log failures and surface a recoverable error.
 - [ ] Cape reload has race/resource risks. A second reload can overlap the first asynchronous download, and replaced DynamicTextures are not explicitly released. Cancel/sequence loads and close old textures.
-- [ ] Cape download response is unbounded. Validate URL scheme, enforce timeout and maximum byte size, check HTTP status, and validate image dimensions before decoding.
-- [ ] Discord IPC frame length is unbounded. recv_frame allocates directly from the peer-provided length. Set a strict maximum frame size and handle malformed JSON explicitly.
+- [~] Cape downloads enforce HTTPS, timeouts, response-size limits, PNG validation, and supported dimensions. Java runtime/resource-lifecycle tests remain required.
+- [x] Discord IPC rejects oversized frames, unknown opcodes, and malformed JSON.
 - [ ] Discord PING/PONG handling is incomplete. The keep-alive loop reads and discards pending IPC bytes rather than parsing frames and responding to PING. Implement protocol frame handling and reconnect behavior.
 - [ ] Mod compatibility metadata is too broad. fabric.mod.json declares Minecraft *, while source targets 26.1.2. Declare the actual supported version range and ensure the launcher only injects on compatible Fabric instances.
 
 #### Build, release, and repository hygiene
 - [ ] Gradle wrapper is not a standard checked-in wrapper. The tree has no gradle/wrapper/gradle-wrapper.jar or wrapper properties, while npm invokes the global gradle command. Add a real Gradle wrapper or document/pin the required global Gradle version.
 - [ ] Release copy script path needs target-triple awareness. scripts/copy-release.cjs exists but assumes target/release/bundle/nsis; CI target-triple builds place output under a target-specific directory.
-- [ ] Tauri bundle config has duplicate targets keys. Remove the duplicate and keep one explicit target list.
-- [ ] Tauri CSP is disabled. security.csp is null; design and test a restrictive policy after enumerating required network/image/font origins.
+- [x] Tauri bundle configuration now declares one NSIS target entry.
+- [~] A restrictive Tauri CSP is configured. Production WebView behavior and every required asset/IPC origin still need Windows verification.
 - [ ] CSS has no responsive or reduced-motion rules. Current stylesheet has no @media, :focus-visible, or prefers-reduced-motion selectors.
 - [ ] No automated test files were found in the repository tree. Add Rust unit/integration tests, frontend tests, and a mod compile/smoke-test job.
-- [ ] npm dependency audit needs triage. CI reported 6 vulnerabilities (2 moderate, 4 high). Record exact package names, patched versions, and whether fixes are direct/transitive before updating dependencies.
+- [~] The latest observed CI run completed npm audit successfully. Rust cargo-audit was cancelled before it ran, and a complete successful CI run is still required.
 
 
 ## Follow-up audit: dependency and packaged-JAR checks (2026-12-12)
@@ -570,3 +570,12 @@ This section maps security guidance to the current master source. It records con
 - [~] Launcher HTTP clients now restrict redirects to the explicit Minecraft/Fabric/Maven download host allow-list. This prevents a trusted manifest URL from redirecting requests to arbitrary local or private-network destinations.
 - [x] Required library download failures now stop launch instead of returning a classpath containing missing JARs.
 - [~] Vanilla/Fabric version metadata requests now check HTTP status before parsing or caching responses. Cache hash validation and runtime network-fault tests remain outstanding.
+
+
+### Consolidated review status — 2026-12-12
+
+- Consolidated review target: PR #19, `security/complete-remediation-stack`.
+- The branch includes the OS credential migration, auth/WebView redaction, OAuth expiry/cancellation, config locking/atomic writes, XSS mitigations, CSP/capability restrictions, bounded downloads, library-path validation, Java download integrity, and release workflow hardening.
+- The latest observed Windows CI attempt was cancelled after the branch moved. TypeScript, Rust formatting/lint/tests, and installer build did not complete in that run. npm audit completed successfully; cargo-audit did not run.
+- No clean Windows install, Microsoft login, Minecraft launch, production WebView ACL test, or release dry run has been completed.
+- Keep PR #19 in draft until a full CI run and the Windows runtime checks pass. The security audit is not signed off yet.
