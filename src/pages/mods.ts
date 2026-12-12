@@ -234,7 +234,6 @@ function renderBrowseTab(inst: Instance) {
       <div class="search-bar" style="flex:1">
         <span class="search-icon">🔍</span>
         <input class="search-input" id="modrinth-search" type="text"
-          placeholder="Search Modrinth for mods…"
           placeholder="Search Modrinth for mods…">
       </div>
       <div id="modrinth-version-label" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap"></div>
@@ -368,7 +367,7 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
   if (typeof hit.icon_url === 'string') {
     try {
       const iconUrl = new URL(hit.icon_url);
-      if (iconUrl.protocol === 'https:') {
+      if (iconUrl.protocol === 'https:' && iconUrl.hostname === 'cdn.modrinth.com') {
         const image = document.createElement('img');
         image.src = iconUrl.href;
         image.alt = '';
