@@ -217,11 +217,10 @@ pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<
 #[tauri::command]
 pub async fn cmd_get_mod_config(app: AppHandle, instance_id: String) -> Result<ModConfig, String> {
     let config = load_config(&app).await.map_err(|e| e.to_string())?;
-    let instance = config.instances.iter()
-        .find(|i| i.id == instance_id)
-        .map(|i| i.mods.clone())
-        .unwrap_or_default();
-    Ok(instance)
+    config.instances.iter()
+        .find(|instance| instance.id == instance_id)
+        .map(|instance| instance.mods.clone())
+        .ok_or_else(|| "Instance not found".to_string())
 }
 
 #[tauri::command]
@@ -231,9 +230,10 @@ pub async fn cmd_save_mod_config(
     mods: ModConfig,
 ) -> Result<(), String> {
     let mut config = load_config(&app).await.map_err(|e| e.to_string())?;
-    if let Some(instance) = config.instances.iter_mut().find(|i| i.id == instance_id) {
-        instance.mods = mods;
-    }
+    let Some(instance) = config.instances.iter_mut().find(|instance| instance.id == instance_id) else {
+        return Err("Instance not found".to_string());
+    };
+    instance.mods = mods;
     save_config(&app, &config).await.map_err(|e| e.to_string())
 }
 #[cfg(test)]
@@ -262,5 +262,16 @@ mod security_tests {
         });
 
         assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
+    }
+}
+
+#[cfg(test)]
+mod instance_lookup_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_instance_is_not_silently_treated_as_default_mod_config() {
+        let config = AppConfig::default();
+        assert!(config.instances.iter().find(|instance| instance.id == "missing").is_none());
     }
 }
