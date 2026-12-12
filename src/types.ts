@@ -62,7 +62,7 @@ export interface AppConfig {
   settings: LauncherSettings;
 }
 
-export type AppConfigUpdate = Omit<AppConfig, 'accounts'>;
+export type AppConfigUpdate = Omit<AppConfig, 'accounts' | 'instances'>;
 
 export interface VersionEntry {
   id: string;
