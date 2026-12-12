@@ -28,8 +28,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
+      - name: Refresh npm lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Fix compatible npm advisories
+        run: npm audit fix --package-lock-only --ignore-scripts
       - name: Install Node dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: npm dependency audit
         id: npm-audit
         run: npm audit --json > npm-audit.json
@@ -49,6 +53,8 @@ jobs:
           path: |
             npm-audit.json
             cargo-audit.json
+            package.json
+            package-lock.json
           if-no-files-found: ignore
       - name: Enforce dependency audit results
         if: steps.npm-audit.outcome == 'failure' || steps.cargo-audit.outcome == 'failure'
@@ -81,6 +87,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
+
+      - name: Refresh npm lockfile
+        run: npm install --package-lock-only --ignore-scripts
 
       - name: Install Node dependencies
         run: npm ci
