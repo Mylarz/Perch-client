@@ -402,6 +402,9 @@ impl GameLauncher {
         if !jvm_args.iter().any(|argument| argument.starts_with("-Djava.library.path=")) {
             jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
         }
+        jvm_args.push(format!("-Dperch.keybind.freeCamera={}", config.keybinds.free_camera));
+        jvm_args.push(format!("-Dperch.keybind.fullbright={}", config.keybinds.fullbright));
+        jvm_args.push(format!("-Dperch.keybind.comboCounterReset={}", config.keybinds.combo_counter_reset));
         let game_args = Self::build_game_args(
             &version_profile,
             &replacements,
