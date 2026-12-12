@@ -1,70 +1,114 @@
 name: Build & Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
+    if: github.ref == 'refs/heads/master'
     runs-on: windows-latest
-    permissions:
-      contents: write
+    environment: production-release
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out trusted workflow source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Validate release tag
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$') {
+            throw "Release tag has an invalid format."
+          }
+          git fetch origin "refs/tags/$env:RELEASE_TAG:refs/tags/$env:RELEASE_TAG"
+          git fetch origin master
+          git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}" | Out-Null
+          git merge-base --is-ancestor $env:RELEASE_TAG origin/master
+          if ($LASTEXITCODE -ne 0) {
+            throw "Release tag must point to a commit already contained in master."
+          }
+          git checkout --detach $env:RELEASE_TAG
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 20
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - name: Set up Java
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          cache-read-only: false
+      - name: Set up Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - name: Install dependencies
+      - name: Verify dependencies
         run: npm ci
+
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=moderate
+
+      - name: Install cargo-audit
+        shell: pwsh
+        run: cargo install cargo-audit --locked
+
+      - name: Audit Rust dependencies
+        run: cargo audit --deny warnings
 
       - name: Build Tauri app
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
 
-      - name: Find and publish installer
+      - name: Verify installer and create checksum
+        id: artifact
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:GITHUB_WORKSPACE "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          if (-not (Test-Path -LiteralPath $bundle -PathType Container)) {
+            throw "Expected Tauri NSIS output directory does not exist."
+          }
+          $installers = @(Get-ChildItem -LiteralPath $bundle -File -Filter "*-setup.exe")
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one installer, found $($installers.Count)."
+          }
+          $installer = $installers[0]
+          if ($installer.Length -lt 1MB) {
+            throw "Installer is unexpectedly small."
+          }
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $checksum = "$hash  $($installer.Name)"
+          $checksumPath = Join-Path $bundle "$($installer.Name).sha256"
+          Set-Content -LiteralPath $checksumPath -Value $checksum -Encoding ascii
+          "installer=$($installer.FullName)" >> $env:GITHUB_OUTPUT
+          "checksum=$checksumPath" >> $env:GITHUB_OUTPUT
+
+      - name: Publish verified artifact
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          INSTALLER: ${{ steps.artifact.outputs.installer }}
+          CHECKSUM: ${{ steps.artifact.outputs.checksum }}
         run: |
-          Write-Host "Workspace: $env:GITHUB_WORKSPACE"
-          Write-Host "LOCALAPPDATA: $env:LOCALAPPDATA"
-          Write-Host "Searching for *-setup.exe everywhere..."
-          $found = Get-ChildItem -Path $env:GITHUB_WORKSPACE, $env:LOCALAPPDATA, "C:\Users\nikla\AppData\Local" -Recurse -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notlike "*node_modules*" }
-          $found | ForEach-Object { Write-Host "Found: $($_.FullName)" }
-          $installer = $found | Select-Object -First 1
-          if (-not $installer) {
-            Write-Error "No installer found!"
-            exit 1
+          if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+            throw "RELEASES_TOKEN is not configured in the protected environment."
           }
-          Write-Host "Using: $($installer.FullName)"
-          gh release create "${{ github.ref_name }}" `
-            --repo Mylarz/blossom-client-releases `
-            --title "Blossom Client ${{ github.ref_name }}" `
-            --notes "Download the installer below." `
-            "$($installer.FullName)"
+          gh release create $env:RELEASE_TAG --repo Mylarz/blossom-client-releases --title "Perch Client $env:RELEASE_TAG" --notes "Windows installer and SHA-256 checksum." $env:INSTALLER $env:CHECKSUM
