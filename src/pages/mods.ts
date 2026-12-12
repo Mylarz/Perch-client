@@ -446,19 +446,109 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
   return card;
 }
 
+type ModrinthInstallVersion = {
+  id: string;
+  name?: string;
+  game_versions: string[];
+  loaders: string[];
+  files: Array<{
+    url: string;
+    filename: string;
+    primary: boolean;
+    hashes?: { sha1?: string };
+  }>;
+  dependencies?: Array<{
+    version_id?: string | null;
+    project_id?: string | null;
+    dependency_type?: string | null;
+  }>;
+};
+
+type ModrinthInstallFile = {
+  file: ModrinthInstallVersion['files'][number];
+  projectId: string;
+  versionId: string;
+};
+
+async function collectRequiredModFiles(
+  version: ModrinthInstallVersion,
+  projectKey: string,
+  inst: Instance,
+  loader: string,
+  visited: Set<string>,
+  output: ModrinthInstallFile[],
+): Promise<void> {
+  const key = projectKey || version.id;
+  if (visited.has(key)) return;
+  if (visited.size >= 32) {
+    throw new Error('This mod requires too many dependencies to install safely.');
+  }
+  visited.add(key);
+
+  for (const dependency of version.dependencies ?? []) {
+    if (dependency.dependency_type !== 'required') continue;
+
+    const pinnedVersionId = dependency.version_id ?? '';
+    const dependencyProjectId = dependency.project_id ?? '';
+    let dependencyVersion: ModrinthInstallVersion;
+    let dependencyKey: string;
+
+    if (pinnedVersionId) {
+      dependencyVersion = await invoke<ModrinthInstallVersion>('cmd_get_modrinth_version', {
+        versionId: pinnedVersionId,
+      });
+      dependencyKey = pinnedVersionId;
+      if (
+        !dependencyVersion.game_versions?.includes(inst.version)
+        || !dependencyVersion.loaders?.includes(loader)
+      ) {
+        throw new Error(`Required dependency ${dependencyVersion.name ?? pinnedVersionId} is incompatible with ${inst.version} ${loader}.`);
+      }
+    } else if (dependencyProjectId) {
+      const versions = await invoke<ModrinthInstallVersion[]>('cmd_get_mod_versions', {
+        projectId: dependencyProjectId,
+        gameVersion: inst.version,
+        loader,
+      });
+      if (versions.length === 0) {
+        throw new Error(`A required dependency (${dependencyProjectId}) has no compatible version.`);
+      }
+      dependencyVersion = versions[0];
+      dependencyKey = dependencyProjectId;
+    } else {
+      throw new Error('A required Modrinth dependency has no project or version ID.');
+    }
+
+    await collectRequiredModFiles(
+      dependencyVersion,
+      dependencyKey,
+      inst,
+      loader,
+      visited,
+      output,
+    );
+  }
+
+  const file = version.files.find(candidate => candidate.primary) ?? version.files[0];
+  if (!file) {
+    throw new Error(`No downloadable file found for ${version.name ?? version.id}.`);
+  }
+  output.push({ file, projectId: projectKey, versionId: version.id });
+}
+
 async function installMod(hit: any, inst: Instance) {
-  if (installingMods.has(hit.project_id)) return;
-  installingMods.add(hit.project_id);
+  const projectId = String(hit.project_id ?? '');
+  if (!projectId || installingMods.has(projectId)) return;
+  installingMods.add(projectId);
   let installed = false;
 
-  const btn = document.getElementById(`install-btn-${hit.project_id}`) as HTMLButtonElement | null;
+  const btn = document.getElementById(`install-btn-${projectId}`) as HTMLButtonElement | null;
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Fetching…'; }
 
   try {
     const loader = inst.loader === 'Fabric' ? 'fabric' : inst.loader === 'Forge' ? 'forge' : 'vanilla';
-
-    const versions = await invoke<any[]>('cmd_get_mod_versions', {
-      projectId:   hit.project_id,
+    const versions = await invoke<ModrinthInstallVersion[]>('cmd_get_mod_versions', {
+      projectId,
       gameVersion: inst.version,
       loader,
     });
@@ -468,45 +558,62 @@ async function installMod(hit: any, inst: Instance) {
       return;
     }
 
-    const bestVersion = versions[0];
-    const file = bestVersion.files.find((f: any) => f.primary) ?? bestVersion.files[0];
-    if (!file) {
-      showToast(`${hit.title}: no downloadable file found`, 'error');
-      return;
+    const filesToInstall: ModrinthInstallFile[] = [];
+    await collectRequiredModFiles(
+      versions[0],
+      projectId,
+      inst,
+      loader,
+      new Set<string>(),
+      filesToInstall,
+    );
+
+    const savedPaths: string[] = [];
+    for (let index = 0; index < filesToInstall.length; index += 1) {
+      const entry = filesToInstall[index];
+      if (btn) {
+        btn.textContent = `⏳ Downloading ${index + 1}/${filesToInstall.length}…`;
+      }
+      const savedPath = await invoke<string>('cmd_download_mod_file', {
+        url: entry.file.url,
+        filename: entry.file.filename,
+        sha1: entry.file.hashes?.sha1 ?? '',
+      });
+      savedPaths.push(savedPath);
     }
 
-    if (btn) btn.textContent = '⏳ Downloading…';
-
-    const savedPath = await invoke<string>('cmd_download_mod_file', {
-      url:      file.url,
-      filename: file.filename,
-      sha1:     file.hashes?.sha1 ?? '',
-    });
-
-    // Always reload before mutating so concurrent installs don't clobber each other
+    // Reload before mutation so concurrent installs do not overwrite newer config.
     await reloadConfig();
-    const freshInst = getSelectedInstance() ?? inst;
-    const alreadyInstalled = (freshInst.custom_mods ?? []).includes(savedPath);
-    if (!alreadyInstalled) {
-      const updated: Instance = {
-        ...freshInst,
-        custom_mods: [...(freshInst.custom_mods ?? []), savedPath],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
+    const freshInst = appConfig?.instances.find(candidate => candidate.id === inst.id);
+    if (!freshInst) {
+      throw new Error('The target instance no longer exists.');
+    }
+
+    const mergedPaths = [...new Set([...(freshInst.custom_mods ?? []), ...savedPaths])];
+    if (mergedPaths.length !== (freshInst.custom_mods ?? []).length) {
+      await invoke('cmd_update_instance', {
+        instance: { ...freshInst, custom_mods: mergedPaths },
+      });
       await reloadConfig();
     }
 
     installed = true;
-    showToast(`${hit.title} installed!`, 'success');
+    const dependencyCount = Math.max(0, filesToInstall.length - 1);
+    showToast(
+      dependencyCount > 0
+        ? `${hit.title} and ${dependencyCount} required dependenc${dependencyCount === 1 ? 'y' : 'ies'} installed!`
+        : `${hit.title} installed!`,
+      'success',
+    );
     if (btn) {
       btn.disabled = true;
       btn.classList.add('installed');
       btn.textContent = '✓ Installed';
     }
-  } catch (e: any) {
-    showToast(`Failed to install ${hit.title}: ${e}`, 'error');
+  } catch (error) {
+    showToast(`Failed to install ${hit.title}: ${error}`, 'error');
   } finally {
-    installingMods.delete(hit.project_id);
+    installingMods.delete(projectId);
     if (!installed && btn?.isConnected) {
       btn.disabled = false;
       btn.classList.remove('installed');
