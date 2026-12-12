@@ -11,8 +11,8 @@ mod modrinth;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent};
-use tracing_subscriber::{fmt, EnvFilter};
+use tauri::{Manager, WindowEvent};
+use tracing_subscriber::EnvFilter;
 
 pub use auth::{AuthAccount, AuthManager};
 pub use config::AppConfig;
