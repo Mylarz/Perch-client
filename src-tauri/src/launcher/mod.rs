@@ -1324,7 +1324,7 @@ fn validate_instance_id(value: &str) -> Result<()> {
         .map_err(|_| anyhow!("Invalid instance ID"))
 }
 
-const NATIVE_EXTRACT_SCRIPT: &str = r#"
+const NATIVE_EXTRACT_SCRIPT: &str = r###"
 $ErrorActionPreference = 'Stop'
 $archivePath = $env:PERCH_NATIVE_ARCHIVE
 $destination = $env:PERCH_NATIVE_DESTINATION
@@ -1336,7 +1336,7 @@ if ([string]::IsNullOrWhiteSpace($archivePath) -or [string]::IsNullOrWhiteSpace(
 
 [IO.Directory]::CreateDirectory($destination) | Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [System.IO.Compression.ZipFile]::OpenRead($archivePath)
+$zip = [IO.Compression.ZipFile]::OpenRead($archivePath)
 $totalBytes = [int64]0
 $entryCount = 0
 $extractedCount = 0
@@ -1348,7 +1348,7 @@ try {
 
         $name = $entry.FullName.Replace('\', '/')
         if ([string]::IsNullOrWhiteSpace($name)) { continue }
-        if ([IO.Path]::IsPathRooted($name) -or $name.Contains(':') -or $name.Contains([char]0)) {
+        if ($name.StartsWith('/') -or $name.Contains(':') -or $name.Contains([char]0)) {
             throw 'Native archive contains an absolute or invalid path.'
         }
 
@@ -1363,10 +1363,13 @@ try {
         if ([string]::IsNullOrEmpty($entry.Name)) { continue }
 
         $extension = [IO.Path]::GetExtension($entry.Name).ToLowerInvariant()
-        $allowed = switch ($nativeOs) {
-            'windows' { $extension -eq '.dll'; break }
-            'osx' { $extension -eq '.dylib' -or $extension -eq '.jnilib'; break }
-            default { $extension -eq '.so'; break }
+        $allowed = $false
+        if ($nativeOs -eq 'windows') {
+            $allowed = $extension -eq '.dll'
+        } elseif ($nativeOs -eq 'osx') {
+            $allowed = $extension -eq '.dylib' -or $extension -eq '.jnilib'
+        } else {
+            $allowed = $extension -eq '.so'
         }
         if (-not $allowed) { continue }
 
@@ -1375,329 +1378,10 @@ try {
         if ($totalBytes -gt 209715200) { throw 'Native archive exceeds the total extraction size limit.' }
 
         $fileName = $entry.Name
-        if ($fileName -notmatch '^[A-Za-z0-9._+-]+
-    if cfg!(target_os = "windows") {
-        "windows"
-    } else if cfg!(target_os = "macos") {
-        "osx"
-    } else {
-        "linux"
-    }
-}
-
-fn current_os_arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86" => "x86",
-        "x86_64" => "x86_64",
-        "aarch64" => "aarch64",
-        "arm" => "arm",
-        other => other,
-    }
-}
-
-fn current_os_version() -> Option<String> {
-    static VERSION: OnceLock<Option<String>> = OnceLock::new();
-    VERSION
-        .get_or_init(|| {
-            #[cfg(target_os = "windows")]
-            let output = StdCommand::new("cmd").args(["/C", "ver"]).output().ok();
-            #[cfg(target_os = "macos")]
-            let output = StdCommand::new("sw_vers").arg("-productVersion").output().ok();
-            #[cfg(target_os = "linux")]
-            let output = StdCommand::new("uname").arg("-r").output().ok();
-
-            output
-                .filter(|result| result.status.success())
-                .and_then(|result| String::from_utf8(result.stdout).ok())
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        })
-        .clone()
-}
-
-fn regex_matches(pattern: &str, value: &str) -> bool {
-    Regex::new(pattern)
-        .map(|regex| regex.is_match(value))
-        .unwrap_or(false)
-}
-
-fn parse_quoted_args(input: &str) -> Result<Vec<String>> {
-    let mut args = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut started = false;
-    let mut chars = input.chars().peekable();
-
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' => {
-                match chars.peek().copied() {
-                    Some(next) if next == '"' || next == '\'' || next == '\\' || next.is_whitespace() => {
-                        current.push(chars.next().unwrap());
-                    }
-                    _ => current.push('\\'),
-                }
-                started = true;
-            }
-            '"' | '\'' => {
-                if quote == Some(ch) {
-                    quote = None;
-                } else if quote.is_none() {
-                    quote = Some(ch);
-                } else {
-                    current.push(ch);
-                }
-                started = true;
-            }
-            whitespace if whitespace.is_whitespace() && quote.is_none() => {
-                if started {
-                    args.push(std::mem::take(&mut current));
-                    started = false;
-                }
-            }
-            _ => {
-                current.push(ch);
-                started = true;
-            }
+        if ($fileName.Contains('/') -or $fileName.Contains('\') -or $fileName.Contains(':') -or $fileName.Contains('..')) {
+            throw 'Native archive contains an invalid native filename.'
         }
-    }
-
-    if quote.is_some() {
-        bail!("Unterminated quote in JVM or Minecraft arguments");
-    }
-    if started {
-        args.push(current);
-    }
-    Ok(args)
-}
-
-fn validate_path_component(value: &str, label: &str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > 128
-        || value == "."
-        || value == ".."
-        || !value.chars().all(|ch| {
-            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+')
-        })
-    {
-        bail!("Invalid {} path component", label);
-    }
-    Ok(())
-}
-
-fn safe_relative_path(value: &str) -> Result<PathBuf> {
-    if value.is_empty()
-        || value.starts_with('/')
-        || value.contains('\\')
-        || value.contains(':')
-        || value.chars().any(char::is_control)
-    {
-        bail!("Unsafe relative library path");
-    }
-
-    let segments: Vec<&str> = value.split('/').collect();
-    if segments.iter().any(|segment| {
-        segment.is_empty()
-            || *segment == "."
-            || *segment == ".."
-            || !segment.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'))
-    }) {
-        bail!("Unsafe relative library path");
-    }
-
-    Ok(segments.into_iter().collect())
-}
-
-#[cfg(test)]
-mod library_path_tests {
-    use super::*;
-
-    #[test]
-    fn rejects_instance_ids_that_are_not_uuids() {
-        assert!(validate_instance_id("b8ff9330-ccfb-40b6-81b0-1800cd25395e").is_ok());
-        assert!(validate_instance_id("../../outside").is_err());
-    }
-
-    #[test]
-    fn validates_relative_library_paths() {
-        assert!(safe_relative_path("net/fabricmc/fabric-loader/1.0/file.jar").is_ok());
-        assert!(safe_relative_path("../outside.jar").is_err());
-        assert!(safe_relative_path("net/../../outside.jar").is_err());
-        assert!(safe_relative_path("C:/outside.jar").is_err());
-        assert!(safe_relative_path("net\\\\outside.jar").is_err());
-    }
-
-    #[test]
-    fn parses_maven_coordinates_without_path_traversal() {
-        assert_eq!(
-            GameLauncher::maven_path("net.fabricmc:fabric-loader:0.15.0").unwrap(),
-            "net/fabricmc/fabric-loader/0.15.0/fabric-loader-0.15.0.jar"
-        );
-        assert!(GameLauncher::maven_path("../../evil:artifact:1.0").is_err());
-        assert!(GameLauncher::maven_path("group:../evil:1.0").is_err());
-        assert!(GameLauncher::maven_path("group:artifact:../outside").is_err());
-    }
-}
-
-fn java_major(version: &str) -> Option<u8> {
-    let mut parts = version.split('.');
-    let first = parts.next()?.parse::<u8>().ok()?;
-    if first == 1 {
-        parts.next()?.parse::<u8>().ok()
-    } else {
-        Some(first)
-    }
-}
-
-async fn java_major_for_path(path: &str) -> Option<u8> {
-    if !tokio::fs::metadata(path).await.ok()?.is_file() {
-        return None;
-    }
-
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        tokio::process::Command::new(path).arg("-version").output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-
-    if !output.status.success() {
-        return None;
-    }
-
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout)
-    );
-    let version = crate::java::parse_java_version(&text)?;
-    java_major(&version)
-}
-
-#[cfg(test)]
-mod java_runtime_selection_tests {
-    use super::*;
-
-    #[test]
-    fn parses_legacy_and_modern_java_major_versions() {
-        assert_eq!(java_major("1.8.0_402"), Some(8));
-        assert_eq!(java_major("17.0.12"), Some(17));
-        assert_eq!(java_major("21.0.2"), Some(21));
-        assert_eq!(java_major("25.0.1"), Some(25));
-        assert_eq!(java_major("unknown"), None);
-    }
-}
-
-#[cfg(test)]
-mod mojang_argument_tests {
-    use super::*;
-
-    #[test]
-    fn parses_quoted_arguments_with_spaces_and_windows_paths() {
-        let parsed = parse_quoted_args(
-            r#"--gameDir "C:\Program Files\Perch Client" -Dlabel='two words'"#,
-        )
-        .unwrap();
-        assert_eq!(
-            parsed,
-            vec![
-                "--gameDir",
-                r#"C:\Program Files\Perch Client"#,
-                "-Dlabel=two words"
-            ]
-        );
-    }
-
-    #[test]
-    fn rejects_unterminated_argument_quotes() {
-        assert!(parse_quoted_args(r#"--gameDir "unfinished"#).is_err());
-    }
-
-    #[test]
-    fn mojang_rules_use_last_matching_action() {
-        let rules = vec![
-            LibraryRule {
-                action: "allow".to_string(),
-                os: None,
-                features: None,
-            },
-            LibraryRule {
-                action: "disallow".to_string(),
-                os: None,
-                features: None,
-            },
-        ];
-        assert!(!GameLauncher::rules_allow(&rules, &HashMap::new()));
-    }
-
-    #[test]
-    fn operating_system_rules_match_name_and_architecture() {
-        let rule = LibraryRule {
-            action: "allow".to_string(),
-            os: Some(OsRule {
-                name: Some(current_os_name().to_string()),
-                arch: Some(format!("^{}$", current_os_arch())),
-                version: None,
-            }),
-            features: None,
-        };
-        assert!(GameLauncher::rule_matches(&rule, &HashMap::new()));
-
-        let wrong_os = LibraryRule {
-            action: "allow".to_string(),
-            os: Some(OsRule {
-                name: Some("not-this-os".to_string()),
-                arch: None,
-                version: None,
-            }),
-            features: None,
-        };
-        assert!(!GameLauncher::rule_matches(&wrong_os, &HashMap::new()));
-    }
-
-    #[test]
-    fn feature_rules_match_the_requested_feature_state() {
-        let mut required = HashMap::new();
-        required.insert("has_custom_resolution".to_string(), true);
-        let rule = LibraryRule {
-            action: "allow".to_string(),
-            os: None,
-            features: Some(required),
-        };
-
-        assert!(!GameLauncher::rule_matches(&rule, &HashMap::new()));
-        let mut enabled = HashMap::new();
-        enabled.insert("has_custom_resolution".to_string(), true);
-        assert!(GameLauncher::rule_matches(&rule, &enabled));
-    }
-
-    #[test]
-    fn argument_values_apply_rules_and_placeholder_replacements() {
-        let args = vec![
-            serde_json::json!("--username"),
-            serde_json::json!({
-                "rules": [{"action": "allow"}],
-                "value": [concat!("$", "{auth_player_name}"), "--demo"]
-            }),
-            serde_json::json!({
-                "rules": [{"action": "disallow"}],
-                "value": "--never"
-            }),
-        ];
-        let replacements = [(concat!("$", "{auth_player_name}"), "Player One".to_string())]
-            .into_iter()
-            .collect::<HashMap<_, _>>();
-        let resolved = GameLauncher::resolve_argument_values(
-            &args,
-            &replacements,
-            &HashMap::new(),
-        )
-        .unwrap();
-        assert_eq!(resolved, vec!["--username", "Player One", "--demo"]);
-    }
-}
-) {
+        if ($fileName -match '[^A-Za-z0-9._+-]') {
             throw 'Native archive contains an invalid native filename.'
         }
 
@@ -1724,16 +1408,25 @@ mod mojang_argument_tests {
 finally {
     $zip.Dispose()
 }
-"#;
+"###;
 
 async fn extract_native_archive(archive_path: &Path, natives_dir: &Path) -> Result<()> {
     if !cfg!(target_os = "windows") {
         bail!("Native archive extraction is currently supported only on Windows");
     }
 
+    let windows_dir = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let powershell = windows_dir
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+
     let output = tokio::time::timeout(
         Duration::from_secs(60),
-        tokio::process::Command::new("powershell.exe")
+        tokio::process::Command::new(powershell)
             .args(["-NoProfile", "-NonInteractive", "-Command", NATIVE_EXTRACT_SCRIPT])
             .env("PERCH_NATIVE_ARCHIVE", archive_path)
             .env("PERCH_NATIVE_DESTINATION", natives_dir)
