@@ -540,3 +540,11 @@ This section maps security guidance to the current master source. It records con
 - [x] Minecraft launch now stops when account refresh fails. It no longer attempts to launch with an expired cached token.
 - [~] Config mutation commands now share a process-wide async lock. Frontend config updates no longer round-trip the entire instance list, preventing settings/cosmetics saves from overwriting concurrent instance edits.
 - [ ] OAuth task cancellation when the login modal closes is still outstanding. Runtime auth and account migration tests remain required.
+
+
+### OAuth cancellation and API client hardening — 2026-12-12
+
+- [~] Added a backend cancellation command for the active device-code task. Closing the sign-in modal now aborts polling; duplicate auth modals are blocked and selectors are scoped to the modal.
+- [~] Modrinth search/version clients now use explicit connect/total timeouts and reject non-success HTTP responses before parsing.
+- [~] Version manifest retrieval now rejects non-success HTTP responses. The Tauri bundle config has one explicit NSIS target entry instead of duplicate keys.
+- [ ] Verify OAuth cancellation races, all endpoint error payloads, and Tauri capability generation in Windows CI.
