@@ -16,6 +16,11 @@ jobs:
     if: github.ref == 'refs/heads/master'
     runs-on: windows-latest
     environment: production-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
 
@@ -107,6 +112,22 @@ jobs:
           "installer=$($installer.FullName)" >> $env:GITHUB_OUTPUT
           "checksum=$checksumPath" >> $env:GITHUB_OUTPUT
 
+      - name: Generate signed build provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.artifact.outputs.installer }}
+
+      - name: Verify installer provenance
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.artifact.outputs.installer }}
+        run: |
+          gh attestation verify $env:INSTALLER --repo Mylarz/Perch-client
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installer provenance verification failed."
+          }
+
       - name: Publish verified artifact
         shell: pwsh
         env:
@@ -114,11 +135,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           INSTALLER: ${{ steps.artifact.outputs.installer }}
           CHECKSUM: ${{ steps.artifact.outputs.checksum }}
+          ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
             throw "RELEASES_TOKEN is not configured in the protected environment."
           }
-          gh release create $env:RELEASE_TAG --repo Mylarz/blossom-client-releases --title "Perch Client $env:RELEASE_TAG" --notes "Windows installer and SHA-256 checksum." $env:INSTALLER $env:CHECKSUM
+          gh release create $env:RELEASE_TAG --repo Mylarz/blossom-client-releases --title "Perch Client $env:RELEASE_TAG" --notes "Windows installer, SHA-256 checksum, and signed build provenance." $env:INSTALLER $env:CHECKSUM $env:ATTESTATION_BUNDLE
           if ($LASTEXITCODE -ne 0) {
             throw "Publishing the release failed with exit code $LASTEXITCODE."
           }
