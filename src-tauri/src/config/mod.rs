@@ -543,3 +543,28 @@ mod app_config_validation_tests {
         assert!(validate_app_config_update(&valid_update()).is_ok());
     }
 }
+
+#[cfg(test)]
+mod credential_serialization_tests {
+    use super::*;
+
+    #[test]
+    fn config_json_never_contains_account_token_fields_or_values() {
+        let mut config = AppConfig::default();
+        config.accounts.push(AuthAccount {
+            uuid: "b8ff9330-ccfb-40b6-81b0-1800cd25395e".to_string(),
+            username: "test-player".to_string(),
+            access_token: "access-secret-value".to_string(),
+            refresh_token: "refresh-secret-value".to_string(),
+            expires_at: 123,
+            xuid: "test-xuid".to_string(),
+            active: true,
+        });
+
+        let serialized = serde_json::to_string(&config).unwrap();
+        assert!(!serialized.contains("access_token"));
+        assert!(!serialized.contains("refresh_token"));
+        assert!(!serialized.contains("access-secret-value"));
+        assert!(!serialized.contains("refresh-secret-value"));
+    }
+}
