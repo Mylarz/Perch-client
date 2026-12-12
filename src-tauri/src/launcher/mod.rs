@@ -120,6 +120,7 @@ struct Library {
 #[derive(Debug, Deserialize, Clone)]
 struct LibraryDownloads {
     artifact: Option<Download>,
+    classifiers: Option<HashMap<String, Download>>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -280,9 +281,17 @@ impl GameLauncher {
         // ── 2. Download libraries ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading libraries...");
         let libs_dir = data_dir.join("libraries");
+        let natives_dir = data_dir
+            .join("natives")
+            .join(&instance.version)
+            .join(uuid::Uuid::new_v4().to_string());
         let classpath = Self::download_libraries(
-            &http, &libs_dir, &version_profile.libraries
-        ).await?;
+            &http,
+            &libs_dir,
+            &natives_dir,
+            &version_profile.libraries,
+        )
+        .await?;
 
         // ── 3. Download game JAR ──────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading game JAR...");
@@ -363,7 +372,6 @@ impl GameLauncher {
         let classpath_str = full_classpath.join(cp_sep);
 
         // ── 8. Build JVM and game arguments using Mojang's rule evaluation ────
-        let natives_dir = data_dir.join("natives").join(&instance.version);
         let replacements = Self::build_argument_replacements(
             &version_profile,
             &account,
@@ -397,10 +405,7 @@ impl GameLauncher {
             &features,
         )?;
 
-        // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
-        tokio::fs::create_dir_all(&natives_dir).await?;
-
-        // ── 11. Spawn JVM process ─────────────────────────────────────────────
+        // ── 10. Spawn JVM process ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Launching Minecraft...");
 
         let mut cmd = tokio::process::Command::new(&java_exe);
