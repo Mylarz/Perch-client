@@ -5,6 +5,7 @@ use crate::config;
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
@@ -102,6 +103,12 @@ struct MinecraftProfile {
 }
 
 pub struct AuthManager;
+
+static AUTH_TASK: OnceLock<Mutex<Option<tokio::task::AbortHandle>>> = OnceLock::new();
+
+fn auth_task_slot() -> &'static Mutex<Option<tokio::task::AbortHandle>> {
+    AUTH_TASK.get_or_init(|| Mutex::new(None))
+}
 
 const KEYRING_SERVICE: &str = "perch-client";
 
@@ -424,7 +431,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let expires_in = code.expires_in;
     let app_clone = app.clone();
     let http_clone = http.clone();
-    tauri::async_runtime::spawn(async move {
+    let task = tauri::async_runtime::spawn(async move {
         match AuthManager::poll_device_auth(&http_clone, &dc, interval, expires_in).await {
             Ok((ms_access, ms_refresh)) => {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
@@ -477,8 +484,22 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
             }
         }
     });
+    *auth_task_slot().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        Some(task.abort_handle());
 
     Ok(info)
+}
+
+#[tauri::command]
+pub async fn cmd_cancel_auth() -> Result<(), String> {
+    if let Some(task) = auth_task_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+    {
+        task.abort();
+    }
+    Ok(())
 }
 
 #[tauri::command]
