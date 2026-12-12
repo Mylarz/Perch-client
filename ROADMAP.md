@@ -249,6 +249,29 @@ Immediate fix order:
 - [ ] npm dependency audit needs triage. CI reported 6 vulnerabilities (2 moderate, 4 high). Record exact package names, patched versions, and whether fixes are direct/transitive before updating dependencies.
 
 
+## Follow-up audit: dependency and packaged-JAR checks (2026-12-12)
+
+#### Packaged Fabric JAR inspection
+- [ ] The tracked JAR at `src-tauri/resources/blossom-client-mod.jar` is 28,495 bytes and contains 30 ZIP entries, including the Fabric metadata, mixin config, client entrypoint, and compiled classes for the current module set. This confirms it is a non-empty JAR with the expected broad structure, not that it was built from the current source.
+- [ ] `mod/blossom-client-mod.jar` is also 28,495 bytes and has the same Git blob SHA as the packaged resource. The two tracked copies are duplicates.
+- [ ] `mod/src-tauri/resources/blossom-client-mod.jar` is zero bytes and is not a valid JAR. Remove this stale nested artifact.
+- [ ] The latest Windows CI log proves the Gradle build failed before the Tauri packaging step, so the existing tracked JAR was used. Treat it as stale until a successful Java 25 build replaces it.
+- [ ] This inspection enumerated ZIP entries only. It did not decompile classes, verify bytecode against current source, or run the mod in Minecraft.
+
+#### Dependency lockfile review
+- [ ] The npm lockfile resolves 83 packages. Direct versions include Vite 5.4.21, Terser 5.46.1, TypeScript 5.9.3, Tauri CLI 2.10.1, Tauri API 2.10.1, and dialog plugin 2.7.0.
+- [ ] Public advisory databases list multiple advisories affecting Vite 5.4.21, including high-severity issues. The project uses Vite in its build toolchain. Upgrade to a maintained patched Vite release after checking compatibility with the current Tauri/Vite setup. References: https://npmscan.io/package/npm/vite%405.4 and https://security.snyk.io/package/npm/vite/5.4.21
+- [ ] The lockfile resolves esbuild 0.21.5. Public advisory data lists GHSA-67mh-4wv8-2f99 as affecting versions below 0.25.0. Confirm whether the exact advisory is included in the CI's six npm findings, then update the dependency tree. Reference: https://npmscan.io/package/npm/esbuild%400.21
+- [ ] The CI log reports 6 npm vulnerabilities (2 moderate, 4 high), but the retained log does not include the full `npm audit --json` report. The exact six package paths and patched versions therefore remain unverified. Run `npm audit --json` in CI and retain the report as an artifact before selecting upgrades.
+- [ ] The Rust lockfile resolves 644 packages. It includes `h2 0.4.13`, pulled through Hyper/Reqwest. This version is affected by RUSTSEC-2026-0258, a low-severity denial-of-service issue fixed in h2 0.4.16. Update the transitive dependency and add `cargo audit` to CI. References: https://rustsec.org/advisories/RUSTSEC-2026-0258 and https://osv.dev/vulnerability/RUSTSEC-2026-0258
+- [x] The Rust lockfile resolves `time 0.3.47`, which is at the patched version for RUSTSEC-2026-0009. No change is required for that advisory. Reference: https://rustsec.org/advisories/RUSTSEC-2026-0009
+
+#### Remaining verification limits
+- [ ] No interactive Windows installation or Minecraft launch was performed in this audit. Those require a real Windows test environment with the correct Java runtime, Minecraft version, Fabric Loader, and a clean user profile.
+- [ ] No complete bytecode/source equivalence check was performed for the tracked JAR.
+- [ ] No full `npm audit --json` or `cargo audit` command was executed against the repository. Advisory findings above are lockfile-to-public-database matches, not a complete automated audit report.
+
+
 ## Working agreement for instances
 - Read this file before starting; update checkboxes + "Known issues" when you finish or discover something.
 - One concern per commit/PR; do not mix phases.
