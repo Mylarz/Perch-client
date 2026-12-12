@@ -1,7 +1,7 @@
 // Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
 // Supports Vanilla, Fabric, and Forge with Aikar's JVM flags
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -145,6 +145,8 @@ impl GameLauncher {
             .find(|i| i.id == opts.instance_id)
             .cloned()
             .ok_or_else(|| anyhow!("Instance not found: {}", opts.instance_id))?;
+        validate_instance_id(&instance.id)?;
+        validate_path_component(&instance.version, "Minecraft version")?;
 
         let http = Client::builder()
             .user_agent("BlossomClient/1.0")
@@ -423,6 +425,7 @@ impl GameLauncher {
         data_dir: &Path,
         version: &str,
     ) -> Result<VersionProfile> {
+        validate_path_component(version, "Minecraft version")?;
         let manifest: VersionManifest = http
             .get(VERSION_MANIFEST)
             .send().await?.json().await?;
@@ -456,6 +459,7 @@ impl GameLauncher {
         mc_version: &str,
         loader_version: &Option<String>,
     ) -> Result<VersionProfile> {
+        validate_path_component(mc_version, "Minecraft version")?;
         // Get latest Fabric loader version if not specified
         let loader_ver = if let Some(v) = loader_version {
             v.clone()
@@ -468,6 +472,7 @@ impl GameLauncher {
                 .loader.version.clone()
         };
 
+        validate_path_component(&loader_ver, "Fabric loader version")?;
         let profile_url = FABRIC_PROFILE_URL
             .replace("{MC}", mc_version)
             .replace("{LOADER}", &loader_ver);
@@ -546,7 +551,8 @@ impl GameLauncher {
                     if path_str.is_empty() {
                         continue;
                     }
-                    let lib_path = libs_dir.join(&path_str);
+                    let relative_path = safe_relative_path(&path_str)?;
+                    let lib_path = libs_dir.join(relative_path);
                     classpath.push(lib_path.to_string_lossy().to_string());
 
                     let http = http.clone();
@@ -561,8 +567,9 @@ impl GameLauncher {
                 }
             } else if let Some(url) = &lib.url {
                 // Maven-style lib with url base
-                let maven_path = Self::maven_path(&lib.name);
-                let lib_path = libs_dir.join(&maven_path);
+                let maven_path = Self::maven_path(&lib.name)?;
+                let relative_path = safe_relative_path(&maven_path)?;
+                let lib_path = libs_dir.join(relative_path);
                 let full_url = format!("{}{}", url, maven_path);
                 classpath.push(lib_path.to_string_lossy().to_string());
 
@@ -619,16 +626,43 @@ impl GameLauncher {
         allow
     }
 
-    fn maven_path(name: &str) -> String {
-        // "net.fabricmc:fabric-loader:0.15.0" → "net/fabricmc/fabric-loader/0.15.0/fabric-loader-0.15.0.jar"
-        let parts: Vec<&str> = name.splitn(3, ':').collect();
-        if parts.len() < 3 {
-            return String::new();
+    fn maven_path(name: &str) -> Result<String> {
+        // Supports group:artifact:version[:classifier][@extension].
+        let (coordinates, extension) = name.split_once('@').unwrap_or((name, "jar"));
+        let parts: Vec<&str> = coordinates.split(':').collect();
+        if !(3..=4).contains(&parts.len()) {
+            bail!("Invalid Maven coordinate");
         }
-        let group = parts[0].replace('.', "/");
+
+        let group_segments: Vec<&str> = parts[0].split('.').collect();
+        if group_segments.is_empty()
+            || group_segments.iter().any(|segment| {
+                segment.is_empty()
+                    || !segment.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+            })
+        {
+            bail!("Invalid Maven group");
+        }
+
         let artifact = parts[1];
         let version = parts[2];
-        format!("{}/{}/{}/{}-{}.jar", group, artifact, version, artifact, version)
+        validate_path_component(artifact, "Maven artifact")?;
+        validate_path_component(version, "Maven version")?;
+        validate_path_component(extension, "Maven extension")?;
+
+        let classifier = if parts.len() == 4 {
+            validate_path_component(parts[3], "Maven classifier")?;
+            Some(parts[3])
+        } else {
+            None
+        };
+
+        let group_path = group_segments.join("/");
+        let file_name = match classifier {
+            Some(classifier) => format!("{artifact}-{version}-{classifier}.{extension}"),
+            None => format!("{artifact}-{version}.{extension}"),
+        };
+        Ok(format!("{group_path}/{artifact}/{version}/{file_name}"))
     }
 
     async fn download_client_jar(
@@ -636,6 +670,7 @@ impl GameLauncher {
         versions_dir: &Path,
         profile: &VersionProfile,
     ) -> Result<PathBuf> {
+        validate_path_component(&profile.id, "Version profile ID")?;
         let jar_path = versions_dir
             .join(&profile.id)
             .join(format!("{}.jar", profile.id));
@@ -948,4 +983,75 @@ pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(
     };
     *existing = instance;
     crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
+}
+
+fn validate_instance_id(value: &str) -> Result<()> {
+    uuid::Uuid::parse_str(value)
+        .map(|_| ())
+        .map_err(|_| anyhow!("Invalid instance ID"))
+}
+
+fn validate_path_component(value: &str, label: &str) -> Result<()> {
+    if value.is_empty()
+        || value.len() > 128
+        || value == "."
+        || value == ".."
+        || !value.chars().all(|ch| {
+            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+')
+        })
+    {
+        bail!("Invalid {} path component", label);
+    }
+    Ok(())
+}
+
+fn safe_relative_path(value: &str) -> Result<PathBuf> {
+    if value.is_empty()
+        || value.starts_with('/')
+        || value.contains('\\\\')
+        || value.contains(':')
+        || value.chars().any(char::is_control)
+    {
+        bail!("Unsafe relative library path");
+    }
+
+    let segments: Vec<&str> = value.split('/').collect();
+    if segments.iter().any(|segment| {
+        segment.is_empty() || *segment == "." || *segment == ".."
+    }) {
+        bail!("Unsafe relative library path");
+    }
+
+    Ok(segments.into_iter().collect())
+}
+
+#[cfg(test)]
+mod library_path_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_instance_ids_that_are_not_uuids() {
+        assert!(validate_instance_id("b8ff9330-ccfb-40b6-81b0-1800cd25395e").is_ok());
+        assert!(validate_instance_id("../../outside").is_err());
+    }
+
+    #[test]
+    fn validates_relative_library_paths() {
+        assert!(safe_relative_path("net/fabricmc/fabric-loader/1.0/file.jar").is_ok());
+        assert!(safe_relative_path("../outside.jar").is_err());
+        assert!(safe_relative_path("net/../../outside.jar").is_err());
+        assert!(safe_relative_path("C:/outside.jar").is_err());
+        assert!(safe_relative_path("net\\\\outside.jar").is_err());
+    }
+
+    #[test]
+    fn parses_maven_coordinates_without_path_traversal() {
+        assert_eq!(
+            GameLauncher::maven_path("net.fabricmc:fabric-loader:0.15.0").unwrap(),
+            "net/fabricmc/fabric-loader/0.15.0/fabric-loader-0.15.0.jar"
+        );
+        assert!(GameLauncher::maven_path("../../evil:artifact:1.0").is_err());
+        assert!(GameLauncher::maven_path("group:../evil:1.0").is_err());
+        assert!(GameLauncher::maven_path("group:artifact:../outside").is_err());
+    }
 }
