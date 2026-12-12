@@ -102,9 +102,9 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Make the home version dropdown functional.** It currently changes no instance setting; clicking a version only closes the dropdown.
 - [ ] **Make server/news cards honest and actionable.** Partner player counts are hardcoded, and the Blossom news card contains stale static copy. Use live verified data or label these as examples, and wire links/actions.
 - [ ] **Make settings truthful.** The Auto Updates toggle is saved but no updater is implemented. Mark it unavailable/remove it until the updater exists.
-- [ ] **Fix Modrinth search races.** A search started for an old query can block the new query; if the grid disappears during a request, `searchLoading` can remain stuck. Use request IDs/cancellation and always reset state.
-- [ ] **Fix install-button failure states.** No-compatible-version and no-file returns leave the button disabled. Restore button state and show a clear reason on every exit path.
-- [ ] **Install Modrinth dependencies.** Current install flow downloads only the selected primary file and ignores required/optional dependencies.
+- [x] **Fix Modrinth search races.** Each search now gets a request ID and page-render generation. New searches supersede old results, and missing grids/rerenders cannot leave the loading state stuck.
+- [x] **Fix install-button failure states.** The install button is restored in `finally` for every failure or early return, and remains disabled only after a successful install.
+- [~] **Install Modrinth dependencies.** Required dependencies are now resolved recursively, including pinned version IDs, with a 32-project cap and compatibility checks. Optional dependencies remain opt-in/not installed automatically.
 - [ ] **Validate local JARs and installed paths.** Check file existence, extension, size, duplicate entries, and compatibility before saving custom mods.
 - [ ] **Add responsive/accessibility basics.** CSS currently has zero `@media`, `:focus-visible`, or `prefers-reduced-motion` rules, and the HTML/TS source has no ARIA attributes. Add responsive breakpoints, keyboard focus states, semantic labels/ARIA, reduced-motion support, and test at the minimum window size.
 - [ ] **Add automated tests.** Cover auth response parsing, config migration/storage, version rules, argument building, download validation, and frontend rendering/state. Add a smoke test for launching a minimal vanilla instance.
@@ -223,7 +223,7 @@ Immediate fix order:
 - [ ] Home cards contain stale/static content. Server player counts are hardcoded, Mineplex's status/address should be rechecked before display, and the April 2025 news card is stale. Use verified live data or remove the claims.
 - [ ] Search state can get stuck. doSearch sets searchLoading = true before checking whether the grid exists; the early return bypasses finally. Concurrent searches also block newer queries. Use request IDs/AbortController and reset loading in every path.
 - [ ] Mod install failure can leave controls disabled. The no-compatible-version and no-file early returns do not restore the button state.
-- [ ] Modrinth results are not fully validated. Validate project IDs, filenames, URLs, file sizes, hashes, and compatibility on the Rust side before download/install.
+- [~] Modrinth search/version inputs, project IDs, URLs, filenames, download sizes, hashes, and API responses now receive Rust-side validation. Compatibility is filtered by game version and loader. Adversarial API and runtime tests remain.
 - [ ] Keybind capture is incomplete. The editor does not support Escape to cancel, duplicate-binding warnings, mouse bindings, or robust key-code mapping; it can remain listening if the component rerenders before the key event.
 - [ ] Page routing has no explicit unknown-page guard. navigateTo updates active classes before checking whether a renderer exists. Validate page names against PAGES first and handle render failures.
 - [ ] Async page renders can race. Navigating away while an async page render is pending can write stale content into a page. Add lifecycle/request cancellation.
@@ -587,3 +587,14 @@ This section maps security guidance to the current master source. It records con
 - [x] Serialize config reads that may migrate credentials and all read-modify-write mutations through the shared async lock. Mutation call sites use the unlocked loader only while holding that lock.
 - [ ] Verify Windows Credential Manager behavior, legacy migration from an actual config file, missing/locked credentials, interrupted writes, and replacement of an existing config file.
 - Validation: source-level review completed. Rust tests and Windows runtime tests have not been executed.
+
+### Remediation progress — Modrinth browser and installer
+
+- [x] Allow a new search to supersede an in-flight search. Ignore stale responses using request IDs and page-render generations.
+- [x] Reset search loading state when the page rerenders or the result grid is unavailable.
+- [x] Restore the install button after no-compatible-version, missing-file, download, or config-save failures.
+- [x] Add a Rust command for fetching a pinned Modrinth version by validated version ID.
+- [x] Resolve and install required dependencies recursively before the selected mod. Reject incompatible pinned dependencies and cap dependency traversal at 32 entries.
+- [x] Merge downloaded JAR paths into the latest instance config and deduplicate them before saving.
+- [ ] Optional dependencies are not installed automatically. Add an explicit user choice before installing optional dependencies.
+- Validation: source-level review completed. TypeScript build and live Modrinth dependency tests have not been executed.
