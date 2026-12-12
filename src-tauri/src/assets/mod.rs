@@ -66,6 +66,48 @@ async fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// One asset: skip if present with the right size, else download (with retries) and verify the hash.
+async fn fetch_asset(
+    http: &Client,
+    assets_dir: &Path,
+    name: &str,
+    hash: &str,
+    size: u64,
+) -> Result<()> {
+    if hash.len() < 2 || !hash.is_ascii() {
+        return Err(anyhow::anyhow!("Bad asset hash for {}", name));
+    }
+    let prefix = &hash[..2];
+    let file_path = assets_dir.join("objects").join(prefix).join(hash);
+
+    // Already there with the expected size? Skip. (Comparing sizes instead of re-hashing
+    // thousands of files on every launch keeps startup fast; files are written atomically.)
+    if let Ok(meta) = tokio::fs::metadata(&file_path).await {
+        if meta.len() == size {
+            return Ok(());
+        }
+    }
+
+    if let Some(parent) = file_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
+    let bytes = fetch_with_retry(http, &url).await?;
+
+    let computed = sha1_hex(&bytes);
+    if !computed.eq_ignore_ascii_case(hash) {
+        return Err(anyhow::anyhow!(
+            "Hash mismatch for {}: expected {} got {}",
+            name,
+            hash,
+            computed
+        ));
+    }
+
+    write_atomic(&file_path, &bytes).await
+}
+
 pub async fn download_assets(
     app: &AppHandle,
     assets_dir: &Path,
@@ -94,52 +136,20 @@ pub async fn download_assets(
         let downloaded = downloaded.clone();
 
         let handle = tokio::spawn(async move {
-            let _permit = sem.acquire().await?;
+            let _permit = sem
+                .acquire()
+                .await
+                .map_err(|e| anyhow::anyhow!("download queue closed: {}", e))?;
 
-            if hash.len() < 2 || !hash.is_ascii() {
-                return Err(anyhow::anyhow!("Bad asset hash for {}", name));
-            }
-            let prefix = &hash[..2];
-            let file_path = assets_dir.join("objects").join(prefix).join(&hash);
+            fetch_asset(&http, &assets_dir, &name, &hash, size).await?;
 
-            let emit_progress = |app: &AppHandle, name: &str| {
-                let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                let _ = app.emit("download_progress", DownloadProgress {
-                    downloaded: n,
-                    total,
-                    file: name.to_string(),
-                });
-            };
-
-            // Already there with the expected size? Skip. (Comparing sizes instead of re-hashing
-            // thousands of files on every launch keeps startup fast; files are written atomically.)
-            if let Ok(meta) = tokio::fs::metadata(&file_path).await {
-                if meta.len() == size {
-                    emit_progress(&app, &name);
-                    return Ok::<(), anyhow::Error>(());
-                }
-            }
-
-            if let Some(parent) = file_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-
-            let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
-            let bytes = fetch_with_retry(&http, &url).await?;
-
-            let computed = sha1_hex(&bytes);
-            if !computed.eq_ignore_ascii_case(&hash) {
-                return Err(anyhow::anyhow!(
-                    "Hash mismatch for {}: expected {} got {}",
-                    name,
-                    hash,
-                    computed
-                ));
-            }
-
-            write_atomic(&file_path, &bytes).await?;
-            emit_progress(&app, &name);
-            Ok(())
+            let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            let _ = app.emit("download_progress", DownloadProgress {
+                downloaded: n,
+                total,
+                file: name,
+            });
+            Ok::<(), anyhow::Error>(())
         });
 
         handles.push(handle);
@@ -203,7 +213,10 @@ pub async fn download_file_with_hash(
 #[tauri::command]
 pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, String> {
     // Returns true if assets are cached
-    if version.is_empty() || version.contains(|c| c == '/' || c == '\\' || c == ':') || version.contains("..") {
+    let bad = version.is_empty()
+        || version.contains("..")
+        || version.chars().any(|c: char| c == '/' || c == '\\' || c == ':');
+    if bad {
         return Err("Invalid version".to_string());
     }
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
