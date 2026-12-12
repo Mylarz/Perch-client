@@ -202,7 +202,6 @@ async function saveCape(remove: boolean) {
 
   const config: AppConfigUpdate = {
     active_account: appConfig.active_account,
-    instances: appConfig.instances,
     java_path: appConfig.java_path,
     cosmetics: { capes: { ...(appConfig.cosmetics?.capes ?? {}) } },
     settings: appConfig.settings,
