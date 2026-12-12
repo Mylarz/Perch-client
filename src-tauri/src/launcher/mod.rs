@@ -1066,7 +1066,7 @@ impl GameLauncher {
         profile: &VersionProfile,
         memory_mb: u32,
         extra_args: &Option<String>,
-        replacements: &HashMap<&str, String>,
+        replacements: &HashMap<&'static str, String>,
         features: &HashMap<String, bool>,
     ) -> Result<Vec<String>> {
         let mut args = vec![
@@ -1114,7 +1114,7 @@ impl GameLauncher {
 
     fn build_game_args(
         profile: &VersionProfile,
-        replacements: &HashMap<&str, String>,
+        replacements: &HashMap<&'static str, String>,
         features: &HashMap<String, bool>,
     ) -> Result<Vec<String>> {
         if let Some(arguments) = &profile.arguments {
@@ -1135,7 +1135,7 @@ impl GameLauncher {
 
     fn resolve_argument_values(
         arguments: &[serde_json::Value],
-        replacements: &HashMap<&str, String>,
+        replacements: &HashMap<&'static str, String>,
         features: &HashMap<String, bool>,
     ) -> Result<Vec<String>> {
         let mut resolved = Vec::new();
@@ -1179,7 +1179,7 @@ impl GameLauncher {
         Ok(resolved)
     }
 
-    fn replace_vars(s: &str, vars: &HashMap<&str, String>) -> String {
+    fn replace_vars(s: &str, vars: &HashMap<&'static str, String>) -> String {
         let mut result = s.to_string();
         for (k, v) in vars {
             result = result.replace(k, v);
@@ -1466,5 +1466,89 @@ mod java_runtime_selection_tests {
         assert_eq!(java_major("21.0.2"), Some(21));
         assert_eq!(java_major("25.0.1"), Some(25));
         assert_eq!(java_major("unknown"), None);
+    }
+}
+
+#[cfg(test)]
+mod mojang_argument_tests {
+    use super::*;
+
+    #[test]
+    fn parses_quoted_arguments_with_spaces_and_windows_paths() {
+        let parsed = parse_quoted_args(
+            r#"--gameDir "C:\Program Files\Perch Client" -Dlabel='two words'"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parsed,
+            vec![
+                "--gameDir",
+                r#"C:\Program Files\Perch Client"#,
+                "-Dlabel=two words"
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_unterminated_argument_quotes() {
+        assert!(parse_quoted_args(r#"--gameDir "unfinished"#).is_err());
+    }
+
+    #[test]
+    fn mojang_rules_use_last_matching_action() {
+        let rules = vec![
+            LibraryRule {
+                action: "allow".to_string(),
+                os: None,
+                features: None,
+            },
+            LibraryRule {
+                action: "disallow".to_string(),
+                os: None,
+                features: None,
+            },
+        ];
+        assert!(!GameLauncher::rules_allow(&rules, &HashMap::new()));
+    }
+
+    #[test]
+    fn feature_rules_match_the_requested_feature_state() {
+        let mut required = HashMap::new();
+        required.insert("has_custom_resolution".to_string(), true);
+        let rule = LibraryRule {
+            action: "allow".to_string(),
+            os: None,
+            features: Some(required),
+        };
+
+        assert!(!GameLauncher::rule_matches(&rule, &HashMap::new()));
+        let mut enabled = HashMap::new();
+        enabled.insert("has_custom_resolution".to_string(), true);
+        assert!(GameLauncher::rule_matches(&rule, &enabled));
+    }
+
+    #[test]
+    fn argument_values_apply_rules_and_placeholder_replacements() {
+        let args = vec![
+            serde_json::json!("--username"),
+            serde_json::json!({
+                "rules": [{"action": "allow"}],
+                "value": [concat!("$", "{auth_player_name}"), "--demo"]
+            }),
+            serde_json::json!({
+                "rules": [{"action": "disallow"}],
+                "value": "--never"
+            }),
+        ];
+        let replacements = [(concat!("$", "{auth_player_name}"), "Player One".to_string())]
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        let resolved = GameLauncher::resolve_argument_values(
+            &args,
+            &replacements,
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(resolved, vec!["--username", "Player One", "--demo"]);
     }
 }
