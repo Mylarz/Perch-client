@@ -303,8 +303,15 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
                     Ok(mut account) => {
                         let mut config = match config::load_config(&app_clone).await {
-                            Ok(c) => c,
-                            Err(_) => config::AppConfig::default(),
+                            Ok(config) => config,
+                            Err(error) => {
+                                tracing::error!("Could not load existing configuration after login: {}", error);
+                                let _ = app_clone.emit(
+                                    "auth_error",
+                                    format!("Could not safely save the signed-in account: {}", error),
+                                );
+                                return;
+                            }
                         };
                         account.active = true;
 
