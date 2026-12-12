@@ -1313,7 +1313,7 @@ pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
     };
-    if matches!(instance.loader, LoaderType::Forge) && !matches!(existing.loader, LoaderType::Forge) {
+    if matches!(&instance.loader, &LoaderType::Forge) && !matches!(&existing.loader, &LoaderType::Forge) {
         return Err("Forge installation is not supported yet. Choose Vanilla or Fabric.".to_string());
     }
     *existing = instance;
