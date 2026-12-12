@@ -160,7 +160,17 @@ async function openAuthModal() {
   document.body.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add('open'));
 
+  let authStarting = false;
+  let authActive = false;
+  let cancelAfterStart = false;
+
   const close = () => {
+    if (authStarting) {
+      cancelAfterStart = true;
+    } else if (authActive) {
+      authActive = false;
+      void invoke('cmd_cancel_auth').catch(() => {});
+    }
     overlay.classList.remove('open');
     setTimeout(() => overlay.remove(), 300);
   };
@@ -170,6 +180,7 @@ async function openAuthModal() {
 
   document.getElementById('btn-start-auth')?.addEventListener('click', async () => {
     try {
+      authStarting = true;
       document.getElementById('auth-step-start')!.style.display = 'none';
       document.getElementById('auth-step-code')!.style.display  = 'block';
 
@@ -178,8 +189,16 @@ async function openAuthModal() {
         verification_url: string;
         interval: number;
       }>('cmd_start_auth');
+      authStarting = false;
+      authActive = true;
+      if (cancelAfterStart || !overlay.isConnected) {
+        authActive = false;
+        await invoke('cmd_cancel_auth').catch(() => {});
+        return;
+      }
       document.getElementById('auth-device-code')!.textContent = result.user_code;
     } catch (e: any) {
+      authStarting = false;
       showToast('Auth failed: ' + e, 'error');
       close();
     }
