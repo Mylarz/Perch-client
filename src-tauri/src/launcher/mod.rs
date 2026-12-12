@@ -748,7 +748,7 @@ impl GameLauncher {
                 handles.push(tokio::spawn(async move {
                     let _permit = semaphore.acquire().await
                         .map_err(|error| anyhow!("Library download semaphore closed: {}", error))?;
-                    download_file_with_hash(&http, &url, &library_path, hash.as_deref()).await
+                    download_file_with_metadata(&http, &url, &library_path, artifact_size, hash.as_deref(), MAX_LIBRARY_DOWNLOAD_BYTES).await
                 }));
             } else if let Some(base_url) = &library.url {
                 let maven_path = Self::maven_path(&library.name)?;
@@ -796,7 +796,7 @@ impl GameLauncher {
                     handles.push(tokio::spawn(async move {
                         let _permit = semaphore.acquire().await
                             .map_err(|error| anyhow!("Native download semaphore closed: {}", error))?;
-                        download_file_with_hash(&http, &url, &task_path, hash.as_deref()).await
+                        download_file_with_metadata(&http, &url, &task_path, native_size, hash.as_deref(), MAX_LIBRARY_DOWNLOAD_BYTES).await
                     }));
                     native_archives.push(archive_path);
                 }
