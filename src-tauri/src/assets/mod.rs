@@ -47,7 +47,8 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
     let total = index.objects.len() as u64;
     let downloaded = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut handles = Vec::with_capacity(index.objects.len());
+    let mut handles: Vec<tokio::task::JoinHandle<Result<()>>> =
+        Vec::with_capacity(index.objects.len());
 
     for (name, object) in &index.objects {
         let hash = normalize_sha1(&object.hash)?;
