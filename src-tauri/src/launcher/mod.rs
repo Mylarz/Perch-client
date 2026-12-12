@@ -186,11 +186,24 @@ impl GameLauncher {
                 let _ = app.emit("launch_status", "Refreshing account token...");
                 match crate::auth::AuthManager::refresh_account(&http, &base_account).await {
                     Ok(refreshed) => {
-                        let mut cfg = config.clone();
-                        for a in &mut cfg.accounts {
-                            if a.uuid == refreshed.uuid { *a = refreshed.clone(); }
+                        let _guard = crate::config::lock_config_mutations().await;
+                        match crate::config::load_config(app).await {
+                            Ok(mut latest) => {
+                                if let Some(stored) = latest.accounts.iter_mut()
+                                    .find(|stored| stored.uuid == refreshed.uuid)
+                                {
+                                    *stored = refreshed.clone();
+                                    if let Err(error) = crate::config::save_config(app, &latest).await {
+                                        tracing::warn!("Refreshed account could not be persisted: {}", error);
+                                    }
+                                } else {
+                                    tracing::warn!("Refreshed account was removed before its token update could be saved");
+                                }
+                            }
+                            Err(error) => {
+                                tracing::warn!("Could not reload config to persist refreshed token: {}", error);
+                            }
                         }
-                        let _ = crate::config::save_config(app, &cfg).await;
                         refreshed
                     }
                     Err(e) => {
