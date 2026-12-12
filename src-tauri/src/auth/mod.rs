@@ -120,6 +120,7 @@ struct MinecraftProfile {
 const KEYRING_SERVICE: &str = "perch-client";
 
 fn credential_entry(uuid: &str, kind: &str) -> Result<keyring::Entry> {
+    uuid::Uuid::parse_str(uuid).map_err(|_| anyhow!("Invalid account UUID for credential storage"))?;
     keyring::Entry::new(KEYRING_SERVICE, &format!("{uuid}:{kind}"))
         .map_err(|error| anyhow!("Credential store unavailable: {error}"))
 }
