@@ -4,12 +4,12 @@ use anyhow::Result;
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::de::DeserializeOwned;
-use std::time::Duration;
-use tokio::io::AsyncWriteExt;
-use url::Url;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::AsyncWriteExt;
+use url::Url;
 
 const API: &str = "https://api.modrinth.com/v2";
 const USER_AGENT: &str = "BlossomClient/1.0 (github.com/blossom-client)";
@@ -173,7 +173,10 @@ async fn fetch_api_json<T: DeserializeOwned>(
     {
         return Err(format!("Modrinth API returned HTTP {}", response.status()));
     }
-    if response.content_length().is_some_and(|length| length > max_bytes) {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes)
+    {
         return Err("Modrinth API response exceeds the size limit".to_string());
     }
 
@@ -211,7 +214,10 @@ fn validate_game_version(version: &str) -> Result<(), String> {
 
 fn validate_loader(loader: &str) -> Result<String, String> {
     let normalized = loader.to_ascii_lowercase();
-    if !matches!(normalized.as_str(), "fabric" | "forge" | "quilt" | "neoforge" | "vanilla") {
+    if !matches!(
+        normalized.as_str(),
+        "fabric" | "forge" | "quilt" | "neoforge" | "vanilla"
+    ) {
         return Err("Unsupported mod loader".to_string());
     }
     Ok(normalized)
@@ -220,9 +226,9 @@ fn validate_loader(loader: &str) -> Result<String, String> {
 fn validate_project_id(project_id: &str) -> Result<(), String> {
     if project_id.is_empty()
         || project_id.len() > 128
-        || !project_id.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '-' | '_')
-        })
+        || !project_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
     {
         return Err("Invalid Modrinth project ID".to_string());
     }
@@ -282,7 +288,10 @@ pub async fn cmd_download_mod_file(
     if !is_allowed_modrinth_url(response.url()) {
         return Err("Download resolved to an unapproved host".to_string());
     }
-    if response.content_length().is_some_and(|length| length > MAX_MOD_DOWNLOAD_BYTES) {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_MOD_DOWNLOAD_BYTES)
+    {
         return Err("Mod download exceeds the 200 MiB size limit".to_string());
     }
 
@@ -354,7 +363,11 @@ pub async fn cmd_download_mod_file(
     }
 
     let _ = app.emit("mod_download_done", &filename);
-    tracing::info!("[Modrinth] Saved verified file: {:?} ({} bytes)", dest, total_bytes);
+    tracing::info!(
+        "[Modrinth] Saved verified file: {:?} ({} bytes)",
+        dest,
+        total_bytes
+    );
     Ok(dest.to_string_lossy().to_string())
 }
 
@@ -367,8 +380,7 @@ fn is_allowed_modrinth_url(url: &url::Url) -> bool {
 }
 
 fn validate_download_url(value: &str) -> Result<(), String> {
-    let parsed = url::Url::parse(value)
-        .map_err(|_| "Invalid Modrinth download URL".to_string())?;
+    let parsed = url::Url::parse(value).map_err(|_| "Invalid Modrinth download URL".to_string())?;
     if !is_allowed_modrinth_url(&parsed) {
         return Err("Only HTTPS downloads from cdn.modrinth.com are allowed".to_string());
     }
@@ -380,7 +392,9 @@ fn validate_mod_filename(filename: &str) -> Result<(), String> {
         || filename.len() > 255
         || filename == "."
         || filename == ".."
-        || filename.chars().any(|character| matches!(character, '/' | '\\' | ':'))
+        || filename
+            .chars()
+            .any(|character| matches!(character, '/' | '\\' | ':'))
         || filename.chars().any(char::is_control)
         || filename.ends_with('.')
         || filename.ends_with(' ')
@@ -391,9 +405,8 @@ fn validate_mod_filename(filename: &str) -> Result<(), String> {
 
     let stem = filename[..filename.len() - 4].to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"];
-    let numbered_reserved = (1..=9).any(|number| {
-        stem == format!("COM{number}") || stem == format!("LPT{number}")
-    });
+    let numbered_reserved =
+        (1..=9).any(|number| stem == format!("COM{number}") || stem == format!("LPT{number}"));
     if reserved.contains(&stem.as_str()) || numbered_reserved {
         return Err("Invalid mod filename".to_string());
     }
@@ -412,7 +425,6 @@ fn normalize_sha1(value: &str) -> Result<String, String> {
 fn mod_cache_dir(app: &AppHandle) -> Result<PathBuf> {
     Ok(app.path().app_data_dir()?.join("mod-cache"))
 }
-
 
 #[cfg(test)]
 mod download_validation_tests {
