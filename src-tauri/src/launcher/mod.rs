@@ -457,7 +457,13 @@ impl GameLauncher {
         version: &str,
     ) -> Result<VersionProfile> {
         validate_path_component(version, "Minecraft version")?;
-        let manifest: VersionManifest = http.get(VERSION_MANIFEST).send().await?.json().await?;
+        let manifest: VersionManifest = http
+            .get(VERSION_MANIFEST)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
 
         let entry = manifest
             .versions
@@ -473,7 +479,7 @@ impl GameLauncher {
         let profile_json = if profile_path.exists() {
             tokio::fs::read_to_string(&profile_path).await?
         } else {
-            let json = http.get(&entry.url).send().await?.text().await?;
+            let json = http.get(&entry.url).send().await?.error_for_status()?.text().await?;
             if let Some(parent) = profile_path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
@@ -499,6 +505,7 @@ impl GameLauncher {
                 .get(format!("{}/{}", FABRIC_LOADER_META, mc_version))
                 .send()
                 .await?
+                .error_for_status()?
                 .json()
                 .await?;
             loaders
@@ -522,7 +529,7 @@ impl GameLauncher {
         let profile_json = if profile_path.exists() {
             tokio::fs::read_to_string(&profile_path).await?
         } else {
-            let json = http.get(&profile_url).send().await?.text().await?;
+            let json = http.get(&profile_url).send().await?.error_for_status()?.text().await?;
             if let Some(parent) = profile_path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
@@ -617,10 +624,8 @@ impl GameLauncher {
             }
         }
 
-        for h in handles {
-            if let Err(e) = h.await? {
-                tracing::warn!("Library download error: {}", e);
-            }
+        for handle in handles {
+            handle.await??;
         }
 
         Ok(classpath)
