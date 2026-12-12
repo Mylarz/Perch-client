@@ -382,6 +382,10 @@ impl AuthManager {
     }
 
     pub async fn refresh_account(http: &Client, account: &AuthAccount) -> Result<AuthAccount> {
+        if account.refresh_token.trim().is_empty() {
+            return Err(anyhow!("No Microsoft refresh token is available. Sign in again."));
+        }
+
         let params = [
             ("grant_type", "refresh_token"),
             ("client_id", MS_CLIENT_ID),
