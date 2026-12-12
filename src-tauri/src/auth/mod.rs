@@ -322,6 +322,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
         .user_agent("BlossomClient/1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -349,7 +350,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
             Ok((ms_access, ms_refresh)) => {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
-                    Ok(mut account) => {
+                    Ok(account) => {
                         let _guard = config::lock_config_mutations().await;
                         let mut config = match config::load_config(&app_clone).await {
                             Ok(c) => c,
