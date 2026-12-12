@@ -465,3 +465,12 @@ This section maps security guidance to the current master source. It records con
 - [x] Removed the working-directory fallback from the Modrinth cache path.
 - [x] Added Rust unit tests for URL allowlisting, unsafe filenames, and hash validation.
 - Validation: source-level review completed. Rust tests have not been executed. Redirect behavior, oversized streaming responses, Windows path behavior, and atomic replacement require runtime tests.
+
+### Remediation progress — security/discord-ipc-frame-limits
+
+- [x] Enforce a 1 MiB maximum frame size before allocating the receive body.
+- [x] Apply the same frame limit to outbound payloads and use checked length conversion.
+- [x] Reject unknown opcodes and malformed JSON instead of silently converting invalid payloads to `null`.
+- [x] Add a 10-second timeout to handshake and initial activity responses.
+- [x] Add Rust tests for oversized frames, unknown opcodes, and malformed JSON.
+- Validation: source-level review completed. Rust tests and Windows Discord IPC runtime tests have not been executed.
