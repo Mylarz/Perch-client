@@ -596,6 +596,6 @@ This section maps security guidance to the current master source. It records con
 - [x] Launcher now refuses to continue with an expired cached Minecraft token when refresh fails. Successful refreshes update the latest config under the shared mutation lock.
 - [x] Instance create, update, and delete commands now acquire the shared config mutation lock.
 - [x] Credential migration now reads any missing access/refresh token from the OS store after writing legacy values, supporting partially migrated accounts.
-- [x] Microsoft device verification URLs are validated against the exact HTTPS `microsoft.com/devicelogin` origin before opening the system browser.
+- [x] Microsoft device verification URLs are restricted to the exact HTTPS `https://microsoft.com/devicelogin` endpoint before opening the system browser.
 - [x] Discord IPC keep-alive now parses complete frames on a dedicated reader task and responds to PING with PONG. It no longer consumes arbitrary partial frame bytes into a throwaway buffer.
 - [~] These changes have source-level review and targeted unit tests added where practical. The consolidated branch has not yet passed Rust fmt/clippy/tests, Windows CI, dependency audits, or runtime verification.
