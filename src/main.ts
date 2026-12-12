@@ -233,7 +233,7 @@ async function setupEventListeners() {
   });
 
   await listen('auth_error', (event) => {
-    const overlay = document.querySelector('.modal-overlay');
+    const overlay = document.getElementById('auth-modal-overlay');
     if (overlay) {
       overlay.classList.remove('open');
       setTimeout(() => overlay.remove(), 300);
