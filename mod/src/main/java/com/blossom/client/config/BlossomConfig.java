@@ -67,10 +67,11 @@ public class BlossomConfig {
 
     private void save(Path path) {
         Path parent = path.getParent();
-        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
+        Path temporary = null;
         try {
             if (parent == null) throw new IOException("Config path has no parent directory");
             Files.createDirectories(parent);
+            temporary = Files.createTempFile(parent, "blossom-config-", ".tmp");
             try (Writer writer = Files.newBufferedWriter(
                 temporary,
                 StandardCharsets.UTF_8,
@@ -93,7 +94,7 @@ public class BlossomConfig {
         } catch (Exception error) {
             BlossomClient.LOGGER.error("[Blossom] Failed to save config: {}", error.getMessage());
             try {
-                Files.deleteIfExists(temporary);
+                if (temporary != null) Files.deleteIfExists(temporary);
             } catch (IOException cleanupError) {
                 BlossomClient.LOGGER.warn("[Blossom] Could not clean temporary config file: {}", cleanupError.getMessage());
             }
