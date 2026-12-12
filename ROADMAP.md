@@ -537,3 +537,14 @@ This section maps security guidance to the current master source. It records con
 - Validation: source-level review completed. Rust tests, PowerShell extraction tests, and real Adoptium download/install tests have not been executed.
 
 - [x] Validate configured Java paths by executing the selected binary with a 10-second timeout and checking the actual major version. Java 8's legacy 1.8 version format is handled.
+
+### Remediation progress — security/modrinth-api-hardening
+
+- [x] Bound search query length and reject control characters.
+- [x] Validate Minecraft version and loader values before building Modrinth facets.
+- [x] Validate project IDs as single safe path segments before inserting them into API paths.
+- [x] Bound pagination offsets.
+- [x] Add connect and total request timeouts, disable redirects for fixed API requests, check HTTP status and final host, and cap JSON responses at 16 MiB.
+- [x] Build API URLs with URL query-pair encoding rather than string concatenation.
+- [x] Add Rust tests for query, version, loader, and project ID validation.
+- Validation: source-level review completed. Rust tests and live Modrinth API compatibility tests have not been executed.
