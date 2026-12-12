@@ -16,13 +16,8 @@ public abstract class GameRendererMixin {
         Minecraft client = Minecraft.getInstance();
         if (client == null) return;
 
-        if (BlossomClient.freeCamera != null && BlossomClient.freeCamera.isEnabled())
-            BlossomClient.freeCamera.updateMovement(client);
-
-        if (BlossomClient.fullbright != null && BlossomClient.fullbright.isEnabled()) {
-            try {
-                client.options.gamma().set(com.blossom.client.modules.Fullbright.FULLBRIGHT_GAMMA);
-            } catch (Exception ignored) {}
+        if (BlossomClient.fullbright != null) {
+            BlossomClient.fullbright.apply(client);
         }
     }
 }
