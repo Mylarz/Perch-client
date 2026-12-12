@@ -553,27 +553,40 @@ mod instance_validation_tests {
 
     #[test]
     fn rejects_invalid_ids_versions_and_memory() {
-        let mut instance = Instance::default();
-        instance.id = "../outside".to_string();
+        let instance = Instance {
+            id: "../outside".to_string(),
+            ..Default::default()
+        };
         assert!(validate_instance(&instance).is_err());
 
-        let mut instance = Instance::default();
-        instance.version = "../outside".to_string();
+        let instance = Instance {
+            version: "../outside".to_string(),
+            ..Default::default()
+        };
         assert!(validate_instance(&instance).is_err());
 
-        let mut instance = Instance::default();
-        instance.memory_mb = 128;
+        let instance = Instance {
+            memory_mb: 128,
+            ..Default::default()
+        };
         assert!(validate_instance(&instance).is_err());
     }
 
     #[test]
     fn rejects_unsafe_keybinds_and_custom_mod_paths() {
-        let mut instance = Instance::default();
-        instance.keybinds.free_camera = "../../command".to_string();
+        let instance = Instance {
+            keybinds: KeybindConfig {
+                free_camera: "../../command".to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         assert!(validate_instance(&instance).is_err());
 
-        let mut instance = Instance::default();
-        instance.custom_mods = vec!["relative/mod.jar".to_string()];
+        let instance = Instance {
+            custom_mods: vec!["relative/mod.jar".to_string()],
+            ..Default::default()
+        };
         assert!(validate_instance(&instance).is_err());
     }
 
