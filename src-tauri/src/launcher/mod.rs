@@ -592,7 +592,7 @@ impl GameLauncher {
                 if let Some(artifact) = &dl.artifact {
                     let path_str = artifact.path.as_deref().unwrap_or("").to_string();
                     if path_str.is_empty() {
-                        continue;
+                        bail!("Required library artifact has no declared download path");
                     }
                     let relative_path = safe_relative_path(&path_str)?;
                     let lib_path = libs_dir.join(relative_path);
@@ -604,7 +604,10 @@ impl GameLauncher {
                     let sem = sem.clone();
 
                     handles.push(tokio::spawn(async move {
-                        let _permit = sem.acquire().await.unwrap();
+                        let _permit = sem
+                            .acquire()
+                            .await
+                            .map_err(|_| anyhow!("Library download semaphore was closed"))?;
                         download_file_with_hash(&http, &url, &lib_path, hash.as_deref()).await
                     }));
                 }
@@ -619,7 +622,10 @@ impl GameLauncher {
                 let http = http.clone();
                 let sem = sem.clone();
                 handles.push(tokio::spawn(async move {
-                    let _permit = sem.acquire().await.unwrap();
+                    let _permit = sem
+                        .acquire()
+                        .await
+                        .map_err(|_| anyhow!("Library download semaphore was closed"))?;
                     download_file_with_hash(&http, &full_url, &lib_path, None).await
                 }));
             }
