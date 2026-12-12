@@ -135,7 +135,7 @@ async fn cmd_get_system_ram() -> u64 {
         use std::mem;
         #[repr(C)]
         #[allow(non_snake_case, dead_code)]
-        struct MEMORYSTATUSEX {
+        struct MemoryStatusEx {
             dwLength: u32,
             dwMemoryLoad: u32,
             ullTotalPhys: u64,
@@ -147,11 +147,11 @@ async fn cmd_get_system_ram() -> u64 {
             ullAvailExtendedVirtual: u64,
         }
         extern "system" {
-            fn GlobalMemoryStatusEx(lpBuffer: *mut MEMORYSTATUSEX) -> i32;
+            fn GlobalMemoryStatusEx(lpBuffer: *mut MemoryStatusEx) -> i32;
         }
         unsafe {
-            let mut status: MEMORYSTATUSEX = mem::zeroed();
-            status.dwLength = mem::size_of::<MEMORYSTATUSEX>() as u32;
+            let mut status: MemoryStatusEx = mem::zeroed();
+            status.dwLength = mem::size_of::<MemoryStatusEx>() as u32;
             if GlobalMemoryStatusEx(&mut status) != 0 {
                 return status.ullTotalPhys / (1024 * 1024);
             }
