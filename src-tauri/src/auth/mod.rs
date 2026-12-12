@@ -200,7 +200,7 @@ impl AuthManager {
             .send()
             .await?;
 
-        let code: DeviceCodeResponse = res.json().await?;
+        let code: DeviceCodeResponse = res.error_for_status()?.json().await?;
         Ok(code)
     }
 
@@ -208,6 +208,7 @@ impl AuthManager {
         http: &Client,
         device_code: &str,
         interval: u64,
+        expires_in: u64,
     ) -> Result<(String, String)> {
         let params = [
             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -215,8 +216,15 @@ impl AuthManager {
             ("device_code", device_code),
         ];
 
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(expires_in);
+        let mut poll_interval = interval.max(1);
         loop {
-            tokio::time::sleep(Duration::from_secs(interval)).await;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(anyhow!("Microsoft device code expired"));
+            }
+            tokio::time::timeout_at(deadline, tokio::time::sleep(Duration::from_secs(poll_interval)))
+                .await
+                .map_err(|_| anyhow!("Microsoft device code expired"))?;
 
             let res = http
                 .post(format!("{}/token", MS_AUTH_URL))
@@ -224,19 +232,27 @@ impl AuthManager {
                 .send()
                 .await?;
 
+            let status = res.status();
             let token: TokenResponse = res.json().await?;
 
             if let Some(err) = &token.error {
-                if err == "authorization_pending" {
-                    continue;
-                } else if err == "slow_down" {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    continue;
-                } else {
-                    return Err(anyhow!("Auth error: {}", err));
+                match err.as_str() {
+                    "authorization_pending" => continue,
+                    "slow_down" => {
+                        poll_interval = poll_interval.saturating_add(5);
+                        continue;
+                    }
+                    "authorization_declined" => return Err(anyhow!("Microsoft sign-in was declined")),
+                    "expired_token" => return Err(anyhow!("Microsoft device code expired")),
+                    _ => return Err(anyhow!("Microsoft sign-in failed: {}", err)),
                 }
             }
-
+            if !status.is_success() {
+                return Err(anyhow!("Microsoft token endpoint returned HTTP {}", status));
+            }
+            if token.access_token.is_empty() {
+                return Err(anyhow!("Microsoft returned an empty access token"));
+            }
             return Ok((token.access_token, token.refresh_token.unwrap_or_default()));
         }
     }
@@ -262,6 +278,7 @@ impl AuthManager {
             .json(&xbox_body)
             .send()
             .await?
+            .error_for_status()?
             .json()
             .await?;
 
@@ -338,14 +355,20 @@ impl AuthManager {
             .post(format!("{}/token", MS_AUTH_URL))
             .form(&params)
             .send()
-            .await?
-            .json()
             .await?;
+        let status = token.status();
+        let token: TokenResponse = token.json().await?;
 
         if let Some(err) = &token.error {
             return Err(anyhow!("Refresh error: {}", err));
         }
 
+        if !status.is_success() {
+            return Err(anyhow!("Microsoft refresh endpoint returned HTTP {}", status));
+        }
+        if token.access_token.is_empty() {
+            return Err(anyhow!("Microsoft returned an empty access token"));
+        }
         let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
         Self::full_auth_flow(http, &token.access_token, &refresh).await
     }
@@ -364,6 +387,8 @@ pub struct DeviceCodeInfo {
 pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let http = Client::builder()
         .user_agent("BlossomClient/1.0")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -383,10 +408,11 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     // Spawn background polling task
     let dc = code.device_code.clone();
     let interval = code.interval;
+    let expires_in = code.expires_in;
     let app_clone = app.clone();
     let http_clone = http.clone();
     tauri::async_runtime::spawn(async move {
-        match AuthManager::poll_device_auth(&http_clone, &dc, interval).await {
+        match AuthManager::poll_device_auth(&http_clone, &dc, interval, expires_in).await {
             Ok((ms_access, ms_refresh)) => {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
