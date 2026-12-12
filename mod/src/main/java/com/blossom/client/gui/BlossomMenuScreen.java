@@ -5,9 +5,7 @@ import com.blossom.client.config.BlossomConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 public class BlossomMenuScreen extends Screen {
 
@@ -93,13 +91,9 @@ public class BlossomMenuScreen extends Screen {
         g.fill(px,              py + PANEL_H - 1, px + PANEL_W,   py + PANEL_H,    COLOR_DIM);
         g.fill(px + 6,          py + 26,          px + PANEL_W-6, py + 27,         COLOR_DIM);
         g.centeredText(this.font, this.title, this.width / 2, py + 9, COLOR_PINK);
-        g.centeredText(this.font, Component.literal("§8[RShift] close"), this.width / 2, py + PANEL_H - 10, 0xFF666666);
+        g.centeredText(this.font, Component.literal("§8[Right Shift] toggle menu"), this.width / 2, py + PANEL_H - 10, 0xFF666666);
         super.extractRenderState(g, mouseX, mouseY, delta);
     }
 
-    @Override
-    public boolean keyPressed(KeyEvent e) {
-        if (e.key() == GLFW.GLFW_KEY_RIGHT_SHIFT) { onClose(); return true; }
-        return super.keyPressed(e);
-    }
+
 }
