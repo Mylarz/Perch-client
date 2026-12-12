@@ -715,15 +715,14 @@ async fn read_auth_json<T: DeserializeOwned>(response: Response, allow_error_sta
 fn validate_verification_uri(value: &str) -> Result<()> {
     let url = Url::parse(value)?;
     let host = url.host_str().unwrap_or_default();
-    let trusted_host = host == "microsoft.com"
-        || host.ends_with(".microsoft.com")
-        || host == "microsoftonline.com"
-        || host.ends_with(".microsoftonline.com");
+    let trusted_host = host == "microsoft.com" && url.path() == "/devicelogin";
 
     if url.scheme() != "https"
         || url.port_or_known_default() != Some(443)
         || !url.username().is_empty()
         || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
         || !trusted_host
     {
         bail!("Microsoft returned an untrusted device verification URL");
