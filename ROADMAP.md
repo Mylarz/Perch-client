@@ -85,7 +85,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [ ] **Keep account state consistent.** Removing the active account leaves `active_account` pointing to a deleted UUID. Select a remaining account or clear the field. Missing instance IDs in update/delete/save commands should return errors instead of success.
-- [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
+- [x] **Make config writes atomic and remove the working-directory fallback.** Config paths now require Tauri's app config directory. Saves write and sync a unique temporary file in the same directory, then rename it into place. Concurrent read-modify-write updates still need serialization.
 - [ ] **Avoid full-config round trips from the frontend.** `cmd_save_config` accepts and rewrites the entire config object, including secrets. Add narrowly scoped commands for settings and cosmetics after separating secrets from public config.
 
 ### High — Fabric mod features
@@ -412,3 +412,11 @@ This section maps security guidance to the current master source. It records con
 - [x] Do not replace an unreadable existing config with defaults after login. If credential loading fails, authentication reports an error and preserves the existing config.
 - [x] Added a serialization test asserting that config JSON contains neither token field names nor token values.
 - Validation: source-level review completed. Rust tests have not been executed. Windows Credential Manager behavior, upgrade migration from a real existing config, and recovery from missing/locked credentials require runtime testing before marking this item complete.
+
+### Remediation progress — fix/atomic-config-writes
+
+- [x] Removed the fallback to the current working directory when Tauri cannot resolve the app config directory. Config load/save now return the path error.
+- [x] Save config through a unique same-directory temporary file, write all bytes, sync the file, and rename it over the destination.
+- [x] Remove the temporary file if the final rename fails.
+- [ ] Concurrent read-modify-write operations are not serialized by this change and remain a separate race condition.
+- Validation: source-level review completed. Rust tests, interruption testing, and Windows replacement behavior have not been executed.
