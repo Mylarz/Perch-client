@@ -1,0 +1,68 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const modDir = path.join(root, 'mod');
+const propertiesPath = path.join(modDir, 'gradle.properties');
+
+function readProperty(name) {
+  const line = fs.readFileSync(propertiesPath, 'utf8')
+    .split(/\r?\n/)
+    .find(entry => entry.trim().startsWith(name + '='));
+  if (!line) throw new Error(`Missing ${name} in mod/gradle.properties`);
+  return line.slice(line.indexOf('=') + 1).trim();
+}
+
+function assertJar(filePath) {
+  if (!fs.existsSync(filePath)) throw new Error(`Gradle did not produce the expected JAR: ${filePath}`);
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile() || stat.size < 4) throw new Error('Built mod JAR is missing or empty');
+
+  const fd = fs.openSync(filePath, 'r');
+  const signature = Buffer.alloc(4);
+  try {
+    fs.readSync(fd, signature, 0, signature.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (signature[0] !== 0x50 || signature[1] !== 0x4b) {
+    throw new Error('Built mod artifact is not a ZIP/JAR file');
+  }
+}
+
+function main() {
+  const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
+  console.log(`Building Fabric mod in ${modDir}`);
+
+  const result = spawnSync(gradleCommand, ['--no-daemon', 'build'], {
+    cwd: modDir,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+
+  if (result.error) throw new Error(`Could not start Gradle: ${result.error.message}`);
+  if (result.status !== 0) {
+    throw new Error(`Gradle build failed with exit status ${result.status ?? 'unknown'}`);
+  }
+
+  const archiveName = readProperty('archives_base_name');
+  const version = readProperty('mod_version');
+  const builtJar = path.join(modDir, 'build', 'libs', `${archiveName}-${version}.jar`);
+  assertJar(builtJar);
+
+  const resourceDir = path.join(root, 'src-tauri', 'resources');
+  const resourceJar = path.join(resourceDir, 'blossom-client-mod.jar');
+  fs.mkdirSync(resourceDir, { recursive: true });
+  fs.copyFileSync(builtJar, resourceJar);
+  assertJar(resourceJar);
+
+  console.log(`Mod build succeeded: ${path.relative(root, resourceJar)} (${fs.statSync(resourceJar).size} bytes)`);
+}
+
+try {
+  main();
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
