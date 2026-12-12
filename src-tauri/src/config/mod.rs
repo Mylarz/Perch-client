@@ -1,7 +1,8 @@
 // Config Module — manages all persistent launcher configuration
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 use tauri::{AppHandle, Manager};
 use crate::auth::{AuthAccount, AuthAccountSummary};
 
@@ -152,10 +153,36 @@ impl Default for LauncherSettings {
     }
 }
 
-fn config_path(app: &AppHandle) -> PathBuf {
-    app.path().app_config_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("config.json")
+fn config_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("config.json"))
+}
+
+#[cfg(windows)]
+fn replace_config_file(temp: &Path, destination: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+
+    let source_wide: Vec<u16> = temp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        MoveFileExW(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if result == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn replace_config_file(temp: &Path, destination: &Path) -> Result<()> {
+    std::fs::rename(temp, destination)?;
+    Ok(())
 }
 
 pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
@@ -165,22 +192,57 @@ pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
 }
 
 pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
-    let path = config_path(app);
+    let path = config_path(app)?;
     if !path.exists() {
         return Ok(AppConfig::default());
     }
     let data = tokio::fs::read_to_string(&path).await?;
-    Ok(serde_json::from_str(&data)?)
+    let mut config: AppConfig = serde_json::from_str(&data)?;
+
+    // Move legacy plaintext credentials into the OS store before removing them
+    // from config.json. If the credential store fails, the original file stays intact.
+    let mut migrated_legacy_credentials = false;
+    for account in &mut config.accounts {
+        migrated_legacy_credentials |= crate::auth::hydrate_account_credentials(account)?;
+    }
+    if migrated_legacy_credentials {
+        save_config(app, &config).await?;
+    }
+
+    Ok(config)
 }
 
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
-    let path = config_path(app);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+    let path = config_path(app)?;
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    tokio::fs::create_dir_all(parent).await?;
+
+    // Save secrets before writing metadata, so a keyring failure never erases
+    // the only remaining copy of an account credential.
+    for account in &config.accounts {
+        crate::auth::store_account_credentials(account)?;
     }
+
     let data = serde_json::to_string_pretty(config)?;
-    tokio::fs::write(&path, data).await?;
-    Ok(())
+    let temp_path = parent.join(format!(".config-{}.tmp", uuid::Uuid::new_v4()));
+    let result: Result<()> = async {
+        let mut temp_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .await?;
+        temp_file.write_all(data.as_bytes()).await?;
+        temp_file.sync_all().await?;
+        drop(temp_file);
+        replace_config_file(&temp_path, &path)?;
+        Ok(())
+    }
+    .await;
+
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+    }
+    result
 }
 
 // --- Tauri Commands ---
@@ -262,5 +324,32 @@ mod security_tests {
         });
 
         assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod credential_serialization_tests {
+    use super::*;
+    use crate::auth::AuthAccount;
+
+    #[test]
+    fn config_serialization_never_contains_account_tokens() {
+        let mut config = AppConfig::default();
+        config.accounts.push(AuthAccount {
+            uuid: "test-account".to_string(),
+            username: "test-player".to_string(),
+            access_token: "access-secret-value".to_string(),
+            refresh_token: "refresh-secret-value".to_string(),
+            expires_at: 123,
+            xuid: "test-xuid".to_string(),
+            active: true,
+        });
+
+        let serialized = serde_json::to_string(&config).unwrap();
+        assert!(!serialized.contains("access_token"));
+        assert!(!serialized.contains("refresh_token"));
+        assert!(!serialized.contains("access-secret-value"));
+        assert!(!serialized.contains("refresh-secret-value"));
     }
 }
