@@ -113,6 +113,7 @@ public class BlossomClient implements ClientModInitializer {
 
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             if (fullbright != null) fullbright.restore(client);
+            if (capeManager != null) capeManager.unload();
         });
 
         LOGGER.info("[Blossom] Initialized.");
