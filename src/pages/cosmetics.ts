@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { appConfig, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
+import type { AppConfigUpdate } from '../types';
 
 export async function renderCosmeticsPage() {
   const container = document.getElementById('page-cosmetics')!;
@@ -176,8 +177,13 @@ async function saveCape(remove: boolean) {
     ? ''
     : (document.getElementById('cape-url-input') as HTMLInputElement).value.trim();
 
-  const config = { ...appConfig };
-  if (!config.cosmetics) config.cosmetics = { capes: {} };
+  const config: AppConfigUpdate = {
+    active_account: appConfig.active_account,
+    instances: appConfig.instances,
+    java_path: appConfig.java_path,
+    cosmetics: { capes: { ...(appConfig.cosmetics?.capes ?? {}) } },
+    settings: appConfig.settings,
+  };
   if (remove || !url) {
     delete config.cosmetics.capes[uuid];
   } else {
