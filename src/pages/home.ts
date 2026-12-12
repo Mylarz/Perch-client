@@ -1,20 +1,18 @@
 // Home / Play Page — Feather-style layout
 import { invoke } from '@tauri-apps/api/core';
-import { appConfig, reloadConfig } from '../main';
+import { appConfig } from '../main';
 import { showToast } from '../utils/toast';
-import type { Instance, VersionManifest, LaunchOptions } from '../types';
+import type { VersionManifest, LaunchOptions } from '../types';
 
 let selectedInstanceId: string | null = null;
 let versions: VersionManifest | null = null;
 
-// ── Partner servers (static showcase) ─────────────────────────────
 const PARTNER_SERVERS = [
-  { icon: '⚔',  name: 'Hypixel',     addr: 'mc.hypixel.net',  players: '32k' },
-  { icon: '🏝',  name: 'Mineplex',    addr: 'us.mineplex.com', players: '4k'  },
-  { icon: '🌸',  name: 'CubeCraft',   addr: 'play.cubecraft.net', players: '8k' },
+  { icon: '⚔', name: 'Hypixel', addr: 'mc.hypixel.net', players: '32k' },
+  { icon: '🏝', name: 'Mineplex', addr: 'us.mineplex.com', players: '4k' },
+  { icon: '🌸', name: 'CubeCraft', addr: 'play.cubecraft.net', players: '8k' },
 ];
 
-// ── Entry point ────────────────────────────────────────────────────
 export async function renderHomePage() {
   const container = document.getElementById('page-home')!;
 
@@ -27,64 +25,39 @@ export async function renderHomePage() {
   }
 
   const instances = appConfig?.instances ?? [];
-  const accounts  = appConfig?.accounts  ?? [];
+  const accounts = appConfig?.accounts ?? [];
 
-  // Preserve selection across re-renders
-  if (!selectedInstanceId || !instances.find(i => i.id === selectedInstanceId)) {
+  if (!selectedInstanceId || !instances.find(instance => instance.id === selectedInstanceId)) {
     selectedInstanceId = instances[0]?.id ?? null;
   }
 
-  const activeInstance = instances.find(i => i.id === selectedInstanceId) ?? instances[0] ?? null;
-  const noInstances    = instances.length === 0;
-  const noAccounts     = accounts.length === 0;
-
-  // Build release versions list for dropdown (top 30)
+  const activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? instances[0] ?? null;
+  const noInstances = instances.length === 0;
+  const noAccounts = accounts.length === 0;
+  const latestVersion = versions?.latest?.release ?? '1.21.4';
+  const displayVersion = activeInstance?.version ?? latestVersion;
   const releaseVersions = (versions?.versions ?? [])
-    .filter(v => v.type === 'release')
+    .filter(version => version.type === 'release')
     .slice(0, 30);
 
   container.innerHTML = `
-    <!-- ── Hero ────────────────────────────────────────────────── -->
     <div class="play-hero">
       <div class="hero-bg"></div>
       <div class="hero-overlay"></div>
       <div class="hero-content">
-
         <div class="hero-left">
           <div class="hero-eyebrow">Ready to play</div>
-
           <div class="hero-title-row">
-            <div class="hero-version">${activeInstance?.version ?? versions?.latest?.release ?? '1.21.4'}</div>
-
-            ${releaseVersions.length > 0 ? `
-              <div class="hero-version-badge" id="hero-version-badge">
-                <span>${activeInstance?.version ?? versions?.latest?.release ?? '1.21.4'}</span>
-                <span class="chevron">▾</span>
-                <div class="version-dropdown" id="version-dropdown">
-                  ${releaseVersions.map(v => `
-                    <div class="version-dd-item ${v.id === (activeInstance?.version ?? '') ? 'selected' : ''}"
-                         data-version="${v.id}">
-                      ${v.id}
-                      ${v.id === versions?.latest?.release ? '<span style="color:var(--pink);font-size:9px">LATEST</span>' : ''}
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-            ` : ''}
+            <div class="hero-version" id="hero-version"></div>
+            <div class="hero-version-badge" id="hero-version-badge">
+              <span id="hero-version-badge-text"></span>
+              <span class="chevron">▾</span>
+              <div class="version-dropdown" id="version-dropdown"></div>
+            </div>
           </div>
-
-          <div class="hero-loader-row">
-            ${activeInstance
-              ? `<span class="hero-loader-badge">${activeInstance.loader}</span>
-                 <span class="hero-loader-badge" style="background:rgba(244,114,182,0.1);border-color:rgba(244,114,182,0.25);color:var(--pink)">
-                   ${activeInstance.memory_mb} MB
-                 </span>`
-              : `<span class="hero-loader-badge">No instance selected</span>`
-            }
-          </div>
+          <div class="hero-loader-row" id="hero-loader-row"></div>
         </div>
 
-        <!-- Side icons -->
         <div class="hero-side-icons">
           <div class="hero-side-icon" title="Friends">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -103,47 +76,26 @@ export async function renderHomePage() {
             </svg>
           </div>
         </div>
-
       </div>
     </div>
 
-    <!-- ── Launch button (floats with padding on sides) ────────── -->
     <div class="launch-btn-wrap">
-      <button class="btn-launch-main" id="btn-launch"
-        ${noInstances || noAccounts ? 'disabled' : ''}>
-        ${noInstances ? 'CREATE AN INSTANCE FIRST' : noAccounts ? 'LOGIN TO PLAY' : 'LAUNCH'}
-      </button>
+      <button class="btn-launch-main" id="btn-launch"></button>
     </div>
 
-    <!-- ── Selectors row ────────────────────────────────────────── -->
     <div class="launch-selectors">
       <div class="select-wrapper">
-        <select class="select-field" id="select-instance">
-          ${noInstances
-            ? '<option value="">— No instances —</option>'
-            : instances.map(i =>
-                `<option value="${i.id}" ${i.id === selectedInstanceId ? 'selected' : ''}>${i.name} · ${i.version}</option>`
-              ).join('')
-          }
-        </select>
+        <select class="select-field" id="select-instance"></select>
       </div>
       <div class="select-wrapper">
-        <select class="select-field" id="select-account">
-          ${noAccounts
-            ? '<option value="">— Not logged in —</option>'
-            : accounts.map(a =>
-                `<option value="${a.uuid}" ${a.uuid === appConfig?.active_account ? 'selected' : ''}>${a.username}</option>`
-              ).join('')
-          }
-        </select>
+        <select class="select-field" id="select-account"></select>
       </div>
     </div>
 
-    <!-- ── Progress (hidden until launch) ───────────────────────── -->
     <div class="launch-progress" id="progress-section">
       <div class="lp-header">
         <span class="lp-status" id="launch-status">Initializing…</span>
-        <span class="lp-pct"    id="progress-pct">0%</span>
+        <span class="lp-pct" id="progress-pct">0%</span>
       </div>
       <div class="lp-file" id="progress-label"></div>
       <div class="lp-bar">
@@ -151,58 +103,133 @@ export async function renderHomePage() {
       </div>
     </div>
 
-    <!-- ── Bottom content grid ──────────────────────────────────── -->
     <div class="play-bottom-grid">
-
-      <!-- News card -->
       <div class="news-card">
-        <div class="news-img-art">
-          <span class="news-badge">Update</span>
-        </div>
+        <div class="news-img-art"><span class="news-badge">Update</span></div>
         <div class="news-body">
           <div class="news-title">Blossom v2 — Major UI redesign & performance improvements</div>
           <div class="news-date">April 2025</div>
         </div>
       </div>
 
-      <!-- Partner servers -->
       <div class="servers-card">
         <div class="servers-card-head">Partner Servers</div>
-        ${PARTNER_SERVERS.map(s => `
-          <div class="server-row">
-            <div class="server-icon-wrap">${s.icon}</div>
-            <div class="server-info">
-              <div class="server-name-text">${s.name}</div>
-              <div class="server-addr">${s.addr}</div>
-            </div>
-            <div class="server-players">
-              <div class="player-dot"></div>
-              ${s.players}
-            </div>
-          </div>
-        `).join('')}
+        <div id="partner-server-list"></div>
       </div>
-
     </div>
   `;
 
-  // ── Instance selector ──────────────────────────────────────────
+  const heroVersion = document.getElementById('hero-version')!;
+  heroVersion.textContent = displayVersion;
+  const versionBadge = document.getElementById('hero-version-badge')!;
+  versionBadge.hidden = releaseVersions.length === 0;
+  document.getElementById('hero-version-badge-text')!.textContent = displayVersion;
+
+  const versionDropdown = document.getElementById('version-dropdown')!;
+  for (const version of releaseVersions) {
+    const item = document.createElement('div');
+    item.className = 'version-dd-item';
+    item.dataset.version = version.id;
+    if (version.id === (activeInstance?.version ?? '')) item.classList.add('selected');
+    item.textContent = version.id;
+    if (version.id === latestVersion) {
+      const latest = document.createElement('span');
+      latest.style.cssText = 'color:var(--pink);font-size:9px';
+      latest.textContent = 'LATEST';
+      item.appendChild(latest);
+    }
+    versionDropdown.appendChild(item);
+  }
+
+  const loaderRow = document.getElementById('hero-loader-row')!;
+  const loaderBadge = document.createElement('span');
+  loaderBadge.className = 'hero-loader-badge';
+  loaderBadge.textContent = activeInstance?.loader ?? 'No instance selected';
+  loaderRow.appendChild(loaderBadge);
+  if (activeInstance) {
+    const memoryBadge = document.createElement('span');
+    memoryBadge.className = 'hero-loader-badge';
+    memoryBadge.style.cssText = 'background:rgba(244,114,182,0.1);border-color:rgba(244,114,182,0.25);color:var(--pink)';
+    memoryBadge.textContent = `${activeInstance.memory_mb} MB`;
+    loaderRow.appendChild(memoryBadge);
+  }
+
+  const launchButton = document.getElementById('btn-launch') as HTMLButtonElement;
+  launchButton.disabled = noInstances || noAccounts;
+  launchButton.textContent = noInstances ? 'CREATE AN INSTANCE FIRST' : noAccounts ? 'LOGIN TO PLAY' : 'LAUNCH';
+
   const selectInstance = document.getElementById('select-instance') as HTMLSelectElement;
+  if (noInstances) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = '— No instances —';
+    selectInstance.appendChild(option);
+  } else {
+    for (const instance of instances) {
+      const option = document.createElement('option');
+      option.value = instance.id;
+      option.textContent = `${instance.name} · ${instance.version}`;
+      option.selected = instance.id === selectedInstanceId;
+      selectInstance.appendChild(option);
+    }
+  }
+
+  const selectAccount = document.getElementById('select-account') as HTMLSelectElement;
+  if (noAccounts) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = '— Not logged in —';
+    selectAccount.appendChild(option);
+  } else {
+    for (const account of accounts) {
+      const option = document.createElement('option');
+      option.value = account.uuid;
+      option.textContent = account.username;
+      option.selected = account.uuid === appConfig?.active_account;
+      selectAccount.appendChild(option);
+    }
+  }
+
+  const serverList = document.getElementById('partner-server-list')!;
+  for (const server of PARTNER_SERVERS) {
+    const row = document.createElement('div');
+    row.className = 'server-row';
+    const icon = document.createElement('div');
+    icon.className = 'server-icon-wrap';
+    icon.textContent = server.icon;
+    const info = document.createElement('div');
+    info.className = 'server-info';
+    const name = document.createElement('div');
+    name.className = 'server-name-text';
+    name.textContent = server.name;
+    const address = document.createElement('div');
+    address.className = 'server-addr';
+    address.textContent = server.addr;
+    info.append(name, address);
+    const players = document.createElement('div');
+    players.className = 'server-players';
+    const dot = document.createElement('div');
+    dot.className = 'player-dot';
+    players.append(dot, document.createTextNode(server.players));
+    row.append(icon, info, players);
+    serverList.appendChild(row);
+  }
+
   selectInstance?.addEventListener('change', () => {
     selectedInstanceId = selectInstance.value;
-    const inst = instances.find(i => i.id === selectedInstanceId);
-    // Update hero version display
-    const heroVer = container.querySelector<HTMLElement>('.hero-version');
-    if (heroVer && inst) heroVer.textContent = inst.version;
+    const instance = instances.find(item => item.id === selectedInstanceId);
+    if (instance) {
+      heroVersion.textContent = instance.version;
+      document.getElementById('hero-version-badge-text')!.textContent = instance.version;
+    }
   });
 
-  // ── Version badge dropdown ─────────────────────────────────────
-  const badge   = document.getElementById('hero-version-badge');
+  const badge = document.getElementById('hero-version-badge');
   const dropdown = document.getElementById('version-dropdown');
 
   if (badge && dropdown) {
-    badge.addEventListener('click', (e) => {
-      e.stopPropagation();
+    badge.addEventListener('click', event => {
+      event.stopPropagation();
       badge.classList.toggle('open');
       dropdown.classList.toggle('open');
     });
@@ -210,25 +237,22 @@ export async function renderHomePage() {
     document.addEventListener('click', () => {
       badge.classList.remove('open');
       dropdown.classList.remove('open');
-    }, { once: false });
+    });
 
     dropdown.querySelectorAll<HTMLElement>('.version-dd-item').forEach(item => {
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        // This just changes the visual display; actual version is on the instance
+      item.addEventListener('click', event => {
+        event.stopPropagation();
         badge.classList.remove('open');
         dropdown.classList.remove('open');
       });
     });
   }
 
-  // ── Launch button ──────────────────────────────────────────────
   document.getElementById('btn-launch')?.addEventListener('click', handleLaunch);
 }
 
-// ── Launch handler ─────────────────────────────────────────────────
 async function handleLaunch() {
-  const btn       = document.getElementById('btn-launch') as HTMLButtonElement;
+  const button = document.getElementById('btn-launch') as HTMLButtonElement;
   const accountId = (document.getElementById('select-account') as HTMLSelectElement)?.value;
 
   if (!selectedInstanceId || !accountId) {
@@ -236,33 +260,33 @@ async function handleLaunch() {
     return;
   }
 
-  btn.disabled    = true;
-  btn.textContent = 'LAUNCHING…';
+  button.disabled = true;
+  button.textContent = 'LAUNCHING…';
 
   const progressSection = document.getElementById('progress-section')!;
   progressSection.classList.add('visible');
 
-  const fill  = document.getElementById('progress-fill')  as HTMLElement;
+  const fill = document.getElementById('progress-fill') as HTMLElement;
   const label = document.getElementById('progress-label');
-  const pct   = document.getElementById('progress-pct');
-  if (fill)  fill.style.width  = '0%';
+  const percent = document.getElementById('progress-pct');
+  if (fill) fill.style.width = '0%';
   if (label) label.textContent = '';
-  if (pct)   pct.textContent   = '0%';
+  if (percent) percent.textContent = '0%';
 
-  const opts: LaunchOptions = {
-    instance_id:    selectedInstanceId,
-    account_uuid:   accountId,
+  const options: LaunchOptions = {
+    instance_id: selectedInstanceId,
+    account_uuid: accountId,
     close_launcher: appConfig?.settings.close_on_launch ?? false,
   };
 
   try {
-    await invoke('cmd_launch_game', { opts });
+    await invoke('cmd_launch_game', { opts: options });
     showToast('Game launched!', 'success');
-    btn.textContent = 'RUNNING…';
-  } catch (e: any) {
-    showToast('Launch failed: ' + e, 'error');
-    btn.disabled    = false;
-    btn.textContent = 'LAUNCH';
+    button.textContent = 'RUNNING…';
+  } catch (error) {
+    showToast('Launch failed: ' + error, 'error');
+    button.disabled = false;
+    button.textContent = 'LAUNCH';
     progressSection.classList.remove('visible');
   }
 }
