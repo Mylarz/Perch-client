@@ -147,14 +147,20 @@ pub(crate) fn hydrate_account_credentials(account: &mut AuthAccount) -> Result<b
     let has_legacy_credentials =
         !account.access_token.is_empty() || !account.refresh_token.is_empty();
 
+    // Migrate any legacy values before reading missing values from the OS store.
+    // The old config remains untouched if a credential-store operation fails.
     if has_legacy_credentials {
         store_account_credentials(account)?;
-        return Ok(true);
     }
 
-    account.access_token = read_credential(&account.uuid, "access")?;
-    account.refresh_token = read_credential(&account.uuid, "refresh")?;
-    Ok(false)
+    if account.access_token.is_empty() {
+        account.access_token = read_credential(&account.uuid, "access")?;
+    }
+    if account.refresh_token.is_empty() {
+        account.refresh_token = read_credential(&account.uuid, "refresh")?;
+    }
+
+    Ok(has_legacy_credentials)
 }
 
 pub(crate) fn delete_account_credentials(uuid: &str) -> Result<()> {
