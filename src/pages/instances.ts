@@ -2,10 +2,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
+import { esc } from '../utils/escape';
 import type { Instance, LoaderType, VersionManifest } from '../types';
 
 let versions: VersionManifest | null = null;
-let systemRamMb: number = 16384; // updated once on first load
+let systemRamMb: number = 16384; // updated on every render
 
 export async function renderInstancesPage() {
   const container = document.getElementById('page-instances')!;
@@ -18,7 +19,7 @@ export async function renderInstancesPage() {
     }
   }
 
-  // Fetch system RAM once so we can cap the RAM input to what the machine actually has
+  // Fetch system RAM so we can cap the RAM input to what the machine actually has
   try {
     systemRamMb = await invoke<number>('cmd_get_system_ram');
   } catch {
@@ -52,12 +53,12 @@ export async function renderInstancesPage() {
     });
     document.getElementById(`inst-delete-${inst.id}`)?.addEventListener('click', async e => {
       e.stopPropagation();
-      if (confirm(`Delete instance "${inst.name}"?`)) {
+      if (confirm(`Remove instance "${inst.name}" from the launcher?\n\nIts worlds and files stay on your disk.`)) {
         try {
           await invoke('cmd_delete_instance', { id: inst.id });
           await reloadConfig();
           renderInstancesPage();
-          showToast('Instance deleted', 'info');
+          showToast('Instance removed', 'info');
         } catch (err: any) {
           showToast('Delete failed: ' + err, 'error');
         }
@@ -67,23 +68,23 @@ export async function renderInstancesPage() {
 }
 
 function renderInstanceCard(inst: Instance) {
-  const loaderClass = inst.loader.toLowerCase();
+  const loaderClass = esc(inst.loader.toLowerCase());
   const modCount    = Object.values(inst.mods).filter(Boolean).length;
 
   return `
     <div class="instance-card">
       <div class="instance-card-head">
-        <div class="instance-name">${inst.name}</div>
+        <div class="instance-name">${esc(inst.name)}</div>
         <div class="instance-meta">
-          <span class="badge badge-${loaderClass}">${inst.loader}</span>
-          <span class="badge badge-version">${inst.version}</span>
+          <span class="badge badge-${loaderClass}">${esc(inst.loader)}</span>
+          <span class="badge badge-version">${esc(inst.version)}</span>
         </div>
       </div>
       <div class="instance-card-body">
         <div class="instance-stat">${inst.memory_mb} MB RAM &nbsp;·&nbsp; ${modCount} modules</div>
         <div class="instance-actions">
-          <button class="btn btn-secondary" id="inst-edit-${inst.id}">Edit</button>
-          <button class="btn btn-danger"    id="inst-delete-${inst.id}">Delete</button>
+          <button class="btn btn-secondary" id="inst-edit-${esc(inst.id)}">Edit</button>
+          <button class="btn btn-danger"    id="inst-delete-${esc(inst.id)}">Delete</button>
         </div>
       </div>
     </div>
@@ -91,14 +92,26 @@ function renderInstanceCard(inst: Instance) {
 }
 
 function openInstanceModal(existing: Instance | null) {
-  const versionOptions = (versions?.versions ?? [])
+  // The 40 newest releases, plus the instance's own version if it is older than that
+  // (otherwise saving would silently switch e.g. a 1.8.9 instance to the newest version).
+  const releaseIds = (versions?.versions ?? [])
     .filter(v => v.type === 'release')
     .slice(0, 40)
-    .map(v => `<option value="${v.id}" ${existing?.version === v.id ? 'selected' : ''}>${v.id}</option>`)
+    .map(v => v.id);
+  if (existing && !releaseIds.includes(existing.version)) {
+    releaseIds.unshift(existing.version);
+  }
+  const versionOptions = releaseIds
+    .map(id => `<option value="${esc(id)}" ${existing?.version === id ? 'selected' : ''}>${esc(id)}</option>`)
     .join('');
+
+  // Leave some RAM for the OS: at most 75% of the machine
+  const maxRam = Math.max(1024, Math.floor((systemRamMb * 0.75) / 256) * 256);
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
   overlay.innerHTML = `
     <div class="modal" style="width:520px">
       <div class="modal-title">${existing ? 'Edit Instance' : 'New Instance'}</div>
@@ -106,8 +119,8 @@ function openInstanceModal(existing: Instance | null) {
 
       <div class="form-group">
         <label class="form-label">Instance Name</label>
-        <input class="input-field" id="inst-name" type="text" placeholder="My Instance"
-          value="${existing?.name ?? ''}" />
+        <input class="input-field" id="inst-name" type="text" placeholder="My Instance" maxlength="64"
+          value="${esc(existing?.name ?? '')}" />
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
@@ -121,7 +134,7 @@ function openInstanceModal(existing: Instance | null) {
           <label class="form-label">Loader</label>
           <select class="select-field input-field" id="inst-loader">
             <option value="Fabric"  ${existing?.loader === 'Fabric'  ? 'selected' : ''}>Fabric</option>
-            <option value="Forge"   ${existing?.loader === 'Forge'   ? 'selected' : ''}>Forge</option>
+            <option value="Forge"   ${existing?.loader === 'Forge'   ? 'selected' : ''} ${existing?.loader === 'Forge' ? '' : 'disabled'}>Forge (not supported yet)</option>
             <option value="Vanilla" ${existing?.loader === 'Vanilla' ? 'selected' : ''}>Vanilla</option>
           </select>
         </div>
@@ -131,15 +144,15 @@ function openInstanceModal(existing: Instance | null) {
         <label class="form-label">RAM (MB)
           <span style="font-weight:400;opacity:0.55;font-size:11px">— system total: ${systemRamMb.toLocaleString()} MB</span>
         </label>
-        <input class="input-field" id="inst-ram" type="number" min="512" max="${systemRamMb}" step="256"
-          value="${Math.min(existing?.memory_mb ?? 2048, systemRamMb)}" />
+        <input class="input-field" id="inst-ram" type="number" min="512" max="${maxRam}" step="256"
+          value="${Math.min(existing?.memory_mb ?? 2048, maxRam)}" />
       </div>
 
       <div class="form-group">
         <label class="form-label">Extra JVM Arguments <span style="font-weight:400;opacity:0.6">(optional)</span></label>
         <input class="input-field" id="inst-jvmargs" type="text"
           placeholder="-Xss4M -Dfml.ignoreInvalidMinecraftCertificates=true"
-          value="${existing?.java_args ?? ''}" />
+          value="${esc(existing?.java_args ?? '')}" />
       </div>
 
       <div class="modal-footer">
@@ -159,30 +172,33 @@ function openInstanceModal(existing: Instance | null) {
     setTimeout(() => overlay.remove(), 300);
   };
 
-  document.getElementById('btn-inst-cancel')?.addEventListener('click', close);
+  overlay.querySelector('#btn-inst-cancel')?.addEventListener('click', close);
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
 
-  document.getElementById('btn-inst-save')?.addEventListener('click', async () => {
-    const name      = (document.getElementById('inst-name')    as HTMLInputElement).value.trim();
-    const version   = (document.getElementById('inst-version') as HTMLSelectElement).value;
-    const loader    = (document.getElementById('inst-loader')  as HTMLSelectElement).value as LoaderType;
+  overlay.querySelector('#btn-inst-save')?.addEventListener('click', async () => {
+    const name      = (overlay.querySelector('#inst-name')    as HTMLInputElement).value.trim();
+    const version   = (overlay.querySelector('#inst-version') as HTMLSelectElement).value;
+    const loader    = (overlay.querySelector('#inst-loader')  as HTMLSelectElement).value as LoaderType;
     const memory_mb = Math.min(
-      Math.max(512, parseInt((document.getElementById('inst-ram') as HTMLInputElement).value) || 2048),
-      systemRamMb
+      Math.max(512, parseInt((overlay.querySelector('#inst-ram') as HTMLInputElement).value) || 2048),
+      maxRam
     );
-    const java_args = (document.getElementById('inst-jvmargs') as HTMLInputElement).value.trim() || null;
+    const java_args = (overlay.querySelector('#inst-jvmargs') as HTMLInputElement).value.trim() || null;
 
     if (!name) {
       showToast('Instance name is required', 'error');
       return;
     }
 
+    // Keep the pinned loader version only if neither the game version nor the loader changed
+    const keepLoaderVersion = !!existing && existing.version === version && existing.loader === loader;
+
     const instance: Instance = {
       id:             existing?.id ?? crypto.randomUUID(),
       name,
       version,
       loader,
-      loader_version: null,
+      loader_version: keepLoaderVersion ? (existing!.loader_version ?? null) : null,
       game_dir:       existing?.game_dir ?? null,
       mods: existing?.mods ?? {
         free_camera:     true,
