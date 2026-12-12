@@ -463,7 +463,7 @@ async fn download_verified_archive(
 // --- Tauri Commands ---
 
 #[tauri::command]
-pub async fn cmd_detect_java(app: AppHandle) -> Result<Vec<JavaInstall>, String> {
+pub async fn cmd_detect_java(_app: AppHandle) -> Result<Vec<JavaInstall>, String> {
     Ok(detect_java().await)
 }
 
