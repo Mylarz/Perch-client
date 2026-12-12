@@ -115,18 +115,6 @@ export async function renderModsPage() {
   if (activeTab === 'browse')    renderBrowseTab(inst);
   if (activeTab === 'installed') renderInstalledTab(inst);
 
-  // Global remove hook for inline onclick
-  (window as any).__removeCustomMod = async (path: string) => {
-    const i = getSelectedInstance();
-    if (!i) return;
-    const updated: Instance = { ...i, custom_mods: (i.custom_mods ?? []).filter(p => p !== path) };
-    try {
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
-      renderModsPage();
-      showToast('Mod removed', 'info');
-    } catch (e: any) { showToast('Remove failed: ' + e, 'error'); }
-  };
 }
 
 function getSelectedInstance(): Instance | null {
@@ -247,11 +235,9 @@ function renderBrowseTab(inst: Instance) {
         <span class="search-icon">🔍</span>
         <input class="search-input" id="modrinth-search" type="text"
           placeholder="Search Modrinth for mods…"
-          value="${searchQuery}">
+          placeholder="Search Modrinth for mods…">
       </div>
-      <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap">
-        ${inst.version} · ${inst.loader}
-      </div>
+      <div id="modrinth-version-label" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap"></div>
     </div>
 
     <div class="mod-grid" id="mod-grid" style="min-height:200px"></div>
@@ -262,6 +248,9 @@ function renderBrowseTab(inst: Instance) {
   `;
 
   const searchInput = document.getElementById('modrinth-search') as HTMLInputElement;
+  searchInput.value = searchQuery;
+  const versionLabel = document.getElementById('modrinth-version-label');
+  if (versionLabel) versionLabel.textContent = `${inst.version} · ${inst.loader}`;
   let debounce: ReturnType<typeof setTimeout>;
   searchInput.addEventListener('input', () => {
     clearTimeout(debounce);
@@ -322,25 +311,18 @@ async function doSearch(inst: Instance, reset: boolean) {
     if (reset) grid.innerHTML = '';
 
     if (result.hits.length === 0 && searchOffset === 0) {
-      grid.innerHTML = `
-        <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)">
-          No mods found for "${searchQuery}" on ${inst.version} ${loader}
-        </div>`;
+      const empty = document.createElement('div');
+      empty.style.cssText = 'grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)';
+      empty.textContent = `No mods found for "${searchQuery}" on ${inst.version} ${loader}`;
+      grid.replaceChildren(empty);
     } else {
       const installedPaths = new Set((inst.custom_mods ?? []).map(p => p.split(/[\\/]/).pop()));
 
       result.hits.forEach(hit => {
-        grid.insertAdjacentHTML('beforeend', buildModCard(hit, inst, installedPaths));
+        grid.appendChild(buildModCard(hit, inst, installedPaths));
       });
 
       searchOffset += result.hits.length;
-
-      // Wire install buttons
-      result.hits.forEach(hit => {
-        document.getElementById(`install-btn-${hit.project_id}`)?.addEventListener('click', () => {
-          installMod(hit, inst);
-        });
-      });
     }
 
     if (loadMoreRow) {
@@ -348,10 +330,10 @@ async function doSearch(inst: Instance, reset: boolean) {
     }
   } catch (e: any) {
     if (reset) {
-      grid.innerHTML = `
-        <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--error);font-family:var(--font-mono)">
-          ${e}
-        </div>`;
+      const error = document.createElement('div');
+      error.style.cssText = 'grid-column:1/-1;text-align:center;padding:48px 0;color:var(--error);font-family:var(--font-mono)';
+      error.textContent = String(e);
+      grid.replaceChildren(error);
     }
     console.error('Modrinth search error:', e);
   } finally {
@@ -359,49 +341,84 @@ async function doSearch(inst: Instance, reset: boolean) {
   }
 }
 
-function buildModCard(hit: any, _inst: Instance, installedPaths: Set<string | undefined>): string {
-  const isInstalling = installingMods.has(hit.project_id);
-  // Derive a likely filename from the slug so we can detect already-installed mods
-  const slugFile = hit.slug ? hit.slug + '.jar' : null;
+function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | undefined>): HTMLElement {
+  const projectId = String(hit.project_id ?? '');
+  const title = String(hit.title ?? 'Untitled mod');
+  const slug = String(hit.slug ?? '');
+  const isInstalling = installingMods.has(projectId);
   const isInstalled = !isInstalling && installedPaths.size > 0 && (
-    [...installedPaths].some(p => p && p.toLowerCase().startsWith(hit.slug?.toLowerCase() ?? '__'))
+    [...installedPaths].some(path => path && path.toLowerCase().startsWith(slug.toLowerCase() || '__'))
   );
 
-  const dlFormatted = hit.downloads >= 1_000_000
-    ? (hit.downloads / 1_000_000).toFixed(1) + 'M'
-    : hit.downloads >= 1_000
-    ? (hit.downloads / 1_000).toFixed(0) + 'K'
-    : String(hit.downloads);
+  const downloads = Number.isFinite(Number(hit.downloads)) ? Number(hit.downloads) : 0;
+  const dlFormatted = downloads >= 1_000_000
+    ? (downloads / 1_000_000).toFixed(1) + 'M'
+    : downloads >= 1_000
+    ? (downloads / 1_000).toFixed(0) + 'K'
+    : String(downloads);
 
-  const iconHtml = hit.icon_url
-    ? `<img src="${hit.icon_url}" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'" />`
-    : hit.title[0];
+  const card = document.createElement('div');
+  card.className = 'mod-card';
 
-  const categories = (hit.categories ?? []).slice(0, 3)
-    .map((c: string) => `<span class="mod-tag">${c}</span>`)
-    .join('');
+  const top = document.createElement('div');
+  top.className = 'mod-card-top';
+  const iconWrap = document.createElement('div');
+  iconWrap.className = 'mod-icon';
 
-  const btnClass = isInstalled ? 'mod-install-btn installed' : 'mod-install-btn';
-  const btnText  = isInstalling ? '⏳ Installing…' : isInstalled ? '✓ Installed' : '↓ Install';
-  const btnDisabled = isInstalling || isInstalled ? 'disabled' : '';
+  if (typeof hit.icon_url === 'string') {
+    try {
+      const iconUrl = new URL(hit.icon_url);
+      if (iconUrl.protocol === 'https:') {
+        const image = document.createElement('img');
+        image.src = iconUrl.href;
+        image.alt = '';
+        image.style.cssText = 'width:100%;height:100%;object-fit:cover';
+        image.addEventListener('error', () => image.remove(), { once: true });
+        iconWrap.appendChild(image);
+      }
+    } catch {
+      // Ignore malformed remote image URLs.
+    }
+  }
+  if (!iconWrap.childElementCount) iconWrap.textContent = title.charAt(0);
 
-  return `
-    <div class="mod-card">
-      <div class="mod-card-top">
-        <div class="mod-icon">${iconHtml}</div>
-        <div class="mod-meta">
-          <div class="mod-title">${hit.title}</div>
-          <div class="mod-dl">↓ ${dlFormatted} downloads</div>
-        </div>
-      </div>
-      <div class="mod-desc">${hit.description}</div>
-      <div class="mod-footer">
-        <div class="mod-tags">${categories}</div>
-        <button id="install-btn-${hit.project_id}" class="${btnClass}" ${btnDisabled}>
-          ${btnText}
-        </button>
-      </div>
-    </div>`;
+  const meta = document.createElement('div');
+  meta.className = 'mod-meta';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'mod-title';
+  titleEl.textContent = title;
+  const downloadsEl = document.createElement('div');
+  downloadsEl.className = 'mod-dl';
+  downloadsEl.textContent = `↓ ${dlFormatted} downloads`;
+  meta.append(titleEl, downloadsEl);
+  top.append(iconWrap, meta);
+
+  const description = document.createElement('div');
+  description.className = 'mod-desc';
+  description.textContent = String(hit.description ?? '');
+
+  const footer = document.createElement('div');
+  footer.className = 'mod-footer';
+  const tags = document.createElement('div');
+  tags.className = 'mod-tags';
+  const categories = Array.isArray(hit.categories) ? hit.categories.slice(0, 3) : [];
+  for (const category of categories) {
+    const tag = document.createElement('span');
+    tag.className = 'mod-tag';
+    tag.textContent = String(category);
+    tags.appendChild(tag);
+  }
+
+  const button = document.createElement('button');
+  button.id = `install-btn-${projectId}`;
+  button.className = isInstalled ? 'mod-install-btn installed' : 'mod-install-btn';
+  button.disabled = isInstalling || isInstalled;
+  button.textContent = isInstalling ? '⏳ Installing…' : isInstalled ? '✓ Installed' : '↓ Install';
+  button.addEventListener('click', () => installMod(hit, inst));
+
+  footer.append(tags, button);
+  card.append(top, description, footer);
+  return card;
 }
 
 async function installMod(hit: any, inst: Instance) {
@@ -490,21 +507,48 @@ function renderInstalledTab(inst: Instance) {
 
   if (mods.length > 0) {
     const list = document.getElementById('installed-list')!;
-    list.innerHTML = mods.map(p => {
-      const name        = p.split(/[\\/]/).pop() ?? p;
-      const escapedPath = p.replace(/\\/g, '\\\\').replace(/"/g, '&quot;');
-      return `
-        <div class="installed-item">
-          <div class="installed-icon">◈</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</div>
-            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);
-              white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p}</div>
-          </div>
-          <button class="btn btn-danger" style="flex-shrink:0"
-            onclick="window.__removeCustomMod('${escapedPath}')">Remove</button>
-        </div>`;
-    }).join('');
+    for (const path of mods) {
+      const item = document.createElement('div');
+      item.className = 'installed-item';
+
+      const icon = document.createElement('div');
+      icon.className = 'installed-icon';
+      icon.textContent = '◈';
+
+      const details = document.createElement('div');
+      details.style.cssText = 'flex:1;min-width:0';
+      const name = document.createElement('div');
+      name.style.cssText = 'font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      name.textContent = path.split(/[\\/]/).pop() ?? path;
+      const fullPath = document.createElement('div');
+      fullPath.style.cssText = 'font-family:var(--font-mono);font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      fullPath.textContent = path;
+      details.append(name, fullPath);
+
+      const remove = document.createElement('button');
+      remove.className = 'btn btn-danger';
+      remove.style.flexShrink = '0';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', async () => {
+        const current = getSelectedInstance();
+        if (!current) return;
+        const updated: Instance = {
+          ...current,
+          custom_mods: (current.custom_mods ?? []).filter(existing => existing !== path),
+        };
+        try {
+          await invoke('cmd_update_instance', { instance: updated });
+          await reloadConfig();
+          renderModsPage();
+          showToast('Mod removed', 'info');
+        } catch (error) {
+          showToast('Remove failed: ' + error, 'error');
+        }
+      });
+
+      item.append(icon, details, remove);
+      list.appendChild(item);
+    }
   }
 
   document.getElementById('btn-add-jar')?.addEventListener('click', async () => {
