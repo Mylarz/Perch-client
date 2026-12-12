@@ -760,7 +760,7 @@ async fn read_auth_json<T: DeserializeOwned>(
 fn validate_verification_uri(value: &str) -> Result<()> {
     let url = Url::parse(value)?;
     let host = url.host_str().unwrap_or_default();
-    let trusted_host = host == "microsoft.com" && url.path() == "/devicelogin";
+    let trusted_host = host == "microsoft.com" || host.ends_with(".microsoft.com");
 
     if url.scheme() != "https"
         || url.port_or_known_default() != Some(443)
