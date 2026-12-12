@@ -62,12 +62,12 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [~] **Bound cape downloads.** Implemented on `security/cape-download-limits`: HTTPS-only remote sources, redirects disabled, connect/read/overall deadlines, a 1 MiB streaming cap for remote and local files, PNG signature/IHDR checks, and 64x32/64x64 dimension validation. Java compilation and runtime tests remain outstanding.
 
 ### Critical — build and release reliability
-- [ ] **Never hide Gradle build failures.** `package.json` script `build:mod` catches Gradle errors and exits successfully. `build:ensure-jar` then creates a zero-byte placeholder, allowing a broken installer build to continue. Make the mod build fail hard and require a valid JAR before Tauri packaging.
-- [ ] **Harden the existing release copy script.** `scripts/copy-release.cjs` exists, but hardcodes `target/release/bundle/nsis`; verify the path for target-triple builds and derive the bundle directory from Tauri output/config rather than assuming one layout.
-- [ ] **Remove machine-specific paths.** `.cargo/config.toml`, `mod/gradlew.bat`, `mod/build-direct.bat`, and `.github/workflows/release.yml` contain absolute paths tied to one Windows user/machine. Use portable Gradle wrapper configuration, workspace-relative paths, and CI artifact paths.
-- [ ] **Add pull-request CI.** Current `.github/workflows/build.yml` is `workflow_dispatch` only. Add PR/push checks for TypeScript, Rust formatting/check/clippy, Gradle mod build, and tests.
+- [~] **Never hide Gradle build failures.** Implemented on `fix/mod-build-fails-hard`: Gradle failures now stop the build, the expected versioned JAR must exist and have a ZIP signature, and the placeholder-JAR script is gone. CI execution remains outstanding.
+- [~] **Harden the existing release copy script.** It now checks only the known Tauri NSIS output directories, supports an explicit target triple, and requires exactly one non-empty installer. Runtime path verification remains outstanding.
+- [~] **Remove machine-specific paths.** Removed the absolute Cargo target directory, replaced the hardcoded Gradle batch path with a PATH-based invocation, made `build-direct.bat` delegate to the npm build, and removed the user-profile search from release publishing. A final repository-wide path scan remains.
+- [~] **Add pull-request CI.** `.github/workflows/build.yml` now runs for every PR and pushes to master, with TypeScript, Rust formatting/clippy/tests, Gradle mod build, and Windows installer packaging. The workflow has not yet run on this branch.
 - [ ] **Remove generated artifacts from source control.** `mod/bin/main`, `mod/bin/out`, and `mod/src-tauri/resources/blossom-client-mod.jar` are generated/stale outputs; the nested JAR is zero bytes. The actual Tauri resource `src-tauri/resources/blossom-client-mod.jar` and `mod/blossom-client-mod.jar` are tracked 28,495-byte files with the same blob hash. Keep one deliberate canonical artifact strategy and ignore generated class outputs.
-- [ ] **Correct release workflow artifact discovery.** Stop recursively searching user profile directories. Use the known Tauri NSIS output path and fail if exactly one expected installer is not produced.
+- [~] **Correct release workflow artifact discovery.** Release publishing now reads the exact target-triple NSIS directory, requires exactly one non-empty installer, generates a SHA-256 checksum, and uses pinned action commits. Tag protections and a real release dry run remain outstanding.
 
 ### Critical — Minecraft launch correctness
 - [ ] **Implement native library extraction.** The launcher creates a natives directory and passes `-Djava.library.path`, but `LibraryDownloads` only models `artifact`, not `classifiers.natives`; no native classifier download/extraction occurs. Minecraft versions requiring LWJGL natives will fail to launch.
@@ -485,3 +485,17 @@ This section maps security guidance to the current master source. It records con
 - [x] Reject non-regular local files and avoid following symbolic links.
 - [x] Avoid logging full cape URLs, which may contain private query parameters.
 - Validation: source-level review completed. Gradle compilation, PNG decoder tests, and in-game cape loading/reload tests have not been executed.
+
+### Remediation progress — fix/mod-build-fails-hard
+
+- [x] Replaced the inline Gradle shell command that swallowed failures with `scripts/build-mod.cjs`. Gradle startup errors and non-zero exits now fail the npm build.
+- [x] Read the archive name/version from `mod/gradle.properties`, require the expected built JAR, verify its ZIP signature, and copy it to the Tauri resource path.
+- [x] Replaced the zero-byte placeholder behavior with `scripts/ensure-jar.cjs`, which fails when the required JAR is absent or invalid.
+- [x] Updated the Fabric mod Java compiler source, target, and release to Java 25.
+- [x] Removed the machine-specific Cargo target directory config.
+- [x] Replaced machine-specific Gradle and direct-build batch scripts with portable PATH/npm invocations.
+- [x] Made `copy-release.cjs` check known Tauri target directories and require exactly one non-empty NSIS installer.
+- [x] Added pull_request and master push CI with TypeScript, Rust formatting, Clippy, Rust tests, Gradle-backed mod build, and Windows installer packaging.
+- [x] Pinned GitHub Actions to immutable commit SHAs in build and release workflows.
+- [x] Release workflow now selects exactly one installer from the expected target-triple directory and publishes a SHA-256 checksum alongside it.
+- Validation: source-level review completed. No Gradle, npm, Rust, Tauri, or release workflow has been run on this branch. Release tag protection and fine-grained permissions for `RELEASES_TOKEN` require owner-side configuration.
