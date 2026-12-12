@@ -253,10 +253,13 @@ async function setupEventListeners() {
   });
 
   await listen('auth_error', (event) => {
-    const overlay = document.querySelector('.modal-overlay');
+    const overlay = activeAuthModal;
     if (overlay) {
       overlay.classList.remove('open');
-      setTimeout(() => overlay.remove(), 300);
+      setTimeout(() => {
+        overlay.remove();
+        if (activeAuthModal === overlay) activeAuthModal = null;
+      }, 300);
     }
     showToast('Login failed: ' + (event.payload as string), 'error');
   });
