@@ -26,7 +26,6 @@
         "shadow": true
       }
     ],
-
     "security": {
       "csp": {
         "default-src": "'self'",
@@ -40,12 +39,16 @@
         "form-action": "'self'",
         "frame-ancestors": "'none'"
       },
-      "capabilities": ["main"]
+      "capabilities": [
+        "main"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -53,7 +56,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/blossom-client-mod.jar"],
+    "resources": [
+      "resources/blossom-client-mod.jar"
+    ],
     "externalBin": [],
     "copyright": "",
     "category": "Game",
@@ -66,10 +71,11 @@
       "wix": null,
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English"],
+        "languages": [
+          "English"
+        ],
         "displayLanguageSelector": false
       }
-    },
-    "targets": ["nsis"]
+    }
   }
 }
