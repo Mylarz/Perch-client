@@ -57,7 +57,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [x] **Stop exposing tokens to the frontend.** Implemented on `security/auth-secrets-webview`: account/config commands now return redacted DTOs, refresh results are redacted, and frontend config updates cannot submit account records.
 - [ ] **Move tokens out of plaintext config.** `keyring` is already a dependency but is not used. Store refresh tokens in the OS credential store; keep only non-secret account metadata in `config.json`.
 - [~] **Fix HTML injection surfaces.** Modrinth cards, installed mod paths, instance cards/modals, cape previews, settings, and home page dynamic values have been moved to DOM APIs and `textContent` on the open security branches. Toast rendering is fixed separately on PR #4. Remaining work is a final source scan and payload tests before marking this complete.
-- [ ] **Set a restrictive Tauri CSP.** `src-tauri/tauri.conf.json` currently sets `security.csp: null`. Define a policy compatible with the required assets and remote resources, then test it against every page.
+- [~] **Set a restrictive Tauri CSP.** A policy is now configured on `security/instances-cosmetics-dom`: scripts are self-only, inline styles remain allowed for existing style attributes, fonts are restricted to Google Fonts, images allow app assets and HTTPS cape/icon sources, and Tauri IPC is explicitly allowed. Dev and production WebView verification remains outstanding.
 - [ ] **Validate Modrinth downloads in Rust.** `cmd_download_mod_file` accepts arbitrary URL and filename values and joins the filename to the cache path. Restrict hosts to trusted Modrinth CDN domains, reject path separators/traversal and absolute paths, enforce a size limit, check HTTP status, and verify hashes before writing atomically.
 - [ ] **Bound cape downloads.** `CapeManager` accepts arbitrary HTTP(S) URLs and reads the full response into memory without a timeout or size limit. Add URL/scheme validation, timeouts, response-size limits, image-dimension checks, and safe failure handling.
 
@@ -443,3 +443,13 @@ This section maps security guidance to the current master source. It records con
 - [x] Home page instance names/IDs, account names/UUIDs, Minecraft version metadata, loader labels, memory values, and server showcase rows now use DOM properties and `textContent`.
 - [ ] The remaining Mods page selector and keybind values still need review, along with a repository-wide scan for any other dynamic HTML sinks.
 - Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
+
+### Remediation progress — Tauri CSP
+
+- [x] Replaced `security.csp: null` with an explicit policy.
+- [x] Scripts are restricted to the app origin. No `unsafe-inline` or `unsafe-eval` script source is permitted.
+- [x] Styles permit app CSS, existing inline style attributes, and Google Fonts CSS. Fonts are limited to the app and Google Fonts font host.
+- [x] Images are limited to app assets, Tauri's asset origins, HTTPS, data, and blob sources.
+- [x] Tauri IPC sources are explicitly allowed. Object embedding is disabled, base/form destinations are restricted, and frames are disallowed.
+- [ ] Verify CSP behavior in both `tauri dev` and a production Windows build. Confirm all IPC calls, fonts, cape previews, Modrinth icons, and bundled assets work without CSP violations.
+- Validation: configuration source reviewed against Tauri v2 guidance. No build or WebView runtime test has been executed.
