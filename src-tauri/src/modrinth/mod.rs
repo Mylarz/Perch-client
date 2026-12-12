@@ -133,6 +133,15 @@ pub async fn cmd_get_mod_versions(
     fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
 }
 
+#[tauri::command]
+pub async fn cmd_get_modrinth_version(version_id: String) -> Result<ModrinthVersion, String> {
+    validate_project_id(&version_id)?;
+    let http = modrinth_client()?;
+    let url = Url::parse(&format!("{}/version/{}", API, version_id))
+        .map_err(|error| error.to_string())?;
+    fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
+}
+
 fn modrinth_client() -> Result<Client, String> {
     Client::builder()
         .user_agent(USER_AGENT)
