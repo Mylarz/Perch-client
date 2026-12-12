@@ -127,9 +127,11 @@ function updateAccountDisplay() {
 
 // ── Auth modal ────────────────────────────────────────────────────
 async function openAuthModal() {
+  if (document.getElementById('auth-modal-overlay')) return;
   const isLoggedIn = !!appConfig?.active_account;
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
+  overlay.id = 'auth-modal-overlay';
   overlay.innerHTML = `
     <div class="modal">
       <div class="modal-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
@@ -160,25 +162,31 @@ async function openAuthModal() {
   document.body.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add('open'));
 
+  let authStarted = false;
   const close = () => {
+    if (authStarted) {
+      void invoke('cmd_cancel_auth').catch(error => console.error('Could not cancel sign-in:', error));
+      authStarted = false;
+    }
     overlay.classList.remove('open');
     setTimeout(() => overlay.remove(), 300);
   };
 
-  document.getElementById('btn-auth-cancel')?.addEventListener('click', close);
+  overlay.querySelector('#btn-auth-cancel')?.addEventListener('click', close);
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
 
   document.getElementById('btn-start-auth')?.addEventListener('click', async () => {
     try {
-      document.getElementById('auth-step-start')!.style.display = 'none';
-      document.getElementById('auth-step-code')!.style.display  = 'block';
+      authStarted = true;
+      overlay.querySelector<HTMLElement>('#auth-step-start')!.style.display = 'none';
+      overlay.querySelector<HTMLElement>('#auth-step-code')!.style.display = 'block';
 
       const result = await invoke<{
         user_code: string;
         verification_url: string;
         interval: number;
       }>('cmd_start_auth');
-      document.getElementById('auth-device-code')!.textContent = result.user_code;
+      overlay.querySelector<HTMLElement>('#auth-device-code')!.textContent = result.user_code;
     } catch (e: any) {
       showToast('Auth failed: ' + e, 'error');
       close();
@@ -214,7 +222,7 @@ async function setupEventListeners() {
   });
 
   await listen('auth_success', async () => {
-    const overlay = document.querySelector('.modal-overlay');
+    const overlay = document.getElementById('auth-modal-overlay');
     if (overlay) {
       overlay.classList.remove('open');
       setTimeout(() => overlay.remove(), 300);
