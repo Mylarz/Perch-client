@@ -211,7 +211,6 @@ export async function renderSettingsPage() {
 
     const config: AppConfigUpdate = {
       active_account: appConfig!.active_account,
-      instances: appConfig!.instances,
       cosmetics: appConfig!.cosmetics,
       settings: updatedSettings,
       java_path: javaPathInput.value.trim() || null,
