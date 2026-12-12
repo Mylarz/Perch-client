@@ -12,6 +12,7 @@ import type { AppConfig } from './types';
 
 // ── State ─────────────────────────────────────────────────────────
 let currentPage = 'home';
+let activeAuthModal: HTMLElement | null = null;
 export let appConfig: AppConfig | null = null;
 
 // ── Routing ───────────────────────────────────────────────────────
@@ -127,8 +128,10 @@ function updateAccountDisplay() {
 
 // ── Auth modal ────────────────────────────────────────────────────
 async function openAuthModal() {
+  if (activeAuthModal?.isConnected) return;
   const isLoggedIn = !!appConfig?.active_account;
   const overlay = document.createElement('div');
+  activeAuthModal = overlay;
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
     <div class="modal">
@@ -172,7 +175,10 @@ async function openAuthModal() {
       void invoke('cmd_cancel_auth').catch(() => {});
     }
     overlay.classList.remove('open');
-    setTimeout(() => overlay.remove(), 300);
+    setTimeout(() => {
+      overlay.remove();
+      if (activeAuthModal === overlay) activeAuthModal = null;
+    }, 300);
   };
 
   document.getElementById('btn-auth-cancel')?.addEventListener('click', close);
@@ -233,10 +239,13 @@ async function setupEventListeners() {
   });
 
   await listen('auth_success', async () => {
-    const overlay = document.querySelector('.modal-overlay');
+    const overlay = activeAuthModal;
     if (overlay) {
       overlay.classList.remove('open');
-      setTimeout(() => overlay.remove(), 300);
+      setTimeout(() => {
+        overlay.remove();
+        if (activeAuthModal === overlay) activeAuthModal = null;
+      }, 300);
     }
     await reloadConfig();
     await PAGES['home']();
