@@ -1008,7 +1008,7 @@ fn validate_path_component(value: &str, label: &str) -> Result<()> {
 fn safe_relative_path(value: &str) -> Result<PathBuf> {
     if value.is_empty()
         || value.starts_with('/')
-        || value.contains('\\\\')
+        || value.contains('\\')
         || value.contains(':')
         || value.chars().any(char::is_control)
     {
@@ -1017,7 +1017,10 @@ fn safe_relative_path(value: &str) -> Result<PathBuf> {
 
     let segments: Vec<&str> = value.split('/').collect();
     if segments.iter().any(|segment| {
-        segment.is_empty() || *segment == "." || *segment == ".."
+        segment.is_empty()
+            || *segment == "."
+            || *segment == ".."
+            || !segment.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'))
     }) {
         bail!("Unsafe relative library path");
     }
