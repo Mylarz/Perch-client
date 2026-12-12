@@ -112,6 +112,20 @@ fn auth_task_slot() -> &'static Mutex<Option<tokio::task::AbortHandle>> {
 
 const KEYRING_SERVICE: &str = "perch-client";
 
+fn validate_verification_uri(value: &str) -> Result<()> {
+    let url = url::Url::parse(value)?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("microsoft.com")
+        || url.path() != "/devicelogin"
+        || url.port_or_known_default() != Some(443)
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(anyhow!("Microsoft returned an unexpected device verification URL"));
+    }
+    Ok(())
+}
+
 fn credential_entry(uuid: &str, kind: &str) -> Result<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, &format!("{uuid}:{kind}"))
         .map_err(|error| anyhow!("Credential store unavailable: {error}"))
@@ -396,6 +410,9 @@ impl AuthManager {
             return Err(anyhow!("Microsoft returned an empty access token"));
         }
         let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
+        if refresh.is_empty() {
+            return Err(anyhow!("Microsoft did not return a usable refresh token. Sign in again."));
+        }
         Self::full_auth_flow(http, &token.access_token, &refresh).await
     }
 }
@@ -422,7 +439,9 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
         .await
         .map_err(|e| e.to_string())?;
 
-    // Open browser for user
+    // Only open Microsoft's expected device-login page. Never pass an arbitrary
+    // API-provided URL to the operating system's URL handler.
+    validate_verification_uri(&code.verification_uri).map_err(|error| error.to_string())?;
     let _ = open::that(&code.verification_uri);
 
     let info = DeviceCodeInfo {
@@ -571,6 +590,16 @@ pub async fn cmd_refresh_account(
 #[cfg(test)]
 mod security_tests {
     use super::*;
+
+
+    #[test]
+    fn only_opens_the_expected_microsoft_device_login_page() {
+        assert!(validate_verification_uri("https://microsoft.com/devicelogin").is_ok());
+        assert!(validate_verification_uri("http://microsoft.com/devicelogin").is_err());
+        assert!(validate_verification_uri("https://microsoft.com.evil.example/devicelogin").is_err());
+        assert!(validate_verification_uri("https://example.com/devicelogin").is_err());
+        assert!(validate_verification_uri("file:///C:/Windows/win.ini").is_err());
+    }
 
     #[test]
     fn account_summary_never_serializes_authentication_tokens() {
