@@ -278,3 +278,110 @@ Immediate fix order:
 - Never commit secrets or tokens. Don't guess — if something wasn't read, say it's unaudited.
 - Don't bump versions or push tags (`v*` triggers a public release) unless the owner asks.
 - Open questions for the owner are the `[?]` items; don't resolve them silently.
+
+## Security audit — 2026-12-12
+
+This section maps security guidance to the current master source. It records confirmed implementation weaknesses separately from threat classes that were not demonstrated. Severity describes plausible impact under the stated preconditions, not proof of a remote exploit. No application source files were changed for this audit.
+
+### Confirmed findings requiring remediation
+
+1. **Critical — Authentication secrets cross into the WebView.**
+   - Evidence: src-tauri/src/auth/mod.rs defines serializable AuthAccount with Microsoft/Minecraft access and refresh tokens (around lines 19–27). cmd_get_accounts returns Vec<AuthAccount> (around line 317). src-tauri/src/config/mod.rs returns the complete AppConfig from cmd_get_config (around line 166), and AppConfig contains those accounts. DeviceCodeInfo also serializes device_code (around line 243) and cmd_start_auth returns it (around lines 260–270).
+   - Impact/preconditions: any script executing in the WebView, including one introduced through an HTML injection flaw, can read these command results. The device code is a short-lived login credential during the active device-auth flow. Access/refresh tokens can enable account takeover until revoked or expired.
+   - Fix: introduce redacted frontend DTOs; never serialize access tokens, refresh tokens, or device codes to the WebView. Keep authentication and token refresh entirely in Rust. Return only UUID, username, status, expiry metadata, user code, and verification URL as needed.
+   - Verify: inspect all command return types and emitted events; run a WebView test that enumerates account/config responses and asserts no secret-shaped fields or values appear.
+
+2. **High — Long-lived account tokens are stored in plaintext configuration.**
+   - Evidence: src-tauri/src/config/mod.rs stores the complete serialized AppConfig in config.json through save_config (around lines 153–163). The config includes Vec<AuthAccount>. keyring = "2" is already declared in src-tauri/Cargo.toml, but the inspected config/auth code does not use it.
+   - Impact/preconditions: another process or person with access to the user's account files, backups, or copied config can recover refresh tokens.
+   - Fix: move refresh tokens to the OS credential store, retain only non-secret account metadata in JSON, handle missing/locked credentials, and provide token revocation/logout behavior. Treat existing config files as sensitive during migration.
+   - Verify: create and sign in with a test account, inspect config and backups for token strings, and verify tokens are retrieved only through Rust-side credential-store calls.
+
+3. **High — HTML injection / DOM XSS sinks exist in the frontend.**
+   - Evidence: src/pages/mods.ts builds markup with innerHTML (around line 47) and interpolates Modrinth result fields including project description and icon URL (around lines 376–397). The same page constructs an inline onclick handler with a filesystem path (around line 505). src/utils/toast.ts inserts toast messages with innerHTML (around line 19). src/pages/instances.ts also renders page markup with innerHTML (around line 30); the broader page audit found dynamic instance/config values inserted into HTML.
+   - Impact/preconditions: attacker-controlled project metadata or a crafted local value reaching one of these sinks can execute script in the app WebView. The exposed Tauri commands and serialized auth secrets increase impact.
+   - Fix: use DOM construction and textContent for text; set validated URL properties explicitly; remove inline event handlers and bind listeners with closures; make toast content text-only. Do not rely on CSP as the only defense.
+   - Verify: add tests using HTML/script payloads in Modrinth title/description, instance names, file paths, and toast messages. Confirm they render as inert text and do not execute.
+
+4. **High — Tauri Content Security Policy is disabled.**
+   - Evidence: src-tauri/tauri.conf.json, app.security.csp is explicitly null (line 31).
+   - Impact/preconditions: a successful injection has fewer browser-enforced restrictions and can more easily load or execute unwanted content. CSP absence alone is a hardening gap, not proof of an exploitable XSS.
+   - Fix: configure a restrictive policy for the local frontend, allow only required protocols/hosts, avoid unsafe-inline/eval where possible, and test Tauri's asset and development modes separately.
+   - Verify: inspect the effective production WebView policy and test that unapproved remote scripts, inline script, and unexpected navigation are blocked.
+   - Reference: Tauri CSP guidance, https://v2.tauri.app/security/csp/
+
+5. **High — Modrinth download command accepts caller-controlled URL and filename.**
+   - Evidence: src-tauri/src/modrinth/mod.rs, cmd_download_mod_file accepts url, filename, and sha1 from its command arguments (around line 147), joins the filename to the cache directory without validating it (around line 158), performs a request to the supplied URL (around lines 179–185), and writes the response to the resulting path (around line 196).
+   - Impact/preconditions: a malicious or compromised frontend call, including one triggered after WebView script injection, can request unintended network destinations and choose a path outside the intended cache if the supplied filename is absolute or contains traversal components. This creates an SSRF and arbitrary-file-write risk within the app user's filesystem permissions. A malicious Modrinth listing alone is not proof of exploitability; the UI-to-command data flow and platform path behavior must be tested.
+   - Fix: do not accept an arbitrary URL from the WebView. Pass a Modrinth project/version/file identifier and resolve it in Rust, allowlist HTTPS Modrinth API/CDN hosts after redirect validation, reject absolute paths and separators in filenames, canonicalize and enforce containment under the cache directory, cap bytes, check HTTP status, require and verify the expected hash, and write to a temporary file before atomic replacement.
+   - Verify: unit-test ../, rooted paths, Windows drive/UNC paths, encoded separators, redirect-to-private-host attempts, oversized bodies, bad hashes, and symlink/path races. Confirm no write occurs outside the cache.
+
+6. **High — Download responses are not consistently bounded or status-checked.**
+   - Evidence: src-tauri/src/assets/mod.rs downloads response bodies with response.bytes() (around lines 88–89) and does not check status or enforce AssetObject.size; the Modrinth download path also buffers the full response (around lines 179–185). Both use clients without an explicit request timeout in these modules. Asset hashes are checked, which protects integrity when the expected hash is trusted, but does not prevent memory/disk exhaustion.
+   - Impact/preconditions: a malicious, compromised, or malfunctioning endpoint can return a very large body or stall requests, consuming memory, disk, or task capacity. The asset hash prefix slice at assets/mod.rs around line 61 also panics for malformed hashes shorter than two characters.
+   - Fix: set connect/overall timeouts, validate status, stream to bounded temporary files, enforce manifest-declared size limits, validate hash format and length before slicing, and atomically replace only after hash verification.
+   - Verify: test slow responses, error status codes, oversized bodies, malformed hashes, interrupted transfers, and hash mismatch.
+
+7. **Medium — Discord IPC trusts an unbounded peer-provided frame length.**
+   - Evidence: src-tauri/src/discord/mod.rs, recv_frame reads a 32-bit length and immediately allocates vec![0u8; len] (around lines 135–141). The Windows keep-alive loop also reads and discards arbitrary pending bytes rather than parsing complete frames (around line 108).
+   - Impact/preconditions: a malicious local process able to impersonate or interfere with the Discord named-pipe endpoint can advertise a huge frame length and cause excessive allocation or launcher termination. This is a local IPC denial-of-service risk, not a remote network vulnerability.
+   - Fix: enforce a small protocol-appropriate maximum frame size before allocation, apply read timeouts, validate opcodes and JSON shape, parse PING and respond with PONG, and close on malformed frames.
+   - Verify: feed oversized lengths, truncated headers/bodies, invalid JSON, unexpected opcodes, and PING frames to isolated IPC parser tests.
+
+8. **Medium — Configuration writes are non-atomic and fall back to the working directory.**
+   - Evidence: src-tauri/src/config/mod.rs, config_path falls back to . if the app config directory cannot be resolved (around line 132); save_config writes directly to the final file (around lines 153–163).
+   - Impact/preconditions: an interrupted write can corrupt config; a path-resolution failure can place sensitive configuration in an unexpected working directory. Concurrent full-config updates can also overwrite each other.
+   - Fix: return an error if the platform config directory is unavailable; write a same-directory temporary file, flush/sync, then atomically replace; serialize mutations or update targeted fields.
+   - Verify: simulate path-resolution failure, process interruption during save, and concurrent settings/account updates.
+
+9. **High — Release workflow has supply-chain and artifact-selection weaknesses.**
+   - Evidence: .github/workflows/release.yml runs on any pushed v* tag, grants contents: write, and passes the RELEASES_TOKEN secret to a shell step as GH_TOKEN (around lines 11 and 52). It uses third-party actions by mutable major tags (@v4, @v3) and searches several directories, including a hard-coded user profile, then uploads the first matching installer. It does not verify the selected artifact's hash or provenance.
+   - Impact/preconditions: compromise of a dependency/action, an improperly controlled release tag, or an unexpected matching file could publish an unintended installer to the releases repository. The token is not shown as printed in the inspected workflow; this is a least-privilege and release-integrity concern, not evidence of token leakage.
+   - Fix: pin actions to reviewed full commit SHAs, restrict who can create release tags, use protected release environments/approvals, narrow token permissions and scope, select the exact build output path, require exactly one artifact, publish SHA-256 checksums and provenance, and sign release artifacts.
+   - Verify: test tag permissions and workflow behavior with multiple/no installer files; inspect published checksums and provenance against the build artifact.
+
+10. **High — Known vulnerable dependency versions remain in lockfiles.**
+    - npm: package-lock.json pins Vite 5.4.21 and esbuild 0.21.5. Public advisory databases list advisories affecting these versions/branches. CI previously reported 6 vulnerabilities (2 moderate, 4 high), but the retained CI log did not include the full npm audit --json, so the exact six package/advisory paths are not yet confirmed. Do not treat the count as a complete package-level triage.
+    - Rust: Cargo.lock pins h2 0.4.13; RustSec advisory RUSTSEC-2026-0258 identifies a denial-of-service issue fixed in 0.4.16. time 0.3.47 is already at the fixed version for RUSTSEC-2026-0009.
+    - Fix: run fresh npm audit --json and cargo audit against the current lockfiles, update to supported patched releases, regenerate lockfiles, and rerun all builds/tests. Review transitive changes rather than blindly forcing versions.
+    - References: https://security.snyk.io/package/npm/vite/5.4.21 ; https://npmscan.io/package/npm/esbuild%400.21 ; https://rustsec.org/advisories/RUSTSEC-2026-0258 ; https://rustsec.org/advisories/RUSTSEC-2026-0009
+
+### Threat classes reviewed but not confirmed as exploitable
+
+- **Archive extraction / Zip Slip:** no application-side archive extraction routine was identified in the inspected tracked source. Do not record a Zip Slip vulnerability as present. Reassess if archive extraction is added or delegated to a new library.
+- **Shell/command injection:** the launcher starts Java as a process and builds argument vectors; the inspected launch path uses whitespace splitting for custom JVM arguments, which breaks quoting but is not itself shell execution. No confirmed attacker-controlled shell command injection was found. Keep command construction free of shell interpreters and validate executable paths.
+- **General path traversal:** the Modrinth filename path issue above is confirmed as missing validation. Other path joins in the launcher should still be tested with traversal, absolute paths, symlinks, and Windows drive/UNC forms before claiming the entire app is safe.
+- **Java/Fabric mod runtime:** source review did not establish a remote code execution flaw in the mod. A malicious installed Minecraft mod already runs with the user's game-process permissions; treat third-party mod installation as a software trust decision and display publisher/file/hash information.
+- **Tauri command authorization:** commands are registered in src-tauri/src/lib.rs; a complete capability/permission review and adversarial WebView navigation test are still required. Do not assume a command is protected merely because it is implemented in Rust.
+- **Update authenticity:** no functioning auto-updater was found in the inspected project. Release signing and future updater signature verification remain requirements before shipping automatic updates.
+- **Local secrets and logs:** no secret printed in CI logs was confirmed from the inspected workflow source. Runtime log contents, Windows file ACLs, crash dumps, backups, and actual installed config permissions have not been tested.
+
+### Priority order
+
+1. Redact all auth/device-flow secrets from Tauri command results and events; migrate refresh tokens to the OS credential store.
+2. Remove unsafe innerHTML interpolation and inline event handlers; then enable and test a restrictive CSP.
+3. Replace arbitrary Modrinth URL/path parameters with Rust-side resolution, host allowlisting, path containment, size limits, required hash verification, and atomic writes.
+4. Bound and validate all network downloads and Discord IPC frames.
+5. Fix config path resolution and atomic writes.
+6. Fix CI build correctness and release artifact provenance; pin actions and protect release tags.
+7. Update vulnerable npm/Rust dependencies after obtaining complete machine-readable audit output.
+
+### Verification still required
+
+- [ ] Run npm audit --json and cargo audit on the exact current commit; record every advisory, dependency path, severity, and fixed version.
+- [ ] Add automated tests for XSS payloads, Modrinth SSRF/path traversal, redirect validation, oversized downloads, malformed asset hashes, and Discord frame limits.
+- [ ] Inspect generated Tauri capability/ACL configuration and test every exposed command from the production WebView.
+- [ ] Test token redaction and OS credential storage on a clean Windows account.
+- [ ] Test release-tag permissions, action pinning, installer selection, SHA-256, signing, and provenance.
+- [ ] Perform a clean Windows install and launch Minecraft with network fault injection; inspect file writes, logs, and process behavior.
+- [ ] Review binary JAR bytecode and compare it with current Java source; the prior ZIP-entry inspection did not establish source/bytecode equivalence.
+- [ ] No exploit attempts, live Windows installation, in-game launch, or runtime IPC tests were performed as part of this source audit.
+
+### Security references
+
+- Tauri Content Security Policy: https://v2.tauri.app/security/csp/
+- OWASP Top 10 — Identification and Authentication Failures: https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/
+- OWASP Top 10 — Software and Data Integrity Failures: https://owasp.org/Top10/A08_2021-Software_and_Data_Integrity_Failures/
+- RustSec advisory database: https://rustsec.org/advisories/
+- GitHub Actions secure use guidance: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
+
