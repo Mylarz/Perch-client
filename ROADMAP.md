@@ -499,3 +499,15 @@ This section maps security guidance to the current master source. It records con
 - [x] Pinned GitHub Actions to immutable commit SHAs in build and release workflows.
 - [x] Release workflow now selects exactly one installer from the expected target-triple directory and publishes a SHA-256 checksum alongside it.
 - Validation: source-level review completed. No Gradle, npm, Rust, Tauri, or release workflow has been run on this branch. Release tag protection and fine-grained permissions for `RELEASES_TOKEN` require owner-side configuration.
+
+### Remediation progress — security/asset-download-limits
+
+- [x] Validate asset SHA-1 values as exactly 40 hexadecimal characters before taking the two-character path prefix.
+- [x] Reject asset objects larger than 100 MiB and generic downloads larger than 512 MiB.
+- [x] Stream responses to unique temporary files rather than buffering entire responses in memory.
+- [x] Check HTTP status, final HTTPS URL, declared Content-Length, actual byte count, and expected size.
+- [x] Verify SHA-1 before syncing and replacing the destination file.
+- [x] Verify cached asset files are regular files with the expected size and hash. Do not follow symlinks.
+- [x] Add request timeouts and restrict launcher redirects to HTTPS, with a five-redirect maximum.
+- [x] Add Rust tests for malformed hashes and non-HTTPS URLs.
+- Validation: source-level review completed. Rust tests and full Minecraft asset/library/game JAR download tests have not been executed.
