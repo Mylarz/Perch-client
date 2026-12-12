@@ -600,8 +600,7 @@ impl GameLauncher {
                 Self::fetch_fabric_profile(http, data_dir, &instance.version, &instance.loader_version).await
             }
             LoaderType::Forge => {
-                // For Forge, fall back to vanilla for now (full Forge install is complex)
-                Self::fetch_vanilla_profile(http, data_dir, &instance.version).await
+                bail!("Forge installation is not supported yet. Choose Vanilla or Fabric.");
             }
         }
     }
@@ -1314,6 +1313,9 @@ pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
     };
+    if matches!(instance.loader, LoaderType::Forge) && !matches!(existing.loader, LoaderType::Forge) {
+        return Err("Forge installation is not supported yet. Choose Vanilla or Fabric.".to_string());
+    }
     *existing = instance;
     crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
