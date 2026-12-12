@@ -87,7 +87,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
 - [x] **Validate instance IDs.** Create rejects duplicate IDs; update, delete, and mod-config get/save commands return errors for unknown IDs.
 - [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
-- [ ] **Avoid full-config round trips from the frontend.** `cmd_save_config` accepts and rewrites the entire config object, including secrets. Add narrowly scoped commands for settings and cosmetics after separating secrets from public config.
+- [~] **Avoid full-config round trips from the frontend.** `AppConfigUpdate` now excludes accounts and credentials, and server-side validation protects instances/settings/cosmetics. The frontend still submits the full non-secret editable config; narrower settings/cosmetics commands remain desirable.
 
 ### High — Fabric mod features
 - [ ] **Finish FreeCamera rendering.** `FreeCamera` updates `cameraPos`, yaw, and pitch, but no mixin or camera hook applies that position/rotation to the rendered camera. The current implementation does not move the actual view.
@@ -189,7 +189,7 @@ Immediate fix order:
 - [ ] Device code is sent to the WebView. DeviceCodeInfo serializes device_code to the frontend even though the UI only needs user_code and the verification URL. Remove the secret device code from the frontend response.
 - [ ] Auth modal can be duplicated. openAuthModal has no guard against opening multiple overlays, and event handlers query global IDs rather than elements scoped to the new overlay.
 - [ ] Account removal does not repair active account state. cmd_remove_account removes the account but leaves active_account unchanged when the removed account was active.
-- [ ] Instance/config mutations silently succeed for missing IDs. cmd_update_instance, cmd_delete_instance, and cmd_save_mod_config should return a not-found error when no target exists. cmd_create_instance should reject duplicate IDs.
+- [x] Instance/config mutations now return errors for missing IDs and reject duplicate IDs. Create/update/save paths also validate instance UUIDs and editable fields before persistence.
 - [ ] Concurrent config updates can overwrite one another. Commands load and rewrite the entire config without a shared lock or transactional update. Serialize mutations and update only targeted fields.
 - [ ] Config path fallback is unsafe. config_path falls back to the current working directory if Tauri cannot resolve the app config directory. Return an error instead of silently writing to an unexpected location.
 - [ ] Config writes are non-atomic. A process interruption during tokio::fs::write can leave a truncated config. Write a temporary file, flush, and atomically replace.
@@ -205,7 +205,7 @@ Immediate fix order:
 - [ ] Asset and library writes are not atomic. Download to a temporary file, verify hash/size, then rename. Avoid leaving partial cache files.
 - [ ] Library download errors are swallowed. download_libraries logs failed downloads and still returns a classpath containing those missing files. Required library failures must abort launch with a clear error.
 - [ ] Maven library path parsing is incomplete. maven_path assumes a simple three-part coordinate and does not handle classifier/extension suffixes. Use Mojang's declared artifact path when present and parse coordinates safely otherwise.
-- [ ] Configured Java path and custom JVM arguments need validation. Check the Java executable and parse extra JVM args with a quoting-aware parser rather than split_whitespace, which breaks paths/values containing spaces.
+- [~] Configured Java executables are now checked by running `-version` with a timeout and verifying the required major version. Extra JVM arguments still need a quoting-aware parser rather than `split_whitespace`.
 - [ ] The process monitor can miss diagnostics. Stderr is discarded, exit status is only logged, and stdout read errors are ignored. Capture stdout/stderr concurrently to files, preserve exit status, and surface crash logs.
 - [ ] close_launcher is never read after being passed to Rust. Implement the option or remove it from the UI/type contract.
 - [ ] Version cache validity is weak. Cached version JSON and asset-index JSON are trusted if the file exists. Verify manifest SHA-1 metadata and parse/validate before reusing.
@@ -423,7 +423,7 @@ This section maps security guidance to the current master source. It records con
 - [x] Modrinth project titles, descriptions, categories, and error messages are now rendered with `textContent` or DOM nodes rather than HTML interpolation.
 - [x] Remote project icons are loaded only from HTTPS `cdn.modrinth.com` URLs and assigned through the image element's `src` property.
 - [x] Removed the inline `onclick` handler and global window callback used to remove installed mods. Removal now uses a closure-bound event listener.
-- [ ] The broader frontend injection finding remains open. Instance names/IDs, keybind values, cape preview rendering, and other page templates still need a full pass.
+- [~] Instance names/IDs, keybind values, cape previews, settings, and home page values now use validated DOM properties/`textContent` on the frontend security branches. Toast rendering is fixed separately. Final source scan and WebView payload tests remain.
 - Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
 
 ### Remediation progress — security/instances-cosmetics-dom
@@ -432,7 +432,7 @@ This section maps security guidance to the current master source. It records con
 - [x] Instance modal values and Mojang version options are assigned through form properties and DOM-created option elements rather than interpolated into HTML.
 - [x] Account selector options in the cosmetics page are created as DOM elements with text and value properties.
 - [x] Cape preview images are created with DOM APIs. Preview URLs are parsed and restricted to HTTPS or the local Tauri asset origin. Image errors replace the preview with a text-only placeholder.
-- [ ] The broader injection audit remains open for settings and home page templates, Modrinth selector values, keybind values, and any remaining dynamic HTML sinks.
+- [~] Settings/home templates, Modrinth selector values, and keybind values have been moved to safe DOM construction on the frontend security branch. A final source scan and payload tests remain.
 - [ ] Local cape preview protocol configuration remains unverified. `tauri.conf.json` does not yet enable/configure the asset protocol.
 - Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
 
@@ -441,7 +441,7 @@ This section maps security guidance to the current master source. It records con
 - [x] Settings Java paths, detected Java install paths, account usernames, and account UUIDs now populate DOM properties and `textContent`.
 - [x] Removed the inline Java-result `onclick` handler. Selecting a detected Java runtime now uses a closure-bound event listener.
 - [x] Home page instance names/IDs, account names/UUIDs, Minecraft version metadata, loader labels, memory values, and server showcase rows now use DOM properties and `textContent`.
-- [ ] The remaining Mods page selector and keybind values still need review, along with a repository-wide scan for any other dynamic HTML sinks.
+- [~] Mods page instance options and keybind values now use DOM properties and `textContent`. A repository-wide scan and adversarial payload tests remain.
 - Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
 
 ### Remediation progress — Tauri CSP
@@ -548,3 +548,13 @@ This section maps security guidance to the current master source. It records con
 - [x] Build API URLs with URL query-pair encoding rather than string concatenation.
 - [x] Add Rust tests for query, version, loader, and project ID validation.
 - Validation: source-level review completed. Rust tests and live Modrinth API compatibility tests have not been executed.
+
+### Remediation progress — security/config-instance-validation
+
+- [x] Validate instance UUIDs, unique IDs, names, Minecraft/loader versions, memory bounds, JVM argument length/control characters, keybind identifiers, custom game directory absoluteness, and custom JAR path shape.
+- [x] Limit instance count and custom JAR count.
+- [x] Validate Java executable paths, cape account UUIDs, HTTPS remote cape URLs, local cape path shape, theme values, and Discord application ID format before accepting frontend config updates.
+- [x] Apply instance validation to config saves and direct create/update commands. Validate IDs before delete and full instance config before launch.
+- [x] Add Rust tests for invalid IDs, versions, memory, keybinds, custom mod paths, duplicate IDs, unsafe cape URLs, and relative Java paths.
+- [ ] Custom game directory policy still permits any absolute path. Decide whether to restrict it to user-approved directories and test Windows drive/UNC/symlink cases.
+- Validation: source-level review completed. Rust tests and Windows path behavior have not been executed.
