@@ -107,7 +107,7 @@ pub async fn detect_java() -> Vec<JavaInstall> {
     installs
 }
 
-fn parse_java_version(text: &str) -> Option<String> {
+pub(crate) fn parse_java_version(text: &str) -> Option<String> {
     // Parses: java version "21.0.1" or openjdk version "21.0.2"
     let re = text.lines().next()?;
     let start = re.find('"')? + 1;
