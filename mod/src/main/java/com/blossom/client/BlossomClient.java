@@ -46,11 +46,14 @@ public class BlossomClient implements ClientModInitializer {
         config = BlossomConfig.load();
 
         kbFreeCamera = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-            "key.blossom.freecamera", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F5, KeyMapping.Category.MISC));
+            "key.blossom.freecamera", InputConstants.Type.KEYSYM,
+            resolveKeyCode("perch.keybind.freeCamera", GLFW.GLFW_KEY_F5), KeyMapping.Category.MISC));
         kbFullbright = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-            "key.blossom.fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F6, KeyMapping.Category.MISC));
+            "key.blossom.fullbright", InputConstants.Type.KEYSYM,
+            resolveKeyCode("perch.keybind.fullbright", GLFW.GLFW_KEY_F6), KeyMapping.Category.MISC));
         kbComboReset = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-            "key.blossom.comboreset", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R,  KeyMapping.Category.MISC));
+            "key.blossom.comboreset", InputConstants.Type.KEYSYM,
+            resolveKeyCode("perch.keybind.comboCounterReset", GLFW.GLFW_KEY_R), KeyMapping.Category.MISC));
         kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
 
@@ -117,6 +120,17 @@ public class BlossomClient implements ClientModInitializer {
         });
 
         LOGGER.info("[Blossom] Initialized.");
+    }
+
+    private static int resolveKeyCode(String property, int fallback) {
+        String configured = System.getProperty(property);
+        if (configured == null || configured.isBlank()) return fallback;
+        try {
+            return InputConstants.getKey(configured).getValue();
+        } catch (RuntimeException error) {
+            LOGGER.warn("Invalid keybind value for {}: {}", property, configured);
+            return fallback;
+        }
     }
 
     public static void syncModuleConfig() {
