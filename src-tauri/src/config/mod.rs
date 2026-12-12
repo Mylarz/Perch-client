@@ -3,6 +3,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
 use crate::auth::{AuthAccount, AuthAccountSummary};
@@ -310,35 +311,75 @@ impl Default for LauncherSettings {
     }
 }
 
-fn config_path(app: &AppHandle) -> PathBuf {
-    app.path().app_config_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("config.json")
+fn config_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("config.json"))
 }
 
 pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
-    let dir = app.path().app_config_dir()?;
-    tokio::fs::create_dir_all(&dir).await?;
+    let path = config_path(app)?;
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    tokio::fs::create_dir_all(parent).await?;
     Ok(())
 }
 
 pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
-    let path = config_path(app);
+    let _guard = lock_config_mutations().await;
+    load_config_unlocked(app).await
+}
+
+pub(crate) async fn load_config_unlocked(app: &AppHandle) -> Result<AppConfig> {
+    let path = config_path(app)?;
     if !path.exists() {
         return Ok(AppConfig::default());
     }
+
     let data = tokio::fs::read_to_string(&path).await?;
-    Ok(serde_json::from_str(&data)?)
+    let mut config: AppConfig = serde_json::from_str(&data)?;
+
+    // Migrate legacy plaintext credentials before rewriting the public config.
+    // Credential-store errors leave the original config file untouched.
+    let mut migrated_credentials = false;
+    for account in &mut config.accounts {
+        migrated_credentials |= crate::auth::hydrate_account_credentials(account)?;
+    }
+    if migrated_credentials {
+        save_config(app, &config).await?;
+    }
+
+    Ok(config)
 }
 
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
-    let path = config_path(app);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+    let path = config_path(app)?;
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    tokio::fs::create_dir_all(parent).await?;
+
+    // Store credentials before writing metadata so a keyring failure never
+    // produces a config that silently loses account access.
+    for account in &config.accounts {
+        crate::auth::store_account_credentials(account)?;
     }
-    let data = serde_json::to_string_pretty(config)?;
-    tokio::fs::write(&path, data).await?;
-    Ok(())
+
+    let data = serde_json::to_vec_pretty(config)?;
+    let temp_path = parent.join(format!(".config-{}.tmp", uuid::Uuid::new_v4()));
+    let write_result = async {
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .await?;
+        file.write_all(&data).await?;
+        file.sync_all().await?;
+        drop(file);
+        tokio::fs::rename(&temp_path, &path).await?;
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+
+    if write_result.is_err() {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+    }
+    write_result
 }
 
 // --- Tauri Commands ---
@@ -360,7 +401,7 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
 pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
     validate_app_config_update(&config).map_err(|error| error.to_string())?;
     let _guard = lock_config_mutations().await;
-    let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
+    let mut stored = load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
 
     // Never accept account records or credentials from the WebView.
     stored.active_account = config.active_account.filter(|uuid| {
@@ -390,7 +431,7 @@ pub async fn cmd_save_mod_config(
     mods: ModConfig,
 ) -> Result<(), String> {
     let _guard = lock_config_mutations().await;
-    let mut config = load_config(&app).await.map_err(|e| e.to_string())?;
+    let mut config = load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
     let Some(instance) = config.instances.iter_mut().find(|instance| instance.id == instance_id) else {
         return Err("Instance not found".to_string());
     };
