@@ -47,7 +47,10 @@ async fn start_rpc_inner(app_id: String, mc_version: String) -> Result<DiscordHa
         for i in 0..10u8 {
             let path = format!(r"\\.\pipe\discord-ipc-{}", i);
             match ClientOptions::new().open(&path) {
-                Ok(p) => { result = Some(p); break; }
+                Ok(p) => {
+                    result = Some(p);
+                    break;
+                }
                 Err(_) => {}
             }
         }
@@ -57,23 +60,35 @@ async fn start_rpc_inner(app_id: String, mc_version: String) -> Result<DiscordHa
     let (mut reader, mut writer) = tokio::io::split(pipe);
 
     // Handshake
-    send_frame(&mut writer, 0, &json!({"v": 1, "client_id": &app_id}).to_string()).await?;
+    send_frame(
+        &mut writer,
+        0,
+        &json!({"v": 1, "client_id": &app_id}).to_string(),
+    )
+    .await?;
     tokio::time::timeout(DISCORD_IO_TIMEOUT, recv_frame(&mut reader))
         .await
-        .map_err(|_| anyhow::anyhow!("Discord handshake timed out"))??;  // READY
+        .map_err(|_| anyhow::anyhow!("Discord handshake timed out"))??; // READY
 
     // Set initial activity
     let start_ts = unix_now();
     let nonce = uuid::Uuid::new_v4().to_string();
-    send_frame(&mut writer, 1, &build_activity(&mc_version, start_ts, &nonce)).await?;
+    send_frame(
+        &mut writer,
+        1,
+        &build_activity(&mc_version, start_ts, &nonce),
+    )
+    .await?;
     tokio::time::timeout(DISCORD_IO_TIMEOUT, recv_frame(&mut reader))
         .await
-        .map_err(|_| anyhow::anyhow!("Discord activity response timed out"))??;  // DATA
+        .map_err(|_| anyhow::anyhow!("Discord activity response timed out"))??; // DATA
 
     tracing::info!("[Discord] Rich Presence active — {}", mc_version);
 
     let (stop_tx, stop_rx) = oneshot::channel();
-    tokio::spawn(keep_alive_windows(reader, writer, mc_version, start_ts, stop_rx));
+    tokio::spawn(keep_alive_windows(
+        reader, writer, mc_version, start_ts, stop_rx,
+    ));
 
     Ok(DiscordHandle { stop_tx })
 }
@@ -119,12 +134,18 @@ async fn keep_alive_windows(
 // Non-Windows stub (macOS / Linux use Unix sockets — implement if needed)
 #[cfg(not(windows))]
 async fn start_rpc_inner(_app_id: String, _mc_version: String) -> Result<DiscordHandle> {
-    Err(anyhow::anyhow!("Discord RPC is only supported on Windows in this build"))
+    Err(anyhow::anyhow!(
+        "Discord RPC is only supported on Windows in this build"
+    ))
 }
 
 // ─── IPC helpers ─────────────────────────────────────────────────────────────
 
-async fn send_frame(writer: &mut (impl AsyncWriteExt + Unpin), op: u32, payload: &str) -> Result<()> {
+async fn send_frame(
+    writer: &mut (impl AsyncWriteExt + Unpin),
+    op: u32,
+    payload: &str,
+) -> Result<()> {
     let bytes = payload.as_bytes();
     if bytes.len() > MAX_DISCORD_FRAME_BYTES {
         return Err(anyhow::anyhow!("Discord frame exceeds the size limit"));

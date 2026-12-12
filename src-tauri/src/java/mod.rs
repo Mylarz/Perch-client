@@ -2,13 +2,13 @@
 use anyhow::{anyhow, Result};
 use futures_util::StreamExt;
 use reqwest::Client;
-use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 use tauri::AppHandle;
 use tauri::Manager;
+use tokio::io::AsyncWriteExt;
 
 const ADOPTIUM_API: &str = "https://api.adoptium.net/v3/assets/latest";
 const MAX_JAVA_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
@@ -144,7 +144,9 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
     #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
     {
         let _ = (app, version);
-        return Err(anyhow!("Automatic Java download currently supports Windows x64 only"));
+        return Err(anyhow!(
+            "Automatic Java download currently supports Windows x64 only"
+        ));
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
@@ -181,25 +183,39 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
         {
             return Err(anyhow!("Adoptium returned an unexpected metadata response"));
         }
-        let metadata = read_bounded_response(metadata_response, MAX_ADOPTIUM_METADATA_BYTES).await?;
+        let metadata =
+            read_bounded_response(metadata_response, MAX_ADOPTIUM_METADATA_BYTES).await?;
         let releases: Vec<AdoptiumRelease> = serde_json::from_slice(&metadata)?;
-        let release = releases.first().ok_or_else(|| anyhow!("No Java releases found"))?;
-        let release_major = release.version.semver
+        let release = releases
+            .first()
+            .ok_or_else(|| anyhow!("No Java releases found"))?;
+        let release_major = release
+            .version
+            .semver
             .split('.')
             .next()
             .ok_or_else(|| anyhow!("Adoptium returned an invalid Java version"))?
             .parse::<u8>()?;
         if release_major != version {
-            return Err(anyhow!("Adoptium returned Java {}, expected Java {}", release_major, version));
+            return Err(anyhow!(
+                "Adoptium returned Java {}, expected Java {}",
+                release_major,
+                version
+            ));
         }
         let package = &release.binary.package;
 
         validate_archive_name(&package.name)?;
         if package.size == 0 || package.size > MAX_JAVA_ARCHIVE_BYTES {
-            return Err(anyhow!("Adoptium archive size is outside the permitted limit"));
+            return Err(anyhow!(
+                "Adoptium archive size is outside the permitted limit"
+            ));
         }
         let checksum = normalize_sha256(
-            package.checksum.as_deref().ok_or_else(|| anyhow!("Adoptium did not provide a SHA-256 checksum"))?
+            package
+                .checksum
+                .as_deref()
+                .ok_or_else(|| anyhow!("Adoptium did not provide a SHA-256 checksum"))?,
         )?;
         let package_url = validate_package_link(&package.link)?;
 
@@ -315,7 +331,9 @@ fn is_allowed_adoptium_host(url: &url::Url) -> bool {
 fn validate_package_link(value: &str) -> Result<url::Url> {
     let url = url::Url::parse(value)?;
     if url.host_str() != Some("github.com") || !is_allowed_adoptium_host(&url) {
-        return Err(anyhow!("Adoptium package link is not an approved HTTPS GitHub URL"));
+        return Err(anyhow!(
+            "Adoptium package link is not an approved HTTPS GitHub URL"
+        ));
     }
     Ok(url)
 }
@@ -343,11 +361,11 @@ fn normalize_sha256(value: &str) -> Result<String> {
     Ok(value.to_ascii_lowercase())
 }
 
-async fn read_bounded_response(
-    response: reqwest::Response,
-    max_bytes: u64,
-) -> Result<Vec<u8>> {
-    if response.content_length().is_some_and(|length| length > max_bytes) {
+async fn read_bounded_response(response: reqwest::Response, max_bytes: u64) -> Result<Vec<u8>> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes)
+    {
         return Err(anyhow!("Adoptium metadata response is too large"));
     }
 
@@ -373,9 +391,14 @@ async fn download_verified_archive(
     let parsed = validate_package_link(url)?;
     let response = http.get(parsed).send().await?.error_for_status()?;
     if !response.status().is_success() || !is_allowed_adoptium_host(response.url()) {
-        return Err(anyhow!("Adoptium archive download returned an unexpected response"));
+        return Err(anyhow!(
+            "Adoptium archive download returned an unexpected response"
+        ));
     }
-    if response.content_length().is_some_and(|size| size != expected_size) {
+    if response
+        .content_length()
+        .is_some_and(|size| size != expected_size)
+    {
         return Err(anyhow!("Adoptium archive Content-Length mismatch"));
     }
 
@@ -430,7 +453,9 @@ pub async fn cmd_detect_java(app: AppHandle) -> Result<Vec<JavaInstall>, String>
 
 #[tauri::command]
 pub async fn cmd_download_java(app: AppHandle, version: u8) -> Result<String, String> {
-    download_java(&app, version).await.map_err(|e| e.to_string())
+    download_java(&app, version)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -447,7 +472,10 @@ mod java_download_validation_tests {
 
     #[test]
     fn only_approved_https_package_links_are_allowed() {
-        assert!(validate_package_link("https://github.com/adoptium/temurin/releases/download/jdk.zip").is_ok());
+        assert!(validate_package_link(
+            "https://github.com/adoptium/temurin/releases/download/jdk.zip"
+        )
+        .is_ok());
         assert!(validate_package_link("http://github.com/adoptium/temurin/jdk.zip").is_err());
         assert!(validate_package_link("https://github.com.evil.example/jdk.zip").is_err());
     }

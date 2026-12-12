@@ -135,7 +135,6 @@ function openInstanceModal(existing: Instance | null) {
           <label class="form-label" for="inst-loader">Loader</label>
           <select class="select-field input-field" id="inst-loader">
             <option value="Fabric">Fabric</option>
-            <option value="Forge">Forge</option>
             <option value="Vanilla">Vanilla</option>
           </select>
         </div>
