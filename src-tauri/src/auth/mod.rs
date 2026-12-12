@@ -26,6 +26,29 @@ pub struct AuthAccount {
     pub active: bool,
 }
 
+/// Safe account metadata for the frontend. Authentication tokens never cross
+/// the Rust/WebView boundary.
+#[derive(Debug, Clone, Serialize)]
+pub struct AuthAccountSummary {
+    pub uuid: String,
+    pub username: String,
+    pub expires_at: u64,
+    pub xuid: String,
+    pub active: bool,
+}
+
+impl From<&AuthAccount> for AuthAccountSummary {
+    fn from(account: &AuthAccount) -> Self {
+        Self {
+            uuid: account.uuid.clone(),
+            username: account.username.clone(),
+            expires_at: account.expires_at,
+            xuid: account.xuid.clone(),
+            active: account.active,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct DeviceCodeResponse {
     device_code: String,
@@ -243,7 +266,6 @@ impl AuthManager {
 pub struct DeviceCodeInfo {
     pub user_code: String,
     pub verification_url: String,
-    pub device_code: String,
     pub interval: u64,
 }
 
@@ -264,7 +286,6 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let info = DeviceCodeInfo {
         user_code: code.user_code.clone(),
         verification_url: code.verification_uri.clone(),
-        device_code: code.device_code.clone(),
         interval: code.interval,
     };
 
@@ -314,9 +335,9 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
 }
 
 #[tauri::command]
-pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccount>, String> {
+pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>, String> {
     let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    Ok(config.accounts)
+    Ok(config.accounts.iter().map(AuthAccountSummary::from).collect())
 }
 
 #[tauri::command]
@@ -327,7 +348,7 @@ pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccount, String> {
+pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccountSummary, String> {
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
     let account = config.accounts.iter().find(|a| a.uuid == uuid)
         .cloned()
@@ -349,5 +370,5 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
     }
 
     config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
-    Ok(refreshed)
+    Ok(AuthAccountSummary::from(&refreshed))
 }
