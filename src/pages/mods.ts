@@ -449,6 +449,7 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
 async function installMod(hit: any, inst: Instance) {
   if (installingMods.has(hit.project_id)) return;
   installingMods.add(hit.project_id);
+  let installed = false;
 
   const btn = document.getElementById(`install-btn-${hit.project_id}`) as HTMLButtonElement | null;
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Fetching…'; }
@@ -495,16 +496,22 @@ async function installMod(hit: any, inst: Instance) {
       await reloadConfig();
     }
 
+    installed = true;
     showToast(`${hit.title} installed!`, 'success');
     if (btn) {
+      btn.disabled = true;
       btn.classList.add('installed');
       btn.textContent = '✓ Installed';
     }
   } catch (e: any) {
     showToast(`Failed to install ${hit.title}: ${e}`, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = '↓ Install'; }
   } finally {
     installingMods.delete(hit.project_id);
+    if (!installed && btn?.isConnected) {
+      btn.disabled = false;
+      btn.classList.remove('installed');
+      btn.textContent = '↓ Install';
+    }
   }
 }
 
