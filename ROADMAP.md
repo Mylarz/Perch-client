@@ -197,8 +197,8 @@ Immediate fix order:
 
 #### Launcher, Java runtime, and downloads
 - [ ] Java selection accepts an invalid configured runtime. resolve_java returns the configured path if it exists without checking its version. Run java -version and enforce the version required by the selected Minecraft profile.
-- [ ] Java download is Windows-only despite platform branching. Non-Windows paths still search for java.exe, and archive extraction only runs through PowerShell. Either implement platform-specific extraction and executable names or explicitly restrict support to Windows.
-- [ ] Java download integrity is not checked. Adoptium package size is parsed but unused; the archive response status, size, and checksum are not verified before extraction.
+- [x] Java auto-download now explicitly reports Windows x64 as its supported platform instead of pretending the PowerShell/java.exe flow works on Linux or macOS. Other platforms require a separate installer implementation.
+- [~] Java download integrity is implemented on security/java-download-integrity: bounded Adoptium metadata, HTTPS host allowlisting, archive size/status checks, SHA-256 verification, safe filenames, and ZIP entry path/symlink validation before extraction. Windows runtime tests remain outstanding.
 - [ ] HTTP clients lack explicit timeouts. Several API/download clients use default timeout behavior. Add connect and total timeouts, status checks, and bounded response sizes.
 - [ ] Asset download can panic on malformed hashes. download_assets slices hash[..2] without validating length/hex first. Validate metadata before spawning tasks.
 - [ ] Asset object size is ignored. Compare downloaded byte length with the manifest size and enforce a reasonable upper bound.
@@ -365,7 +365,7 @@ This section maps security guidance to the current master source. It records con
 
 ### Threat classes reviewed but not confirmed as exploitable
 
-- **Archive extraction / Zip Slip:** no application-side archive extraction routine was identified in the inspected tracked source. Do not record a Zip Slip vulnerability as present. Reassess if archive extraction is added or delegated to a new library.
+- **Archive extraction / Zip Slip:** Java ZIP extraction now pre-validates every entry's resolved destination path and rejects symlink entries before PowerShell extraction. This needs Windows adversarial archive tests before the mitigation is considered verified.
 - **Shell/command injection:** the launcher starts Java as a process and builds argument vectors; the inspected launch path uses whitespace splitting for custom JVM arguments, which breaks quoting but is not itself shell execution. No confirmed attacker-controlled shell command injection was found. Keep command construction free of shell interpreters and validate executable paths.
 - **General path traversal:** Modrinth cache paths are now hash-derived and validated. Launcher library artifact paths, Maven coordinates, instance UUIDs, Minecraft version IDs, Fabric loader IDs, and version profile IDs now receive component/relative-path validation on `security/library-path-validation`. Custom `game_dir` behavior and remaining path joins still require review and Windows tests.
 - **Java/Fabric mod runtime:** source review did not establish a remote code execution flaw in the mod. A malicious installed Minecraft mod already runs with the user's game-process permissions; treat third-party mod installation as a software trust decision and display publisher/file/hash information.
@@ -522,3 +522,16 @@ This section maps security guidance to the current master source. It records con
 - [x] Add Rust unit tests for invalid UUIDs, traversal/absolute library paths, and malformed Maven coordinates.
 - [ ] Review custom `game_dir` behavior and all remaining filesystem joins. Run Windows drive/UNC/symlink tests before closing the general path traversal audit.
 - Validation: source-level review completed. Rust tests and Windows filesystem tests have not been executed.
+
+### Remediation progress — security/java-download-integrity
+
+- [x] Explicitly restrict automatic Java download to Windows x64. Unsupported platforms receive a clear error.
+- [x] Allow only supported Java feature versions 8, 17, 21, and 25, and verify the returned Adoptium release major matches the requested version.
+- [x] Bound Adoptium metadata responses to 8 MiB and Java archives to 512 MiB.
+- [x] Require HTTPS Adoptium API/package links, validate the initial GitHub package host, and restrict redirects to the Adoptium/GitHub asset hosts.
+- [x] Require a safe ZIP filename, declared size, and 64-character SHA-256 checksum. Verify status, size, and checksum before extraction.
+- [x] Download to a unique temporary file and sync it before extraction.
+- [x] Extract into a staging directory. Pre-check every ZIP entry's resolved path, reject path escapes and symlink entries, then move the verified JDK directory into place.
+- [x] Pass archive and destination paths through environment variables to a constant PowerShell script, avoiding command-string interpolation.
+- [x] Add Rust tests for archive names, package hosts, and SHA-256 validation.
+- Validation: source-level review completed. Rust tests, PowerShell extraction tests, and real Adoptium download/install tests have not been executed.
