@@ -6,7 +6,10 @@ use futures_util::StreamExt;
 use reqwest::{Client, Response};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::watch;
 use url::Url;
 use tauri::{AppHandle, Emitter};
 use crate::config;
@@ -19,6 +22,13 @@ const MC_AUTH_URL: &str = "https://api.minecraftservices.com/authentication/logi
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 const MAX_AUTH_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_DEVICE_AUTH_SECONDS: u64 = 1800;
+
+static AUTH_ACTIVE: AtomicBool = AtomicBool::new(false);
+static AUTH_CANCEL_SIGNAL: OnceLock<watch::Sender<bool>> = OnceLock::new();
+
+fn auth_cancel_sender() -> &'static watch::Sender<bool> {
+    AUTH_CANCEL_SIGNAL.get_or_init(|| watch::channel(false).0)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthAccount {
@@ -165,6 +175,7 @@ impl AuthManager {
         device_code: &str,
         interval: u64,
         expires_in: u64,
+        mut cancel: watch::Receiver<bool>,
     ) -> Result<(String, String)> {
         let params = [
             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -176,21 +187,41 @@ impl AuthManager {
         let mut poll_interval = interval.clamp(1, 30);
 
         loop {
+            if *cancel.borrow() {
+                bail!("Authentication cancelled");
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 bail!("Microsoft device authorization expired");
             }
-            tokio::time::sleep(Duration::from_secs(poll_interval).min(remaining)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(poll_interval).min(remaining)) => {}
+                changed = cancel.changed() => {
+                    if changed.is_err() || *cancel.borrow() {
+                        bail!("Authentication cancelled");
+                    }
+                }
+            }
 
+            if *cancel.borrow() {
+                bail!("Authentication cancelled");
+            }
             if Instant::now() >= deadline {
                 bail!("Microsoft device authorization expired");
             }
 
-            let res = http
-                .post(format!("{}/token", MS_AUTH_URL))
-                .form(&params)
-                .send()
-                .await?;
+            let res = tokio::select! {
+                result = http
+                    .post(format!("{}/token", MS_AUTH_URL))
+                    .form(&params)
+                    .send() => result?,
+                changed = cancel.changed() => {
+                    if changed.is_err() || *cancel.borrow() {
+                        bail!("Authentication cancelled");
+                    }
+                    continue;
+                }
+            };
 
             let token: TokenResponse = read_auth_json(res, true).await?;
 
@@ -318,70 +349,117 @@ pub struct DeviceCodeInfo {
 
 #[tauri::command]
 pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
-    let http = Client::builder()
+    if AUTH_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("An authentication flow is already active".to_string());
+    }
+
+    let cancel_sender = auth_cancel_sender();
+    let _ = cancel_sender.send(false);
+    let cancel_receiver = cancel_sender.subscribe();
+
+    let http = match Client::builder()
         .user_agent("BlossomClient/1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|e| e.to_string())?;
+    {
+        Ok(http) => http,
+        Err(error) => {
+            AUTH_ACTIVE.store(false, Ordering::SeqCst);
+            return Err(error.to_string());
+        }
+    };
 
-    let code = AuthManager::start_device_auth(&http)
-        .await
-        .map_err(|e| e.to_string())?;
+    let code = match AuthManager::start_device_auth(&http).await {
+        Ok(code) => code,
+        Err(error) => {
+            AUTH_ACTIVE.store(false, Ordering::SeqCst);
+            return Err(error.to_string());
+        }
+    };
 
-    // Open browser for user
+    if *cancel_receiver.borrow() {
+        AUTH_ACTIVE.store(false, Ordering::SeqCst);
+        return Err("Authentication cancelled".to_string());
+    }
+
     let _ = open::that(&code.verification_uri);
-
     let info = DeviceCodeInfo {
         user_code: code.user_code.clone(),
         verification_url: code.verification_uri.clone(),
         interval: code.interval,
     };
 
-    // Spawn background polling task
-    let dc = code.device_code.clone();
+    let device_code = code.device_code.clone();
     let interval = code.interval;
+    let expires_in = code.expires_in;
     let app_clone = app.clone();
     let http_clone = http.clone();
     tauri::async_runtime::spawn(async move {
-        let expires_in = code.expires_in;
-        match AuthManager::poll_device_auth(&http_clone, &dc, interval, expires_in).await {
+        match AuthManager::poll_device_auth(
+            &http_clone,
+            &device_code,
+            interval,
+            expires_in,
+            cancel_receiver,
+        )
+        .await
+        {
             Ok((ms_access, ms_refresh)) => {
-                tracing::info!("Got MS tokens, completing Minecraft auth flow...");
+                tracing::info!("Completing Microsoft/Minecraft authentication flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
                     Ok(account) => {
                         let _guard = config::lock_config_mutations().await;
-                        let mut config = match config::load_config(&app_clone).await {
-                            Ok(c) => c,
-                            Err(_) => config::AppConfig::default(),
+                        let mut stored = match config::load_config(&app_clone).await {
+                            Ok(config) => config,
+                            Err(error) => {
+                                tracing::error!("Could not load config for auth save: {}", error);
+                                let _ = app_clone.emit("auth_error", "Failed to save account configuration");
+                                AUTH_ACTIVE.store(false, Ordering::SeqCst);
+                                return;
+                            }
                         };
-                        config.accounts.retain(|a| a.uuid != account.uuid);
-                        config.accounts.push(account.clone());
-                        set_active_account(&mut config, Some(account.uuid.clone()));
+                        stored.accounts.retain(|existing| existing.uuid != account.uuid);
+                        stored.accounts.push(account.clone());
+                        set_active_account(&mut stored, Some(account.uuid.clone()));
 
-                        if let Err(e) = config::save_config(&app_clone, &config).await {
-                            tracing::error!("Auth config save failed: {}", e);
-                            let _ = app_clone.emit("auth_error", format!("Failed to save account: {}", e));
+                        if let Err(error) = config::save_config(&app_clone, &stored).await {
+                            tracing::error!("Auth config save failed: {}", error);
+                            let _ = app_clone.emit("auth_error", "Failed to save account configuration");
                         } else {
                             tracing::info!("Auth complete for {}", account.username);
                             let _ = app_clone.emit("auth_success", ());
                         }
                     }
-                    Err(e) => {
-                        tracing::error!("Full auth flow failed: {}", e);
-                        let _ = app_clone.emit("auth_error", format!("Authentication failed: {}", e));
+                    Err(error) => {
+                        tracing::error!("Full auth flow failed: {}", error);
+                        let _ = app_clone.emit("auth_error", "Authentication failed");
                     }
                 }
             }
-            Err(e) => {
-                tracing::error!("Auth poll failed: {}", e);
-                let _ = app_clone.emit("auth_error", format!("Login timed out or was cancelled: {}", e));
+            Err(error) => {
+                tracing::info!("Device authentication ended: {}", error);
+                let _ = app_clone.emit("auth_error", "Login cancelled, expired, or failed");
             }
         }
+        AUTH_ACTIVE.store(false, Ordering::SeqCst);
     });
 
     Ok(info)
+}
+
+#[tauri::command]
+pub async fn cmd_cancel_auth() -> Result<(), String> {
+    if AUTH_ACTIVE.load(Ordering::SeqCst) {
+        auth_cancel_sender()
+            .send(true)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
