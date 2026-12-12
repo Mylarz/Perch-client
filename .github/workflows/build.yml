@@ -19,6 +19,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - name: Install Node dependencies
+        run: npm ci
+      - name: npm dependency audit
+        id: npm-audit
+        run: npm audit --json > npm-audit.json
+        continue-on-error: true
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Rust dependency audit
+        id: cargo-audit
+        run: cargo audit --json > cargo-audit.json
+        continue-on-error: true
+      - name: Upload dependency audit reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dependency-audit-reports
+          path: |
+            npm-audit.json
+            cargo-audit.json
+          if-no-files-found: ignore
+      - name: Enforce dependency audit results
+        if: steps.npm-audit.outcome == 'failure' || steps.cargo-audit.outcome == 'failure'
+        run: exit 1
+
   build:
     runs-on: windows-latest
     env:
