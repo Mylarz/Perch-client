@@ -49,12 +49,9 @@ async fn start_rpc_inner(app_id: String, mc_version: String) -> Result<DiscordHa
         let mut result = None;
         for i in 0..10u8 {
             let path = format!(r"\\.\pipe\discord-ipc-{}", i);
-            match ClientOptions::new().open(&path) {
-                Ok(p) => {
-                    result = Some(p);
-                    break;
-                }
-                Err(_) => {}
+            if let Ok(pipe) = ClientOptions::new().open(&path) {
+                result = Some(pipe);
+                break;
             }
         }
         result.ok_or_else(|| anyhow::anyhow!("Discord not running (no IPC pipe found)"))?
