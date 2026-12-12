@@ -424,3 +424,30 @@ pub async fn cmd_detect_java(app: AppHandle) -> Result<Vec<JavaInstall>, String>
 pub async fn cmd_download_java(app: AppHandle, version: u8) -> Result<String, String> {
     download_java(&app, version).await.map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod java_download_validation_tests {
+    use super::*;
+
+    #[test]
+    fn archive_names_must_be_safe_zip_filenames() {
+        assert!(validate_archive_name("OpenJDK25U-jdk_x64_windows_hotspot.zip").is_ok());
+        assert!(validate_archive_name("../outside.zip").is_err());
+        assert!(validate_archive_name(r"C:\outside.zip").is_err());
+        assert!(validate_archive_name("archive.exe").is_err());
+    }
+
+    #[test]
+    fn only_approved_https_package_links_are_allowed() {
+        assert!(validate_package_link("https://github.com/adoptium/temurin/releases/download/jdk.zip").is_ok());
+        assert!(validate_package_link("http://github.com/adoptium/temurin/jdk.zip").is_err());
+        assert!(validate_package_link("https://github.com.evil.example/jdk.zip").is_err());
+    }
+
+    #[test]
+    fn checksum_must_be_sha256_hex() {
+        assert!(normalize_sha256(&"a".repeat(64)).is_ok());
+        assert!(normalize_sha256("short").is_err());
+        assert!(normalize_sha256(&"z".repeat(64)).is_err());
+    }
+}
