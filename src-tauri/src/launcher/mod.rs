@@ -186,25 +186,24 @@ impl GameLauncher {
                 .as_secs();
             if base_account.expires_at.saturating_sub(now) < 300 {
                 let _ = app.emit("launch_status", "Refreshing account token...");
-                match crate::auth::AuthManager::refresh_account(&http, &base_account).await {
-                    Ok(refreshed) => {
-                        let mut cfg = config.clone();
-                        for a in &mut cfg.accounts {
-                            if a.uuid == refreshed.uuid {
-                                *a = refreshed.clone();
-                            }
-                        }
-                        let _ = crate::config::save_config(app, &cfg).await;
-                        refreshed
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            "Token refresh failed ({}), proceeding with cached token",
-                            e
-                        );
-                        base_account
-                    }
-                }
+                let refreshed = crate::auth::AuthManager::refresh_account(&http, &base_account)
+                    .await
+                    .map_err(|error| anyhow!(
+                        "Microsoft sign-in expired or refresh failed. Sign in again before launching: {error}"
+                    ))?;
+
+                let _guard = crate::config::acquire_config_lock().await;
+                let mut latest_config = crate::config::load_config(app).await?;
+                let Some(stored_account) = latest_config
+                    .accounts
+                    .iter_mut()
+                    .find(|account| account.uuid == refreshed.uuid)
+                else {
+                    return Err(anyhow!("Account was removed while its token was refreshing"));
+                };
+                *stored_account = refreshed.clone();
+                crate::config::save_config(app, &latest_config).await?;
+                refreshed
             } else {
                 base_account
             }
@@ -1055,6 +1054,7 @@ pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> 
 
 #[tauri::command]
 pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
@@ -1073,6 +1073,7 @@ pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(
 
 #[tauri::command]
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
+    let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
@@ -1088,6 +1089,7 @@ pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), Strin
 
 #[tauri::command]
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
