@@ -503,6 +503,16 @@ This section maps security guidance to the current master source. It records con
 
 ### Follow-up remediation — 2026-12-12
 
-- [~] Bound Mojang asset downloads on the follow-up branch: validate manifest SHA-1 and sizes, cap concurrent and per-file work, use timeouts and status checks, stream to unique temporary files, verify size/hash, then replace the cache file. PR #17 contains this on top of the stacked security/build work.
+- [~] Bound Mojang asset downloads on the follow-up branch: validate manifest SHA-1 and sizes, cap concurrent and per-file work, use timeouts and status checks, stream to unique temporary files, verify size/hash, then replace the cache file. PR #18 contains this in the consolidated remediation branch.
 - [~] Release publishing now requires manual dispatch from master, verifies the selected tag is already reachable from master, uses a protected `production-release` environment, limits the release token to the final publishing step, runs npm/Rust audit gates, selects exactly one expected installer, and publishes SHA-256.
 - [ ] Dependency advisories remain unresolved until the audit commands pass on the combined branch. CI/runtime checks and Windows release dry run remain required.
+
+
+### Consolidated security remediation — 2026-12-12
+
+- [~] The consolidated branch now includes the previously parallel toast-XSS, OS credential-store migration, and atomic config-write changes alongside the earlier security fixes.
+- [~] Authentication tokens are excluded from config serialization and migrated from legacy JSON into the OS credential store. Migration and Windows Credential Manager behavior still require Windows runtime tests.
+- [~] Config path resolution no longer falls back to the current working directory. Config writes use a same-directory temporary file, flush/sync, and platform-specific replacement (MoveFileExW on Windows).
+- [~] Toast messages render as text rather than HTML.
+- [ ] The remaining dependency audit, capability/command authorization review, adversarial tests, and Windows runtime verification are still open. Source review alone is not a security sign-off.
+- [ ] PR #18 is the consolidated review target. Its complete CI/build/test validation has not run yet.
