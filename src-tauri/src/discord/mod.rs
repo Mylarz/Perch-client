@@ -9,7 +9,10 @@
 
 use anyhow::Result;
 use serde_json::json;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const DISCORD_IO_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_DISCORD_FRAME_BYTES: usize = 1024 * 1024;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot;
 
