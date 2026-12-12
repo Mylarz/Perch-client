@@ -1,9 +1,19 @@
 // Config Module — manages all persistent launcher configuration
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
+use tokio::sync::{Mutex, MutexGuard};
 use crate::auth::AuthAccount;
+
+/// Serialises every read-modify-write of config.json so two commands can't overwrite each other.
+/// Take it with `config::lock().await`, then load -> change -> save, then drop it.
+/// Never hold it across network calls.
+static CONFIG_LOCK: Mutex<()> = Mutex::const_new(());
+
+pub async fn lock() -> MutexGuard<'static, ()> {
+    CONFIG_LOCK.lock().await
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
@@ -141,35 +151,82 @@ pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Loads the config. If config.json is unreadable it is NEVER replaced by defaults here:
+/// we keep a copy of the broken file, fall back to the last good backup if there is one,
+/// and otherwise return an error so callers can't overwrite the user's data with an empty config.
 pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
     let path = config_path(app);
     if !path.exists() {
         return Ok(AppConfig::default());
     }
     let data = tokio::fs::read_to_string(&path).await?;
-    Ok(serde_json::from_str(&data)?)
+    match serde_json::from_str::<AppConfig>(&data) {
+        Ok(c) => Ok(c),
+        Err(e) => {
+            let corrupt = path.with_extension("json.corrupt");
+            let _ = tokio::fs::copy(&path, &corrupt).await;
+            let backup = path.with_extension("json.bak");
+            if let Ok(bak) = tokio::fs::read_to_string(&backup).await {
+                if let Ok(c) = serde_json::from_str::<AppConfig>(&bak) {
+                    tracing::warn!("config.json unreadable ({}); restored from backup", e);
+                    return Ok(c);
+                }
+            }
+            Err(anyhow!(
+                "Config file is unreadable ({}). A copy was kept at {:?}.",
+                e,
+                corrupt
+            ))
+        }
+    }
 }
 
+/// Atomic save: write a temp file, keep the previous file as .bak, then rename into place.
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
     let path = config_path(app);
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
     let data = serde_json::to_string_pretty(config)?;
-    tokio::fs::write(&path, data).await?;
+    let tmp = path.with_extension("json.tmp");
+    tokio::fs::write(&tmp, data).await?;
+    if path.exists() {
+        let _ = tokio::fs::copy(&path, path.with_extension("json.bak")).await;
+    }
+    tokio::fs::rename(&tmp, &path).await?;
     Ok(())
+}
+
+/// The webview never needs login tokens, so they are blanked before anything is sent to it.
+pub fn redact_tokens(mut config: AppConfig) -> AppConfig {
+    for a in &mut config.accounts {
+        a.access_token.clear();
+        a.refresh_token.clear();
+    }
+    config
 }
 
 // --- Tauri Commands ---
 
 #[tauri::command]
 pub async fn cmd_get_config(app: AppHandle) -> Result<AppConfig, String> {
-    load_config(&app).await.map_err(|e| e.to_string())
+    load_config(&app)
+        .await
+        .map(redact_tokens)
+        .map_err(|e| e.to_string())
 }
 
+/// Only launcher settings, Java path and cosmetics are taken from the webview.
+/// Accounts, tokens and instances are owned by the backend, so a stale snapshot in the UI
+/// can never overwrite a refreshed token, a new account or a new instance.
 #[tauri::command]
 pub async fn cmd_save_config(app: AppHandle, config: AppConfig) -> Result<(), String> {
-    save_config(&app, &config).await.map_err(|e| e.to_string())
+    let _guard = lock().await;
+    let mut current = load_config(&app).await.map_err(|e| e.to_string())?;
+    current.java_path = config.java_path;
+    current.cosmetics = config.cosmetics;
+    current.settings = config.settings;
+    save_config(&app, &current).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -188,6 +245,7 @@ pub async fn cmd_save_mod_config(
     instance_id: String,
     mods: ModConfig,
 ) -> Result<(), String> {
+    let _guard = lock().await;
     let mut config = load_config(&app).await.map_err(|e| e.to_string())?;
     if let Some(instance) = config.instances.iter_mut().find(|i| i.id == instance_id) {
         instance.mods = mods;

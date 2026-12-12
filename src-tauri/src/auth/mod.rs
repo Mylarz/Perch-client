@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use crate::config;
 
-// TODO(roadmap Auth plan): replace with Blossom's own Azure app once Mojang has approved it.
+// TODO(roadmap Auth plan): replace with Perch's own Azure app once Mojang has approved it.
 // Release builds must not ship a third-party client ID.
 const MS_CLIENT_ID: &str = "00000000402b5328";
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
@@ -319,7 +319,7 @@ pub struct DeviceCodeInfo {
 #[tauri::command]
 pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let http = Client::builder()
-        .user_agent("BlossomClient/1.0")
+        .user_agent("PerchClient/1.0")
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
@@ -354,9 +354,20 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
                     Ok(mut account) => {
+                        let _guard = config::lock().await;
+                        // If the saved config can't be read we stop here. We must NOT continue
+                        // with an empty default config: saving it would erase every account
+                        // and instance the user has.
                         let mut config = match config::load_config(&app_clone).await {
                             Ok(c) => c,
-                            Err(_) => config::AppConfig::default(),
+                            Err(e) => {
+                                tracing::error!("Auth: cannot read config: {}", e);
+                                let _ = app_clone.emit(
+                                    "auth_error",
+                                    format!("Could not read your saved data: {}", e),
+                                );
+                                return;
+                            }
                         };
                         account.active = true;
 
@@ -388,28 +399,36 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     Ok(info)
 }
 
+/// Tokens are never sent to the webview.
 #[tauri::command]
 pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccount>, String> {
     let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    Ok(config.accounts)
+    Ok(config::redact_tokens(config).accounts)
 }
 
 #[tauri::command]
 pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), String> {
+    let _guard = config::lock().await;
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
     config.accounts.retain(|a| a.uuid != uuid);
+    if config.active_account.as_deref() == Some(uuid.as_str()) {
+        config.active_account = config.accounts.first().map(|a| a.uuid.clone());
+    }
     config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccount, String> {
-    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    let account = config.accounts.iter().find(|a| a.uuid == uuid)
-        .cloned()
-        .ok_or("Account not found")?;
+    // Read the account first, do the slow network work without holding the config lock
+    let account = {
+        let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+        config.accounts.iter().find(|a| a.uuid == uuid)
+            .cloned()
+            .ok_or("Account not found")?
+    };
 
     let http = Client::builder()
-        .user_agent("BlossomClient/1.0")
+        .user_agent("PerchClient/1.0")
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
@@ -418,12 +437,20 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
         .await
         .map_err(|e| e.to_string())?;
 
-    for acc in &mut config.accounts {
-        if acc.uuid == uuid {
-            *acc = refreshed.clone();
+    {
+        let _guard = config::lock().await;
+        let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+        for acc in &mut config.accounts {
+            if acc.uuid == uuid {
+                *acc = refreshed.clone();
+            }
         }
+        config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
     }
 
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
-    Ok(refreshed)
+    // Return without tokens
+    let mut out = refreshed;
+    out.access_token.clear();
+    out.refresh_token.clear();
+    Ok(out)
 }
