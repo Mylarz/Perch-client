@@ -1,12 +1,12 @@
 // Config Module — manages all persistent launcher configuration
+use crate::auth::{AuthAccount, AuthAccountSummary};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use tokio::io::AsyncWriteExt;
 use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
-use crate::auth::{AuthAccount, AuthAccountSummary};
+use tokio::io::AsyncWriteExt;
 
 static CONFIG_MUTATION_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
@@ -62,7 +62,10 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
         if path.len() > 2048
             || path.chars().any(char::is_control)
             || !path_ref.is_absolute()
-            || !path_ref.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+            || !path_ref
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
         {
             bail!("Custom mod paths must be absolute JAR file paths");
         }
@@ -105,7 +108,8 @@ pub fn validate_app_config_update(config: &AppConfigUpdate) -> Result<()> {
         bail!("Too many cape entries");
     }
     for (account_id, cape_source) in &config.cosmetics.capes {
-        uuid::Uuid::parse_str(account_id).map_err(|_| anyhow::anyhow!("Invalid cape account ID"))?;
+        uuid::Uuid::parse_str(account_id)
+            .map_err(|_| anyhow::anyhow!("Invalid cape account ID"))?;
         if cape_source.len() > 2048 || cape_source.chars().any(char::is_control) {
             bail!("Cape source is too long or contains control characters");
         }
@@ -127,7 +131,11 @@ pub fn validate_app_config_update(config: &AppConfigUpdate) -> Result<()> {
         bail!("Unsupported theme");
     }
     if config.settings.discord_app_id.len() > 32
-        || !config.settings.discord_app_id.chars().all(|ch| ch.is_ascii_digit())
+        || !config
+            .settings
+            .discord_app_id
+            .chars()
+            .all(|ch| ch.is_ascii_digit())
     {
         bail!("Invalid Discord application ID");
     }
@@ -139,9 +147,9 @@ fn validate_component(value: &str, label: &str) -> Result<()> {
         || value.len() > 128
         || value == "."
         || value == ".."
-        || !value.chars().all(|ch| {
-            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+')
-        })
+        || !value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'))
     {
         bail!("Invalid {} path component", label);
     }
@@ -157,7 +165,9 @@ fn validate_keybind(value: &str) -> Result<()> {
     };
     if key.is_empty()
         || key.len() > 48
-        || !key.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+        || !key
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
     {
         bail!("Invalid keybind identifier");
     }
@@ -317,7 +327,9 @@ fn config_path(app: &AppHandle) -> Result<PathBuf> {
 
 pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
     let path = config_path(app)?;
-    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
     tokio::fs::create_dir_all(parent).await?;
     Ok(())
 }
@@ -351,7 +363,9 @@ pub(crate) async fn load_config_unlocked(app: &AppHandle) -> Result<AppConfig> {
 
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
     let path = config_path(app)?;
-    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
     tokio::fs::create_dir_all(parent).await?;
 
     // Store credentials before writing metadata so a keyring failure never
@@ -388,7 +402,11 @@ pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
 pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String> {
     let config = load_config(&app).await.map_err(|e| e.to_string())?;
     Ok(FrontendAppConfig {
-        accounts: config.accounts.iter().map(AuthAccountSummary::from).collect(),
+        accounts: config
+            .accounts
+            .iter()
+            .map(AuthAccountSummary::from)
+            .collect(),
         active_account: config.active_account,
         instances: config.instances,
         java_path: config.java_path,
@@ -401,12 +419,14 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
 pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
     validate_app_config_update(&config).map_err(|error| error.to_string())?;
     let _guard = lock_config_mutations().await;
-    let mut stored = load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
+    let mut stored = load_config_unlocked(&app)
+        .await
+        .map_err(|e| e.to_string())?;
 
     // Never accept account records or credentials from the WebView.
-    stored.active_account = config.active_account.filter(|uuid| {
-        stored.accounts.iter().any(|account| &account.uuid == uuid)
-    });
+    stored.active_account = config
+        .active_account
+        .filter(|uuid| stored.accounts.iter().any(|account| &account.uuid == uuid));
     stored.instances = config.instances;
     stored.java_path = config.java_path;
     stored.cosmetics = config.cosmetics;
@@ -418,7 +438,9 @@ pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<
 #[tauri::command]
 pub async fn cmd_get_mod_config(app: AppHandle, instance_id: String) -> Result<ModConfig, String> {
     let config = load_config(&app).await.map_err(|e| e.to_string())?;
-    config.instances.iter()
+    config
+        .instances
+        .iter()
         .find(|instance| instance.id == instance_id)
         .map(|instance| instance.mods.clone())
         .ok_or_else(|| "Instance not found".to_string())
@@ -431,8 +453,14 @@ pub async fn cmd_save_mod_config(
     mods: ModConfig,
 ) -> Result<(), String> {
     let _guard = lock_config_mutations().await;
-    let mut config = load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
-    let Some(instance) = config.instances.iter_mut().find(|instance| instance.id == instance_id) else {
+    let mut config = load_config_unlocked(&app)
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(instance) = config
+        .instances
+        .iter_mut()
+        .find(|instance| instance.id == instance_id)
+    else {
         return Err("Instance not found".to_string());
     };
     instance.mods = mods;
