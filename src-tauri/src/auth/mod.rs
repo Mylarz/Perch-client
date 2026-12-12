@@ -484,8 +484,9 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
             }
         }
     });
-    *auth_task_slot().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-        Some(task.abort_handle());
+    *auth_task_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(task.abort_handle());
 
     Ok(info)
 }

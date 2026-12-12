@@ -35,11 +35,7 @@ pub struct DownloadProgress {
     pub file: String,
 }
 
-pub async fn download_assets(
-    app: &AppHandle,
-    assets_dir: &Path,
-    index: &AssetIndex,
-) -> Result<()> {
+pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIndex) -> Result<()> {
     let http = Arc::new(
         Client::builder()
             .user_agent("BlossomClient/1.0")
@@ -134,7 +130,9 @@ async fn download_to_file(
         }
     }
 
-    let parent = dest.parent().ok_or_else(|| anyhow::anyhow!("Download path has no parent"))?;
+    let parent = dest
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Download path has no parent"))?;
     tokio::fs::create_dir_all(parent).await?;
     let temp_path = parent.join(format!(".download-{}.tmp", uuid::Uuid::new_v4()));
 
@@ -145,12 +143,19 @@ async fn download_to_file(
         }
         validate_https_url(response.url().as_str())?;
 
-        if response.content_length().is_some_and(|length| length > max_size) {
+        if response
+            .content_length()
+            .is_some_and(|length| length > max_size)
+        {
             bail!("Download exceeds the configured size limit");
         }
         if let (Some(expected), Some(actual)) = (expected_size, response.content_length()) {
             if expected != actual {
-                bail!("Download size mismatch: expected {}, response declares {}", expected, actual);
+                bail!(
+                    "Download size mismatch: expected {}, response declares {}",
+                    expected,
+                    actual
+                );
             }
         }
 
@@ -176,14 +181,22 @@ async fn download_to_file(
 
         if let Some(expected) = expected_size {
             if total_bytes != expected {
-                bail!("Download size mismatch: expected {} bytes, received {}", expected, total_bytes);
+                bail!(
+                    "Download size mismatch: expected {} bytes, received {}",
+                    expected,
+                    total_bytes
+                );
             }
         }
 
         let actual_hash = hex::encode(hasher.finalize());
         if let Some(expected) = expected_hash {
             if actual_hash != expected {
-                bail!("SHA-1 mismatch: expected {}, received {}", expected, actual_hash);
+                bail!(
+                    "SHA-1 mismatch: expected {}, received {}",
+                    expected,
+                    actual_hash
+                );
             }
         }
 
@@ -236,8 +249,29 @@ async fn cached_file_matches(
 }
 
 pub(crate) fn is_allowed_download_host(url: &url::Url) -> bool {
-    const ALLOWED_HOSTS: &[&str] = &["libraries.minecraft.net", "launcher.mojang.com", "launchermeta.mojang.com", "piston-meta.mojang.com", "piston-data.mojang.com", "resources.download.minecraft.net", "cdn.modrinth.com", "meta.fabricmc.net", "maven.fabricmc.net", "maven.minecraftforge.net", "files.minecraftforge.net", "maven.neoforged.net", "maven.quiltmc.org", "meta.quiltmc.org", "repo.maven.apache.org", "repo1.maven.org", "repo.spongepowered.org", "maven.legacyfabric.net", "maven.ornithemc.net"];
-    url.host_str().is_some_and(|host| ALLOWED_HOSTS.contains(&host))
+    const ALLOWED_HOSTS: &[&str] = &[
+        "libraries.minecraft.net",
+        "launcher.mojang.com",
+        "launchermeta.mojang.com",
+        "piston-meta.mojang.com",
+        "piston-data.mojang.com",
+        "resources.download.minecraft.net",
+        "cdn.modrinth.com",
+        "meta.fabricmc.net",
+        "maven.fabricmc.net",
+        "maven.minecraftforge.net",
+        "files.minecraftforge.net",
+        "maven.neoforged.net",
+        "maven.quiltmc.org",
+        "meta.quiltmc.org",
+        "repo.maven.apache.org",
+        "repo1.maven.org",
+        "repo.spongepowered.org",
+        "maven.legacyfabric.net",
+        "maven.ornithemc.net",
+    ];
+    url.host_str()
+        .is_some_and(|host| ALLOWED_HOSTS.contains(&host))
 }
 
 fn validate_https_url(value: &str) -> Result<()> {
@@ -267,11 +301,14 @@ fn emit_progress(
     file: String,
 ) {
     let count = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let _ = app.emit("download_progress", DownloadProgress {
-        downloaded: count,
-        total,
-        file,
-    });
+    let _ = app.emit(
+        "download_progress",
+        DownloadProgress {
+            downloaded: count,
+            total,
+            file,
+        },
+    );
 }
 
 // --- Tauri Commands ---
@@ -280,11 +317,16 @@ fn emit_progress(
 pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, String> {
     if version.is_empty()
         || version.len() > 128
-        || !version.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'))
+        || !version
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'))
     {
         return Err("Invalid asset index version".to_string());
     }
-    let data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
     let assets_dir = data_dir.join("assets");
     let index_file = assets_dir.join("indexes").join(format!("{}.json", version));
     Ok(index_file.exists())
