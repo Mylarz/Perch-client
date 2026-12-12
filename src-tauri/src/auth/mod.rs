@@ -400,6 +400,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let app_clone = app.clone();
     let http_clone = http.clone();
     tauri::async_runtime::spawn(async move {
+        let mut cancel_flow = cancel_receiver.clone();
         match AuthManager::poll_device_auth(
             &http_clone,
             &device_code,
@@ -411,8 +412,17 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
         {
             Ok((ms_access, ms_refresh)) => {
                 tracing::info!("Completing Microsoft/Minecraft authentication flow...");
-                match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
+                let auth_result = tokio::select! {
+                    result = AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh) => result,
+                    _ = wait_for_auth_cancel(cancel_flow.clone()) => Err(anyhow!("Authentication cancelled")),
+                };
+                match auth_result {
                     Ok(account) => {
+                        if *cancel_flow.borrow() {
+                            let _ = app_clone.emit("auth_error", "Login cancelled");
+                            AUTH_ACTIVE.store(false, Ordering::SeqCst);
+                            return;
+                        }
                         let _guard = config::lock_config_mutations().await;
                         let mut stored = match config::load_config(&app_clone).await {
                             Ok(config) => config,
@@ -604,6 +614,17 @@ mod account_state_tests {
 
         assert!(!remove_account_from_config(&mut config, "missing"));
         assert_eq!(config.active_account.as_deref(), Some("known"));
+    }
+}
+
+async fn wait_for_auth_cancel(mut receiver: watch::Receiver<bool>) {
+    loop {
+        if *receiver.borrow() {
+            return;
+        }
+        if receiver.changed().await.is_err() {
+            return;
+        }
     }
 }
 
