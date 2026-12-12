@@ -516,3 +516,12 @@ This section maps security guidance to the current master source. It records con
 - [~] Toast messages render as text rather than HTML.
 - [ ] The remaining dependency audit, capability/command authorization review, adversarial tests, and Windows runtime verification are still open. Source review alone is not a security sign-off.
 - [ ] PR #18 is the consolidated review target. Its complete CI/build/test validation has not run yet.
+
+
+### Tauri IPC authorization hardening — 2026-12-12
+
+- [~] Added a single `main` capability with only core APIs, the file-dialog open permission, and the explicit application-command permission set.
+- [~] Added an application command manifest allow-list. New Rust commands are not exposed automatically; they must be deliberately added to the allow-list and permission file.
+- [~] Removed unused shell, filesystem, and notification plugin registration from the runtime builder. The frontend only declares and uses the dialog plugin.
+- [~] Disabled the global `window.__TAURI__` injection. The frontend uses imported Tauri APIs.
+- [ ] Generated ACL schema, production WebView invocation behavior, and plugin permission behavior still require a Windows build and adversarial tests.
