@@ -225,7 +225,7 @@ impl GameLauncher {
         let _ = app.emit("launch_status", "Resolving version manifest...");
 
         // ── 1. Resolve version profile ────────────────────────────────────────
-        let mut version_profile =
+        let version_profile =
             Self::resolve_version_profile(&http, &app, &data_dir, &instance).await?;
 
         // ── 2. Download libraries ─────────────────────────────────────────────
@@ -436,7 +436,7 @@ impl GameLauncher {
 
     async fn resolve_version_profile(
         http: &Client,
-        app: &AppHandle,
+        _app: &AppHandle,
         data_dir: &Path,
         instance: &Instance,
     ) -> Result<VersionProfile> {
