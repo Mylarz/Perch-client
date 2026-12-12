@@ -995,11 +995,60 @@ impl GameLauncher {
         java::download_java(app, required_version).await
     }
 
-    fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
+    fn build_argument_replacements(
+        profile: &VersionProfile,
+        account: &crate::auth::AuthAccount,
+        game_dir: &Path,
+        assets_dir: &Path,
+        natives_dir: &Path,
+        asset_index_name: &str,
+        libraries_dir: &Path,
+        classpath: &str,
+        classpath_separator: &str,
+    ) -> HashMap<&'static str, String> {
+        let game_assets = assets_dir.join("virtual").join("legacy");
+        [
+            (concat!("$", "{auth_player_name}"), account.username.clone()),
+            (concat!("$", "{version_name}"), profile.id.clone()),
+            (concat!("$", "{game_directory}"), game_dir.to_string_lossy().to_string()),
+            (concat!("$", "{assets_root}"), assets_dir.to_string_lossy().to_string()),
+            (concat!("$", "{assets_index_name}"), asset_index_name.to_string()),
+            (concat!("$", "{game_assets}"), game_assets.to_string_lossy().to_string()),
+            (concat!("$", "{auth_uuid}"), account.uuid.clone()),
+            (concat!("$", "{auth_access_token}"), account.access_token.clone()),
+            (concat!("$", "{auth_session}"), account.access_token.clone()),
+            (concat!("$", "{auth_xuid}"), account.xuid.clone()),
+            (concat!("$", "{user_type}"), "msa".to_string()),
+            (concat!("$", "{user_properties}"), "{}".to_string()),
+            (concat!("$", "{clientid}"), String::new()),
+            (concat!("$", "{version_type}"), "release".to_string()),
+            (concat!("$", "{natives_directory}"), natives_dir.to_string_lossy().to_string()),
+            (concat!("$", "{library_directory}"), libraries_dir.to_string_lossy().to_string()),
+            (concat!("$", "{classpath}"), classpath.to_string()),
+            (concat!("$", "{classpath_separator}"), classpath_separator.to_string()),
+            (concat!("$", "{launcher_name}"), "PerchClient".to_string()),
+            (concat!("$", "{launcher_version}"), "1.0.0".to_string()),
+            (concat!("$", "{resolution_width}"), "854".to_string()),
+            (concat!("$", "{resolution_height}"), "480".to_string()),
+            (concat!("$", "{quickPlayPath}"), String::new()),
+            (concat!("$", "{quickPlaySingleplayer}"), String::new()),
+            (concat!("$", "{quickPlayMultiplayer}"), String::new()),
+            (concat!("$", "{quickPlayRealms}"), String::new()),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn build_jvm_args(
+        profile: &VersionProfile,
+        memory_mb: u32,
+        extra_args: &Option<String>,
+        replacements: &HashMap<&str, String>,
+        features: &HashMap<String, bool>,
+    ) -> Result<Vec<String>> {
         let mut args = vec![
             format!("-Xms{}M", memory_mb / 2),
             format!("-Xmx{}M", memory_mb),
-            // ── Aikar's JVM Flags ──────────────────────────────────────────────
             "-XX:+UseG1GC".to_string(),
             "-XX:+ParallelRefProcEnabled".to_string(),
             "-XX:MaxGCPauseMillis=200".to_string(),
@@ -1020,73 +1069,91 @@ impl GameLauncher {
             "-XX:MaxTenuringThreshold=1".to_string(),
             "-Dusing.aikars.flags=https://mcflags.emc.gs".to_string(),
             "-Daikars.new.flags=true".to_string(),
-            // ── Java 21 / Blossom performance extras ──────────────────────────
-            // G1GC string deduplication — saves RAM on servers with lots of chat
             "-XX:+UseStringDeduplication".to_string(),
-            // Increase thread stack size — prevents stack overflows with deep mod chains
             "-Xss1M".to_string(),
-            // Consistent UTF-8 encoding across all locales
             "-Dfile.encoding=UTF-8".to_string(),
-            // Prevent log4j JNDI lookups (log4shell safety + skips lookup overhead)
             "-Dlog4j2.formatMsgNoLookups=true".to_string(),
-            // Disable remote class loading (security + avoids DNS lookups)
             "-Djava.rmi.server.useCodebaseOnly=true".to_string(),
         ];
 
-        if let Some(extra) = extra_args {
-            for arg in extra.split_whitespace() {
-                args.push(arg.to_string());
+        if let Some(arguments) = &profile.arguments {
+            if let Some(jvm) = &arguments.jvm {
+                args.extend(Self::resolve_argument_values(jvm, replacements, features)?);
             }
         }
 
-        args
+        if let Some(extra) = extra_args {
+            args.extend(parse_quoted_args(extra)?);
+        }
+
+        Ok(args)
     }
 
     fn build_game_args(
         profile: &VersionProfile,
-        account: &crate::auth::AuthAccount,
-        game_dir: &Path,
-        assets_dir: &Path,
-        natives_dir: &Path,
-        asset_index_name: &str,
-    ) -> Vec<String> {
-        let replacements: HashMap<&str, String> = [
-            ("${auth_player_name}", account.username.clone()),
-            ("${version_name}", profile.id.clone()),
-            ("${game_directory}", game_dir.to_string_lossy().to_string()),
-            ("${assets_root}", assets_dir.to_string_lossy().to_string()),
-            ("${assets_index_name}", asset_index_name.to_string()),
-            ("${auth_uuid}", account.uuid.clone()),
-            ("${auth_access_token}", account.access_token.clone()),
-            ("${user_type}", "msa".to_string()),
-            ("${version_type}", "release".to_string()),
-            ("${natives_directory}", natives_dir.to_string_lossy().to_string()),
-            ("${launcher_name}", "BlossomClient".to_string()),
-            ("${launcher_version}", "1.0.0".to_string()),
-        ]
-        .into_iter()
-        .collect();
-
-        let mut args = Vec::new();
-
+        replacements: &HashMap<&str, String>,
+        features: &HashMap<String, bool>,
+    ) -> Result<Vec<String>> {
         if let Some(arguments) = &profile.arguments {
             if let Some(game) = &arguments.game {
-                for arg in game {
-                    match arg {
-                        serde_json::Value::String(s) => {
-                            args.push(Self::replace_vars(s, &replacements));
-                        }
-                        _ => {} // Skip conditional args for now
-                    }
-                }
-            }
-        } else if let Some(mc_args) = &profile.minecraft_arguments {
-            for part in mc_args.split_whitespace() {
-                args.push(Self::replace_vars(part, &replacements));
+                return Self::resolve_argument_values(game, replacements, features);
             }
         }
 
-        args
+        if let Some(mc_args) = &profile.minecraft_arguments {
+            return Ok(parse_quoted_args(mc_args)?
+                .iter()
+                .map(|arg| Self::replace_vars(arg, replacements))
+                .collect());
+        }
+
+        Ok(Vec::new())
+    }
+
+    fn resolve_argument_values(
+        arguments: &[serde_json::Value],
+        replacements: &HashMap<&str, String>,
+        features: &HashMap<String, bool>,
+    ) -> Result<Vec<String>> {
+        let mut resolved = Vec::new();
+
+        for argument in arguments {
+            match argument {
+                serde_json::Value::String(value) => {
+                    resolved.push(Self::replace_vars(value, replacements));
+                }
+                serde_json::Value::Object(object) => {
+                    let allowed = if let Some(rules_value) = object.get("rules") {
+                        let rules: Vec<LibraryRule> = serde_json::from_value(rules_value.clone())?;
+                        Self::rules_allow(&rules, features)
+                    } else {
+                        true
+                    };
+                    if !allowed {
+                        continue;
+                    }
+
+                    let value = object.get("value")
+                        .ok_or_else(|| anyhow!("Mojang argument object is missing value"))?;
+                    match value {
+                        serde_json::Value::String(value) => {
+                            resolved.push(Self::replace_vars(value, replacements));
+                        }
+                        serde_json::Value::Array(values) => {
+                            for value in values {
+                                let value = value.as_str()
+                                    .ok_or_else(|| anyhow!("Mojang argument value must be a string"))?;
+                                resolved.push(Self::replace_vars(value, replacements));
+                            }
+                        }
+                        _ => bail!("Unsupported Mojang argument value type"),
+                    }
+                }
+                _ => bail!("Unsupported Mojang argument entry type"),
+            }
+        }
+
+        Ok(resolved)
     }
 
     fn replace_vars(s: &str, vars: &HashMap<&str, String>) -> String {
