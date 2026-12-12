@@ -365,12 +365,12 @@ This section maps security guidance to the current master source. It records con
 
 ### Threat classes reviewed but not confirmed as exploitable
 
-- **Archive extraction / Zip Slip:** no application-side archive extraction routine was identified in the inspected tracked source. Do not record a Zip Slip vulnerability as present. Reassess if archive extraction is added or delegated to a new library.
+- **Archive extraction / Zip Slip:** Java ZIP extraction now pre-validates entry destinations and rejects symlink entries before extraction. Windows adversarial archive tests remain required.
 - **Shell/command injection:** the launcher starts Java as a process and builds argument vectors; the inspected launch path uses whitespace splitting for custom JVM arguments, which breaks quoting but is not itself shell execution. No confirmed attacker-controlled shell command injection was found. Keep command construction free of shell interpreters and validate executable paths.
-- **General path traversal:** the Modrinth filename path issue above is confirmed as missing validation. Other path joins in the launcher should still be tested with traversal, absolute paths, symlinks, and Windows drive/UNC forms before claiming the entire app is safe.
+- **General path traversal:** Modrinth cache paths are hash-derived; launcher instance IDs, version IDs, Maven coordinates, and library artifact paths are validated. Custom `game_dir` behavior and remaining joins still require Windows drive/UNC/symlink tests.
 - **Java/Fabric mod runtime:** source review did not establish a remote code execution flaw in the mod. A malicious installed Minecraft mod already runs with the user's game-process permissions; treat third-party mod installation as a software trust decision and display publisher/file/hash information.
-- **Tauri command authorization:** commands are registered in src-tauri/src/lib.rs; a complete capability/permission review and adversarial WebView navigation test are still required. Do not assume a command is protected merely because it is implemented in Rust.
-- **Update authenticity:** no functioning auto-updater was found in the inspected project. Release signing and future updater signature verification remain requirements before shipping automatic updates.
+- **Tauri command authorization:** the consolidated branch adds a single main-window capability, an explicit application-command allow-list, and removes unused plugin registration/global Tauri injection. Production WebView invocation and navigation tests remain required.
+- **Update authenticity:** the release workflow now creates and verifies a signed GitHub artifact attestation for the installer. No automatic updater is present, so updater signature verification remains a future requirement.
 - **Local secrets and logs:** no secret printed in CI logs was confirmed from the inspected workflow source. Runtime log contents, Windows file ACLs, crash dumps, backups, and actual installed config permissions have not been tested.
 
 ### Priority order
@@ -548,3 +548,11 @@ This section maps security guidance to the current master source. It records con
 - [~] Modrinth search/version clients now use explicit connect/total timeouts and reject non-success HTTP responses before parsing.
 - [~] Version manifest retrieval now rejects non-success HTTP responses. The Tauri bundle config has one explicit NSIS target entry instead of duplicate keys.
 - [ ] Verify OAuth cancellation races, all endpoint error payloads, and Tauri capability generation in Windows CI.
+
+
+### Modrinth API hardening — 2026-12-12
+
+- [~] Search inputs, Minecraft versions, loaders, project IDs, and pagination offsets are validated before API requests.
+- [~] Modrinth API requests use URL query-pair encoding, bounded JSON responses, HTTPS host checks, status validation, no redirects, and request timeouts.
+- [~] Mod downloads are limited to the approved HTTPS CDN, bounded to 200 MiB, streamed to a unique temporary file, and SHA-1 verified before cache replacement.
+- [ ] Rust tests and live Modrinth API compatibility tests remain unexecuted.
