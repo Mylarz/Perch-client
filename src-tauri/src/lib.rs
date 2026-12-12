@@ -119,6 +119,7 @@ pub fn run() {
             // Modrinth commands
             modrinth::cmd_search_modrinth,
             modrinth::cmd_get_mod_versions,
+            modrinth::cmd_get_modrinth_version,
             modrinth::cmd_download_mod_file,
             // Window commands
             cmd_minimize_window,
