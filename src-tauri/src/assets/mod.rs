@@ -101,14 +101,33 @@ pub async fn download_file_with_hash(
     dest: &Path,
     expected_hash: Option<&str>,
 ) -> Result<()> {
+    download_file_with_metadata(
+        http,
+        url,
+        dest,
+        None,
+        expected_hash,
+        MAX_GENERIC_DOWNLOAD_BYTES,
+    )
+    .await
+}
+
+pub async fn download_file_with_metadata(
+    http: &Client,
+    url: &str,
+    dest: &Path,
+    expected_size: Option<u64>,
+    expected_hash: Option<&str>,
+    max_size: u64,
+) -> Result<()> {
     let normalized_hash = expected_hash.map(normalize_sha1).transpose()?;
     download_to_file(
         http,
         url,
         dest,
-        None,
+        expected_size,
         normalized_hash.as_deref(),
-        MAX_GENERIC_DOWNLOAD_BYTES,
+        max_size,
     )
     .await
 }
