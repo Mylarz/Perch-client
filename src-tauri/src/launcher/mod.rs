@@ -16,6 +16,7 @@ use crate::java;
 // ─── Mojang API Types ────────────────────────────────────────────────────────
 
 const VERSION_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+const MAX_VERSION_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 const FABRIC_LOADER_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_PROFILE_URL: &str =
     "https://meta.fabricmc.net/v2/versions/loader/{MC}/{LOADER}/profile/json";
@@ -1000,15 +1001,43 @@ pub async fn cmd_launch_game(app: AppHandle, opts: LaunchOptions) -> Result<(), 
 pub async fn cmd_get_versions() -> Result<VersionManifest, String> {
     let http = Client::builder()
         .user_agent("BlossomClient/1.0")
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|e| e.to_string())?;
-    http.get(VERSION_MANIFEST)
+        .map_err(|error| error.to_string())?;
+
+    let mut response = http
+        .get(VERSION_MANIFEST)
         .send()
         .await
-        .map_err(|e| e.to_string())?
-        .json::<VersionManifest>()
-        .await
-        .map_err(|e| e.to_string())
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?;
+
+    if !crate::assets::is_allowed_download_host(response.url()) {
+        return Err("Mojang version manifest resolved to an unapproved host".to_string());
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_VERSION_MANIFEST_BYTES)
+    {
+        return Err("Mojang version manifest exceeds the size limit".to_string());
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        let new_len = bytes
+            .len()
+            .checked_add(chunk.len())
+            .ok_or_else(|| "Version manifest size overflow".to_string())?;
+        if new_len as u64 > MAX_VERSION_MANIFEST_BYTES {
+            return Err("Mojang version manifest exceeds the size limit".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
