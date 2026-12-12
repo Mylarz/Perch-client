@@ -1,2 +1,12 @@
 @echo off
-"C:\Users\nikla\.gradle\wrapper\dists\gradle-9.2.0-bin\11i5gvueggl8a5cioxuftxrik\gradle-9.2.0\bin\gradle.bat" %*
+setlocal
+
+where gradle >nul 2>nul
+if errorlevel 1 (
+  echo Gradle 9.2.0 was not found on PATH.
+  echo Install Gradle or use the repository build command: npm run build:mod
+  exit /b 1
+)
+
+gradle %*
+exit /b %ERRORLEVEL%
