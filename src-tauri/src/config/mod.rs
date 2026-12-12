@@ -1,9 +1,157 @@
 // Config Module — manages all persistent launcher configuration
-use anyhow::Result;
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use crate::auth::{AuthAccount, AuthAccountSummary};
+
+const MAX_INSTANCES: usize = 64;
+const MAX_CUSTOM_MODS_PER_INSTANCE: usize = 128;
+
+pub fn validate_instance(instance: &Instance) -> Result<()> {
+    uuid::Uuid::parse_str(&instance.id).map_err(|_| anyhow::anyhow!("Invalid instance ID"))?;
+
+    if instance.name.trim().is_empty()
+        || instance.name.chars().count() > 64
+        || instance.name.chars().any(char::is_control)
+    {
+        bail!("Instance name must contain 1 to 64 printable characters");
+    }
+
+    validate_component(&instance.version, "Minecraft version")?;
+    if let Some(loader_version) = &instance.loader_version {
+        validate_component(loader_version, "loader version")?;
+    }
+
+    if !(512..=131_072).contains(&instance.memory_mb) {
+        bail!("Instance RAM must be between 512 MiB and 128 GiB");
+    }
+
+    if let Some(java_args) = &instance.java_args {
+        if java_args.len() > 4096 || java_args.chars().any(char::is_control) {
+            bail!("Java arguments are too long or contain control characters");
+        }
+    }
+
+    if let Some(game_dir) = &instance.game_dir {
+        if game_dir.len() > 2048
+            || game_dir.chars().any(char::is_control)
+            || !Path::new(game_dir).is_absolute()
+        {
+            bail!("Custom game directory must be an absolute path");
+        }
+    }
+
+    if instance.custom_mods.len() > MAX_CUSTOM_MODS_PER_INSTANCE {
+        bail!("Too many custom mod files");
+    }
+    for path in &instance.custom_mods {
+        let path_ref = Path::new(path);
+        if path.len() > 2048
+            || path.chars().any(char::is_control)
+            || !path_ref.is_absolute()
+            || !path_ref.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+        {
+            bail!("Custom mod paths must be absolute JAR file paths");
+        }
+    }
+
+    validate_keybind(&instance.keybinds.free_camera)?;
+    validate_keybind(&instance.keybinds.fullbright)?;
+    validate_keybind(&instance.keybinds.combo_counter_reset)?;
+    Ok(())
+}
+
+pub fn validate_instances(instances: &[Instance]) -> Result<()> {
+    if instances.len() > MAX_INSTANCES {
+        bail!("Too many launcher instances");
+    }
+
+    let mut ids = HashSet::with_capacity(instances.len());
+    for instance in instances {
+        validate_instance(instance)?;
+        if !ids.insert(instance.id.as_str()) {
+            bail!("Duplicate instance ID");
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_app_config_update(config: &AppConfigUpdate) -> Result<()> {
+    validate_instances(&config.instances)?;
+
+    if let Some(java_path) = &config.java_path {
+        if java_path.len() > 2048
+            || java_path.chars().any(char::is_control)
+            || !Path::new(java_path).is_absolute()
+        {
+            bail!("Java executable path must be absolute");
+        }
+    }
+
+    if config.cosmetics.capes.len() > 64 {
+        bail!("Too many cape entries");
+    }
+    for (account_id, cape_source) in &config.cosmetics.capes {
+        uuid::Uuid::parse_str(account_id).map_err(|_| anyhow::anyhow!("Invalid cape account ID"))?;
+        if cape_source.len() > 2048 || cape_source.chars().any(char::is_control) {
+            bail!("Cape source is too long or contains control characters");
+        }
+        if cape_source.contains("://") {
+            let url = url::Url::parse(cape_source)?;
+            if url.scheme() != "https"
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                bail!("Remote cape sources must use HTTPS");
+            }
+        } else if !Path::new(cape_source).is_absolute() {
+            bail!("Local cape sources must be absolute paths");
+        }
+    }
+
+    if config.settings.theme != "default" {
+        bail!("Unsupported theme");
+    }
+    if config.settings.discord_app_id.len() > 32
+        || !config.settings.discord_app_id.chars().all(|ch| ch.is_ascii_digit())
+    {
+        bail!("Invalid Discord application ID");
+    }
+    Ok(())
+}
+
+fn validate_component(value: &str, label: &str) -> Result<()> {
+    if value.is_empty()
+        || value.len() > 128
+        || value == "."
+        || value == ".."
+        || !value.chars().all(|ch| {
+            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+')
+        })
+    {
+        bail!("Invalid {} path component", label);
+    }
+    Ok(())
+}
+
+fn validate_keybind(value: &str) -> Result<()> {
+    let Some(key) = value
+        .strip_prefix("key.keyboard.")
+        .or_else(|| value.strip_prefix("key.mouse."))
+    else {
+        bail!("Invalid keybind identifier");
+    };
+    if key.is_empty()
+        || key.len() > 48
+        || !key.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+    {
+        bail!("Invalid keybind identifier");
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
@@ -200,6 +348,7 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
 
 #[tauri::command]
 pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
+    validate_app_config_update(&config).map_err(|error| error.to_string())?;
     let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
 
     // Never accept account records or credentials from the WebView.
@@ -262,5 +411,48 @@ mod security_tests {
         });
 
         assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
+    }
+}
+
+#[cfg(test)]
+mod instance_validation_tests {
+    use super::*;
+
+    #[test]
+    fn default_instance_passes_validation() {
+        assert!(validate_instance(&Instance::default()).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_ids_versions_and_memory() {
+        let mut instance = Instance::default();
+        instance.id = "../outside".to_string();
+        assert!(validate_instance(&instance).is_err());
+
+        let mut instance = Instance::default();
+        instance.version = "../outside".to_string();
+        assert!(validate_instance(&instance).is_err());
+
+        let mut instance = Instance::default();
+        instance.memory_mb = 128;
+        assert!(validate_instance(&instance).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_keybinds_and_custom_mod_paths() {
+        let mut instance = Instance::default();
+        instance.keybinds.free_camera = "../../command".to_string();
+        assert!(validate_instance(&instance).is_err());
+
+        let mut instance = Instance::default();
+        instance.custom_mods = vec!["relative/mod.jar".to_string()];
+        assert!(validate_instance(&instance).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_instance_ids() {
+        let first = Instance::default();
+        let second = first.clone();
+        assert!(validate_instances(&[first, second]).is_err());
     }
 }
