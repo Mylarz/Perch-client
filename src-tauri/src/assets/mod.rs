@@ -1,16 +1,21 @@
-// Asset Download Module — multithreaded, SHA1-verified
-use anyhow::Result;
+// Asset Download Module — bounded, atomic, SHA1-verified downloads
+use anyhow::{bail, Result};
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 
 const MOJANG_RESOURCES: &str = "https://resources.download.minecraft.net";
 const MAX_CONCURRENT: usize = 16;
+const MAX_ASSET_BYTES: u64 = 100 * 1024 * 1024;
+const MAX_GENERIC_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetObject {
@@ -38,82 +43,54 @@ pub async fn download_assets(
     let http = Arc::new(
         Client::builder()
             .user_agent("BlossomClient/1.0")
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(DOWNLOAD_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .build()?,
     );
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
     let total = index.objects.len() as u64;
     let downloaded = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let mut handles = Vec::with_capacity(index.objects.len());
 
-    let mut handles = Vec::new();
+    for (name, object) in &index.objects {
+        let hash = normalize_sha1(&object.hash)?;
+        if object.size > MAX_ASSET_BYTES {
+            bail!("Asset {} exceeds the 100 MiB size limit", name);
+        }
 
-    for (name, obj) in &index.objects {
         let http = http.clone();
         let sem = semaphore.clone();
         let assets_dir = assets_dir.to_path_buf();
-        let hash = obj.hash.clone();
-        let size = obj.size;
+        let size = object.size;
         let name = name.clone();
         let app = app.clone();
         let downloaded = downloaded.clone();
 
-        let handle = tokio::spawn(async move {
-            let _permit = sem.acquire().await.unwrap();
+        handles.push(tokio::spawn(async move {
+            let _permit = sem.acquire_owned().await?;
             let prefix = &hash[..2];
             let file_path = assets_dir.join("objects").join(prefix).join(&hash);
 
-            // Skip if already exists with correct hash
-            if file_path.exists() {
-                if let Ok(data) = tokio::fs::read(&file_path).await {
-                    let mut hasher = Sha1::new();
-                    hasher.update(&data);
-                    let computed = hex::encode(hasher.finalize());
-                    if computed == hash {
-                        let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                        let _ = app.emit("download_progress", DownloadProgress {
-                            downloaded: n,
-                            total,
-                            file: name.clone(),
-                        });
-                        return Ok::<(), anyhow::Error>(());
-                    }
-                }
-            }
-
-            // Ensure directory exists
-            if let Some(parent) = file_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
+            if cached_file_matches(&file_path, &hash, size, MAX_ASSET_BYTES).await? {
+                emit_progress(&app, &downloaded, total, name);
+                return Ok::<(), anyhow::Error>(());
             }
 
             let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
-            let response = http.get(&url).send().await?;
-            let bytes = response.bytes().await?;
+            download_to_file(
+                &http,
+                &url,
+                &file_path,
+                Some(size),
+                Some(&hash),
+                MAX_ASSET_BYTES,
+            )
+            .await?;
 
-            // Verify hash
-            let mut hasher = Sha1::new();
-            hasher.update(&bytes);
-            let computed = hex::encode(hasher.finalize());
-            if computed != hash {
-                return Err(anyhow::anyhow!(
-                    "Hash mismatch for {}: expected {} got {}",
-                    name,
-                    hash,
-                    computed
-                ));
-            }
-
-            tokio::fs::write(&file_path, &bytes).await?;
-
-            let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            let _ = app.emit("download_progress", DownloadProgress {
-                downloaded: n,
-                total,
-                file: name,
-            });
-
+            emit_progress(&app, &downloaded, total, name);
             Ok(())
-        });
-
-        handles.push(handle);
+        }));
     }
 
     for handle in handles {
@@ -129,53 +106,199 @@ pub async fn download_file_with_hash(
     dest: &Path,
     expected_hash: Option<&str>,
 ) -> Result<()> {
-    if let Some(parent) = dest.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
+    let normalized_hash = expected_hash.map(normalize_sha1).transpose()?;
+    download_to_file(
+        http,
+        url,
+        dest,
+        None,
+        normalized_hash.as_deref(),
+        MAX_GENERIC_DOWNLOAD_BYTES,
+    )
+    .await
+}
 
-    // Check cache
-    if dest.exists() {
-        if let Some(hash) = expected_hash {
-            let data = tokio::fs::read(dest).await?;
-            let mut hasher = Sha1::new();
-            hasher.update(&data);
-            let computed = hex::encode(hasher.finalize());
-            if computed == hash {
-                return Ok(());
-            }
-        } else {
-            return Ok(());
-        }
+async fn download_to_file(
+    http: &Client,
+    url: &str,
+    dest: &Path,
+    expected_size: Option<u64>,
+    expected_hash: Option<&str>,
+    max_size: u64,
+) -> Result<()> {
+    validate_https_url(url)?;
+    if expected_size.is_some_and(|size| size > max_size) {
+        bail!("Download exceeds the configured size limit");
     }
-
-    let response = http.get(url).send().await?;
-    let bytes = response.bytes().await?;
 
     if let Some(hash) = expected_hash {
-        let mut hasher = Sha1::new();
-        hasher.update(&bytes);
-        let computed = hex::encode(hasher.finalize());
-        if computed != hash {
-            return Err(anyhow::anyhow!(
-                "Hash mismatch for {}: expected {} got {}",
-                url,
-                hash,
-                computed
-            ));
+        if let Some(size) = expected_size {
+            if cached_file_matches(dest, hash, size, max_size).await? {
+                return Ok(());
+            }
         }
     }
 
-    tokio::fs::write(dest, &bytes).await?;
+    let parent = dest.parent().ok_or_else(|| anyhow::anyhow!("Download path has no parent"))?;
+    tokio::fs::create_dir_all(parent).await?;
+    let temp_path = parent.join(format!(".download-{}.tmp", uuid::Uuid::new_v4()));
+
+    let operation = async {
+        let response = http.get(url).send().await?.error_for_status()?;
+        if !response.status().is_success() {
+            bail!("Download returned HTTP {}", response.status());
+        }
+        validate_https_url(response.url().as_str())?;
+
+        if response.content_length().is_some_and(|length| length > max_size) {
+            bail!("Download exceeds the configured size limit");
+        }
+        if let (Some(expected), Some(actual)) = (expected_size, response.content_length()) {
+            if expected != actual {
+                bail!("Download size mismatch: expected {}, response declares {}", expected, actual);
+            }
+        }
+
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .await?;
+
+        let mut stream = response.bytes_stream();
+        let mut hasher = Sha1::new();
+        let mut total_bytes = 0u64;
+
+        while let Some(chunk_result) = stream.next().await {
+            let chunk = chunk_result?;
+            total_bytes = total_bytes.saturating_add(chunk.len() as u64);
+            if total_bytes > max_size || expected_size.is_some_and(|size| total_bytes > size) {
+                bail!("Download exceeded its permitted size");
+            }
+            hasher.update(&chunk);
+            file.write_all(&chunk).await?;
+        }
+
+        if let Some(expected) = expected_size {
+            if total_bytes != expected {
+                bail!("Download size mismatch: expected {} bytes, received {}", expected, total_bytes);
+            }
+        }
+
+        let actual_hash = hex::encode(hasher.finalize());
+        if let Some(expected) = expected_hash {
+            if actual_hash != expected {
+                bail!("SHA-1 mismatch: expected {}, received {}", expected, actual_hash);
+            }
+        }
+
+        file.sync_all().await?;
+        drop(file);
+
+        if tokio::fs::symlink_metadata(dest).await.is_ok() {
+            tokio::fs::remove_file(dest).await?;
+        }
+        tokio::fs::rename(&temp_path, dest).await?;
+        Ok::<(), anyhow::Error>(())
+    };
+
+    match tokio::time::timeout(DOWNLOAD_TIMEOUT, operation).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            Err(error)
+        }
+        Err(_) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            bail!("Download timed out");
+        }
+    }
+}
+
+async fn cached_file_matches(
+    path: &Path,
+    expected_hash: &str,
+    expected_size: u64,
+    max_size: u64,
+) -> Result<bool> {
+    let metadata = match tokio::fs::symlink_metadata(path).await {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+
+    if !metadata.file_type().is_file()
+        || metadata.len() != expected_size
+        || metadata.len() > max_size
+    {
+        return Ok(false);
+    }
+
+    let data = tokio::fs::read(path).await?;
+    let mut hasher = Sha1::new();
+    hasher.update(&data);
+    Ok(hex::encode(hasher.finalize()) == expected_hash)
+}
+
+fn validate_https_url(value: &str) -> Result<()> {
+    let url = url::Url::parse(value)?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        bail!("Only valid HTTPS download URLs are allowed");
+    }
     Ok(())
+}
+
+fn normalize_sha1(value: &str) -> Result<String> {
+    if value.len() != 40 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        bail!("Invalid SHA-1 hash in asset metadata");
+    }
+    Ok(value.to_ascii_lowercase())
+}
+
+fn emit_progress(
+    app: &AppHandle,
+    downloaded: &std::sync::atomic::AtomicU64,
+    total: u64,
+    file: String,
+) {
+    let count = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let _ = app.emit("download_progress", DownloadProgress {
+        downloaded: count,
+        total,
+        file,
+    });
 }
 
 // --- Tauri Commands ---
 
 #[tauri::command]
 pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, String> {
-    // Returns true if assets are cached
-    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
     let assets_dir = data_dir.join("assets");
     let index_file = assets_dir.join("indexes").join(format!("{}.json", version));
     Ok(index_file.exists())
+}
+
+#[cfg(test)]
+mod download_validation_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_malformed_sha1_before_prefix_slicing() {
+        assert!(normalize_sha1("0").is_err());
+        assert!(normalize_sha1("xyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzx").is_err());
+        assert!(normalize_sha1("0123456789abcdef0123456789abcdef01234567").is_ok());
+    }
+
+    #[test]
+    fn requires_https_download_urls() {
+        assert!(validate_https_url("https://resources.download.minecraft.net/aa/hash").is_ok());
+        assert!(validate_https_url("http://resources.download.minecraft.net/aa/hash").is_err());
+        assert!(validate_https_url("file:///C:/Windows/win.ini").is_err());
+        assert!(validate_https_url("https://user:pass@example.com/file").is_err());
+    }
 }
