@@ -367,7 +367,7 @@ This section maps security guidance to the current master source. It records con
 
 - **Archive extraction / Zip Slip:** no application-side archive extraction routine was identified in the inspected tracked source. Do not record a Zip Slip vulnerability as present. Reassess if archive extraction is added or delegated to a new library.
 - **Shell/command injection:** the launcher starts Java as a process and builds argument vectors; the inspected launch path uses whitespace splitting for custom JVM arguments, which breaks quoting but is not itself shell execution. No confirmed attacker-controlled shell command injection was found. Keep command construction free of shell interpreters and validate executable paths.
-- **General path traversal:** the Modrinth filename path issue above is confirmed as missing validation. Other path joins in the launcher should still be tested with traversal, absolute paths, symlinks, and Windows drive/UNC forms before claiming the entire app is safe.
+- **General path traversal:** Modrinth cache paths are now hash-derived and validated. Launcher library artifact paths, Maven coordinates, instance UUIDs, Minecraft version IDs, Fabric loader IDs, and version profile IDs now receive component/relative-path validation on `security/library-path-validation`. Custom `game_dir` behavior and remaining path joins still require review and Windows tests.
 - **Java/Fabric mod runtime:** source review did not establish a remote code execution flaw in the mod. A malicious installed Minecraft mod already runs with the user's game-process permissions; treat third-party mod installation as a software trust decision and display publisher/file/hash information.
 - **Tauri command authorization:** commands are registered in src-tauri/src/lib.rs; a complete capability/permission review and adversarial WebView navigation test are still required. Do not assume a command is protected merely because it is implemented in Rust.
 - **Update authenticity:** no functioning auto-updater was found in the inspected project. Release signing and future updater signature verification remain requirements before shipping automatic updates.
@@ -511,3 +511,14 @@ This section maps security guidance to the current master source. It records con
 - [x] Add request timeouts and restrict launcher redirects to HTTPS, with a five-redirect maximum.
 - [x] Add Rust tests for malformed hashes and non-HTTPS URLs.
 - Validation: source-level review completed. Rust tests and full Minecraft asset/library/game JAR download tests have not been executed.
+
+### Remediation progress — security/library-path-validation
+
+- [x] Require instance IDs to parse as UUIDs before using them in the default game directory path.
+- [x] Validate Minecraft version IDs and Fabric loader version IDs before using them in URLs or filesystem paths.
+- [x] Validate version profile IDs before constructing client JAR paths.
+- [x] Validate Mojang artifact paths as relative paths with no empty, dot, parent, drive, backslash, control, or invalid filename components.
+- [x] Parse Maven coordinates into validated group/artifact/version/classifier/extension components before constructing library paths.
+- [x] Add Rust unit tests for invalid UUIDs, traversal/absolute library paths, and malformed Maven coordinates.
+- [ ] Review custom `game_dir` behavior and all remaining filesystem joins. Run Windows drive/UNC/symlink tests before closing the general path traversal audit.
+- Validation: source-level review completed. Rust tests and Windows filesystem tests have not been executed.
