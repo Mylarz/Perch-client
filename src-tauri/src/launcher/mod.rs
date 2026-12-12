@@ -6,11 +6,12 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::Arc;
+use std::process::{Command as StdCommand, Stdio};
+use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
+use regex::Regex;
 
 use crate::assets::{self, AssetIndex, download_file_with_hash};
 use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
@@ -132,11 +133,14 @@ struct Download {
 struct LibraryRule {
     action: String,
     os: Option<OsRule>,
+    features: Option<HashMap<String, bool>>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
 struct OsRule {
     name: Option<String>,
+    arch: Option<String>,
+    version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
