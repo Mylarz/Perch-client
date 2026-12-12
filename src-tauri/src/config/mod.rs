@@ -3,11 +3,33 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
-use crate::auth::AuthAccount;
+use crate::auth::{AuthAccount, AuthAccountSummary};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     pub accounts: Vec<AuthAccount>,
+    pub active_account: Option<String>,
+    pub instances: Vec<Instance>,
+    pub java_path: Option<String>,
+    pub cosmetics: CosmeticsConfig,
+    pub settings: LauncherSettings,
+}
+
+/// Configuration data safe to serialize to the frontend.
+#[derive(Debug, Clone, Serialize)]
+pub struct FrontendAppConfig {
+    pub accounts: Vec<AuthAccountSummary>,
+    pub active_account: Option<String>,
+    pub instances: Vec<Instance>,
+    pub java_path: Option<String>,
+    pub cosmetics: CosmeticsConfig,
+    pub settings: LauncherSettings,
+}
+
+/// Frontend-writable settings. Account credentials and account records are
+/// intentionally excluded and remain authoritative in the Rust backend.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AppConfigUpdate {
     pub active_account: Option<String>,
     pub instances: Vec<Instance>,
     pub java_path: Option<String>,
@@ -163,13 +185,32 @@ pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
 // --- Tauri Commands ---
 
 #[tauri::command]
-pub async fn cmd_get_config(app: AppHandle) -> Result<AppConfig, String> {
-    load_config(&app).await.map_err(|e| e.to_string())
+pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String> {
+    let config = load_config(&app).await.map_err(|e| e.to_string())?;
+    Ok(FrontendAppConfig {
+        accounts: config.accounts.iter().map(AuthAccountSummary::from).collect(),
+        active_account: config.active_account,
+        instances: config.instances,
+        java_path: config.java_path,
+        cosmetics: config.cosmetics,
+        settings: config.settings,
+    })
 }
 
 #[tauri::command]
-pub async fn cmd_save_config(app: AppHandle, config: AppConfig) -> Result<(), String> {
-    save_config(&app, &config).await.map_err(|e| e.to_string())
+pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
+    let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
+
+    // Never accept account records or credentials from the WebView.
+    stored.active_account = config.active_account.filter(|uuid| {
+        stored.accounts.iter().any(|account| &account.uuid == uuid)
+    });
+    stored.instances = config.instances;
+    stored.java_path = config.java_path;
+    stored.cosmetics = config.cosmetics;
+    stored.settings = config.settings;
+
+    save_config(&app, &stored).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
