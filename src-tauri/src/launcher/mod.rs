@@ -753,38 +753,56 @@ impl GameLauncher {
     }
 
     fn library_applies(lib: &Library) -> bool {
-        let rules = match &lib.rules {
-            Some(r) => r,
-            None => return true,
-        };
+        match &lib.rules {
+            Some(rules) => Self::rules_allow(rules, &HashMap::new()),
+            None => true,
+        }
+    }
 
-        let current_os = if cfg!(target_os = "windows") { "windows" }
-            else if cfg!(target_os = "macos") { "osx" }
-            else { "linux" };
-
-        let mut allow = false;
+    fn rules_allow(rules: &[LibraryRule], features: &HashMap<String, bool>) -> bool {
+        let mut allowed = false;
         for rule in rules {
+            if !Self::rule_matches(rule, features) {
+                continue;
+            }
             match rule.action.as_str() {
-                "allow" => {
-                    if let Some(os) = &rule.os {
-                        if os.name.as_deref() == Some(current_os) {
-                            allow = true;
-                        }
-                    } else {
-                        allow = true;
-                    }
-                }
-                "disallow" => {
-                    if let Some(os) = &rule.os {
-                        if os.name.as_deref() == Some(current_os) {
-                            allow = false;
-                        }
-                    }
-                }
+                "allow" => allowed = true,
+                "disallow" => allowed = false,
                 _ => {}
             }
         }
-        allow
+        allowed
+    }
+
+    fn rule_matches(rule: &LibraryRule, features: &HashMap<String, bool>) -> bool {
+        if let Some(os) = &rule.os {
+            if os.name.as_deref().is_some_and(|name| name != current_os_name()) {
+                return false;
+            }
+            if let Some(pattern) = &os.arch {
+                if !regex_matches(pattern, current_os_arch()) {
+                    return false;
+                }
+            }
+            if let Some(pattern) = &os.version {
+                let Some(version) = current_os_version() else {
+                    return false;
+                };
+                if !regex_matches(pattern, &version) {
+                    return false;
+                }
+            }
+        }
+
+        if let Some(required_features) = &rule.features {
+            for (name, required_value) in required_features {
+                if features.get(name).copied().unwrap_or(false) != *required_value {
+                    return false;
+                }
+            }
+        }
+
+        true
     }
 
     fn maven_path(name: &str) -> Result<String> {
@@ -1230,6 +1248,102 @@ fn validate_instance_id(value: &str) -> Result<()> {
     uuid::Uuid::parse_str(value)
         .map(|_| ())
         .map_err(|_| anyhow!("Invalid instance ID"))
+}
+
+fn current_os_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "osx"
+    } else {
+        "linux"
+    }
+}
+
+fn current_os_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86" => "x86",
+        "x86_64" => "x86_64",
+        "aarch64" => "aarch64",
+        "arm" => "arm",
+        other => other,
+    }
+}
+
+fn current_os_version() -> Option<String> {
+    static VERSION: OnceLock<Option<String>> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            #[cfg(target_os = "windows")]
+            let output = StdCommand::new("cmd").args(["/C", "ver"]).output().ok();
+            #[cfg(target_os = "macos")]
+            let output = StdCommand::new("sw_vers").arg("-productVersion").output().ok();
+            #[cfg(target_os = "linux")]
+            let output = StdCommand::new("uname").arg("-r").output().ok();
+
+            output
+                .filter(|result| result.status.success())
+                .and_then(|result| String::from_utf8(result.stdout).ok())
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .clone()
+}
+
+fn regex_matches(pattern: &str, value: &str) -> bool {
+    Regex::new(pattern)
+        .map(|regex| regex.is_match(value))
+        .unwrap_or(false)
+}
+
+fn parse_quoted_args(input: &str) -> Result<Vec<String>> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                match chars.peek().copied() {
+                    Some(next) if next == '"' || next == '\'' || next == '\\' || next.is_whitespace() => {
+                        current.push(chars.next().unwrap());
+                    }
+                    _ => current.push('\\'),
+                }
+                started = true;
+            }
+            '"' | '\'' => {
+                if quote == Some(ch) {
+                    quote = None;
+                } else if quote.is_none() {
+                    quote = Some(ch);
+                } else {
+                    current.push(ch);
+                }
+                started = true;
+            }
+            whitespace if whitespace.is_whitespace() && quote.is_none() => {
+                if started {
+                    args.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            _ => {
+                current.push(ch);
+                started = true;
+            }
+        }
+    }
+
+    if quote.is_some() {
+        bail!("Unterminated quote in JVM or Minecraft arguments");
+    }
+    if started {
+        args.push(current);
+    }
+    Ok(args)
 }
 
 fn validate_path_component(value: &str, label: &str) -> Result<()> {
