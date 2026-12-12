@@ -622,3 +622,10 @@ This section maps security guidance to the current master source. It records con
 - [ ] Add non-Windows native archive extraction if macOS/Linux builds remain supported.
 - [ ] Test against real Mojang version profiles for legacy, modern, Fabric, Forge, and native classifier cases.
 - Validation: source-level review completed. Rust tests and actual game launches have not been executed.
+
+### Remediation progress — unsupported loader handling
+
+- [x] Removed the Forge fallback that launched a vanilla profile under a Forge label.
+- [x] Reject new Forge instance creation and attempts to change an existing non-Forge instance to Forge.
+- [x] Removed Forge from the new-instance loader selector while retaining the type for existing saved instances.
+- [ ] Implement and test a real Forge installer/profile path before re-enabling Forge creation.
