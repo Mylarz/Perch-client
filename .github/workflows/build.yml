@@ -21,14 +21,14 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@v3
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: npm ci
-      - run: npx tsc --noEmit
+      - run: npm run build
       - run: npm run tauri -- build --target x86_64-pc-windows-msvc
       - uses: actions/upload-artifact@v4
         with:
