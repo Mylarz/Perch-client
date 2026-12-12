@@ -54,7 +54,7 @@ What sources say (minecraft.wiki MSA page, lighty-auth docs, a prismarine issue 
 Reviewed the current text source across the Rust backend, TypeScript pages, CSS, Java mod, Gradle/npm/Tauri configuration, and GitHub Actions. Generated `.class` files, JARs, icons, and dependency-lock internals were not source-audited.
 
 ### Critical — security and account protection
-- [ ] **Stop exposing tokens to the frontend.** `AuthAccount` includes Microsoft/Minecraft access and refresh tokens. `cmd_get_accounts` and `cmd_get_config` serialize those structs to the WebView. Return redacted account/config DTOs and keep tokens entirely in Rust.
+- [x] **Stop exposing tokens to the frontend.** Implemented on `security/auth-secrets-webview`: account/config commands now return redacted DTOs, refresh results are redacted, and frontend config updates cannot submit account records.
 - [ ] **Move tokens out of plaintext config.** `keyring` is already a dependency but is not used. Store refresh tokens in the OS credential store; keep only non-secret account metadata in `config.json`.
 - [ ] **Fix HTML injection surfaces.** Multiple pages build HTML with `innerHTML` and interpolate user-controlled values or remote Modrinth data (project title, description, categories, icon URL, instance names, file paths, Java paths, and error strings). Render untrusted values with `textContent`/DOM APIs and validate URL attributes. `showToast` also inserts messages through `innerHTML`.
 - [ ] **Set a restrictive Tauri CSP.** `src-tauri/tauri.conf.json` currently sets `security.csp: null`. Define a policy compatible with the required assets and remote resources, then test it against every page.
@@ -83,7 +83,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 ### High — authentication and configuration
 - [ ] **Handle OAuth expiry and cancellation.** Device-code polling has no expiry deadline or cancellation path. Closing the modal does not stop the background task. Track the task, cancel it when requested, respect `expires_in`, and implement the required increasing interval for `slow_down`.
 - [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
-- [ ] **Return only the verification URL and user code to the UI.** The frontend ignores the returned verification URL, hardcodes the device-login address, and does not display expiry/copy actions. Do not send the device_code to the WebView.
+- [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [ ] **Keep account state consistent.** Removing the active account leaves `active_account` pointing to a deleted UUID. Select a remaining account or clear the field. Missing instance IDs in update/delete/save commands should return errors instead of success.
 - [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
 - [ ] **Avoid full-config round trips from the frontend.** `cmd_save_config` accepts and rewrites the entire config object, including secrets. Add narrowly scoped commands for settings and cosmetics after separating secrets from public config.
@@ -345,6 +345,22 @@ This section maps security guidance to the current master source. It records con
     - Rust: Cargo.lock pins h2 0.4.13; RustSec advisory RUSTSEC-2026-0258 identifies a denial-of-service issue fixed in 0.4.16. time 0.3.47 is already at the fixed version for RUSTSEC-2026-0009.
     - Fix: run fresh npm audit --json and cargo audit against the current lockfiles, update to supported patched releases, regenerate lockfiles, and rerun all builds/tests. Review transitive changes rather than blindly forcing versions.
     - References: https://security.snyk.io/package/npm/vite/5.4.21 ; https://npmscan.io/package/npm/esbuild%400.21 ; https://rustsec.org/advisories/RUSTSEC-2026-0258 ; https://rustsec.org/advisories/RUSTSEC-2026-0009
+
+
+### Remediation progress — security/auth-secrets-webview
+
+**Implemented on this branch, pending build and runtime verification:**
+
+- Added `AuthAccountSummary`; account listing, config loading, and account refresh now serialize only non-secret account metadata.
+- Added `FrontendAppConfig` and `AppConfigUpdate`. The backend keeps account records and credentials authoritative and merges only frontend-editable settings into the stored config.
+- Added `deny_unknown_fields` to frontend config updates, so account records or token fields submitted by the WebView are rejected.
+- Removed `device_code` from the `cmd_start_auth` response. The Rust background task retains the code internally for polling.
+- Updated TypeScript account types and both settings/cosmetics save calls to use the restricted update shape.
+- Added Rust unit tests for token-free account serialization, device-code omission, and rejection of account fields in frontend config updates.
+
+**Not fixed by this change:** access and refresh tokens are still stored in plaintext in the local config file. Moving them to the OS credential store is a separate migration and remains high priority.
+
+**Validation status:** source changes were reviewed through GitHub. Rust tests, TypeScript build, Windows runtime, and Microsoft sign-in have not yet been executed for this branch.
 
 ### Threat classes reviewed but not confirmed as exploitable
 
