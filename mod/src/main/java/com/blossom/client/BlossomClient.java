@@ -126,7 +126,8 @@ public class BlossomClient implements ClientModInitializer {
         String configured = System.getProperty(property);
         if (configured == null || configured.isBlank()) return fallback;
         try {
-            return InputConstants.getKey(configured).getValue();
+            int keyCode = InputConstants.getKey(configured).getValue();
+            return keyCode < 0 ? fallback : keyCode;
         } catch (RuntimeException error) {
             LOGGER.warn("Invalid keybind value for {}: {}", property, configured);
             return fallback;
