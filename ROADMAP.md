@@ -58,7 +58,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Move tokens out of plaintext config.** `keyring` is already a dependency but is not used. Store refresh tokens in the OS credential store; keep only non-secret account metadata in `config.json`.
 - [~] **Fix HTML injection surfaces.** Modrinth cards, installed mod paths, instance cards/modals, cape previews, settings, and home page dynamic values have been moved to DOM APIs and `textContent` on the open security branches. Toast rendering is fixed separately on PR #4. Remaining work is a final source scan and payload tests before marking this complete.
 - [~] **Set a restrictive Tauri CSP.** A policy is now configured on `security/instances-cosmetics-dom`: scripts are self-only, inline styles remain allowed for existing style attributes, fonts are restricted to Google Fonts, images allow app assets and HTTPS cape/icon sources, and Tauri IPC is explicitly allowed. Dev and production WebView verification remains outstanding.
-- [ ] **Validate Modrinth downloads in Rust.** `cmd_download_mod_file` accepts arbitrary URL and filename values and joins the filename to the cache path. Restrict hosts to trusted Modrinth CDN domains, reject path separators/traversal and absolute paths, enforce a size limit, check HTTP status, and verify hashes before writing atomically.
+- [~] **Validate Modrinth downloads in Rust.** Implemented on `security/modrinth-download-validation`: HTTPS CDN allowlisting (including redirects), strict filename/hash validation, a 200 MiB streaming limit, request timeouts, HTTP status checks, and hash-verified temporary-file replacement. Rust tests and live redirect/size/path tests remain outstanding.
 - [ ] **Bound cape downloads.** `CapeManager` accepts arbitrary HTTP(S) URLs and reads the full response into memory without a timeout or size limit. Add URL/scheme validation, timeouts, response-size limits, image-dimension checks, and safe failure handling.
 
 ### Critical — build and release reliability
@@ -453,3 +453,15 @@ This section maps security guidance to the current master source. It records con
 - [x] Tauri IPC sources are explicitly allowed. Object embedding is disabled, base/form destinations are restricted, and frames are disallowed.
 - [ ] Verify CSP behavior in both `tauri dev` and a production Windows build. Confirm all IPC calls, fonts, cape previews, Modrinth icons, and bundled assets work without CSP violations.
 - Validation: configuration source reviewed against Tauri v2 guidance. No build or WebView runtime test has been executed.
+
+### Remediation progress — security/modrinth-download-validation
+
+- [x] Reject non-HTTPS URLs and all hosts except the exact `cdn.modrinth.com` hostname.
+- [x] Apply the same host/scheme policy to every redirect and cap redirects at five.
+- [x] Reject path separators, drive syntax, control characters, invalid extensions, and reserved Windows device filenames. The destination filename is derived from the validated SHA-1, not caller input.
+- [x] Require a valid 40-character hexadecimal SHA-1 digest.
+- [x] Add connect and total request timeouts, check HTTP status, reject oversized Content-Length values, and enforce a 200 MiB streaming limit when the header is absent or inaccurate.
+- [x] Stream into a unique temporary file, verify SHA-1, sync it, and only then replace the cache destination.
+- [x] Removed the working-directory fallback from the Modrinth cache path.
+- [x] Added Rust unit tests for URL allowlisting, unsafe filenames, and hash validation.
+- Validation: source-level review completed. Rust tests have not been executed. Redirect behavior, oversized streaming responses, Windows path behavior, and atomic replacement require runtime tests.
