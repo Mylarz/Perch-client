@@ -401,3 +401,8 @@ This section maps security guidance to the current master source. It records con
 - RustSec advisory database: https://rustsec.org/advisories/
 - GitHub Actions secure use guidance: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
 
+### Remediation progress — security/toast-xss
+
+- [x] Replaced the toast utility's HTML interpolation with DOM-created elements and `textContent`. Provider errors and remote values passed to `showToast` now render as inert text.
+- [ ] The broader HTML injection finding remains open. Dynamic HTML interpolation in page renderers, Modrinth cards, instance data, cape previews, and inline event handlers still requires remediation.
+- Validation: source-level change reviewed. TypeScript build and browser/WebView payload tests have not been run.
