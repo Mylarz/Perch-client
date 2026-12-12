@@ -39,6 +39,8 @@ jobs:
         run: npm audit --json > npm-audit.json
         continue-on-error: true
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Update Rust dependency lockfile
+        run: cargo update
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Rust dependency audit
@@ -55,6 +57,7 @@ jobs:
             cargo-audit.json
             package.json
             package-lock.json
+            Cargo.lock
           if-no-files-found: ignore
       - name: Enforce dependency audit results
         if: steps.npm-audit.outcome == 'failure' || steps.cargo-audit.outcome == 'failure'
