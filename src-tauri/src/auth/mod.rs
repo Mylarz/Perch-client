@@ -357,7 +357,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     }
 
     let cancel_sender = auth_cancel_sender();
-    let _ = cancel_sender.send(false);
+    cancel_sender.send_replace(false);
     let cancel_receiver = cancel_sender.subscribe();
 
     let http = match Client::builder()
