@@ -121,7 +121,9 @@ fn validate_verification_uri(value: &str) -> Result<()> {
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err(anyhow!("Microsoft returned an unexpected device verification URL"));
+        return Err(anyhow!(
+            "Microsoft returned an unexpected device verification URL"
+        ));
     }
     Ok(())
 }
@@ -383,7 +385,9 @@ impl AuthManager {
 
     pub async fn refresh_account(http: &Client, account: &AuthAccount) -> Result<AuthAccount> {
         if account.refresh_token.trim().is_empty() {
-            return Err(anyhow!("No Microsoft refresh token is available. Sign in again."));
+            return Err(anyhow!(
+                "No Microsoft refresh token is available. Sign in again."
+            ));
         }
 
         let params = [
@@ -415,7 +419,9 @@ impl AuthManager {
         }
         let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
         if refresh.is_empty() {
-            return Err(anyhow!("Microsoft did not return a usable refresh token. Sign in again."));
+            return Err(anyhow!(
+                "Microsoft did not return a usable refresh token. Sign in again."
+            ));
         }
         Self::full_auth_flow(http, &token.access_token, &refresh).await
     }
@@ -595,12 +601,13 @@ pub async fn cmd_refresh_account(
 mod security_tests {
     use super::*;
 
-
     #[test]
     fn only_opens_the_expected_microsoft_device_login_page() {
         assert!(validate_verification_uri("https://microsoft.com/devicelogin").is_ok());
         assert!(validate_verification_uri("http://microsoft.com/devicelogin").is_err());
-        assert!(validate_verification_uri("https://microsoft.com.evil.example/devicelogin").is_err());
+        assert!(
+            validate_verification_uri("https://microsoft.com.evil.example/devicelogin").is_err()
+        );
         assert!(validate_verification_uri("https://example.com/devicelogin").is_err());
         assert!(validate_verification_uri("file:///C:/Windows/win.ini").is_err());
     }

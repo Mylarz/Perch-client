@@ -201,7 +201,9 @@ impl GameLauncher {
                     .iter_mut()
                     .find(|account| account.uuid == refreshed.uuid)
                 else {
-                    return Err(anyhow!("Account was removed while its token was refreshing"));
+                    return Err(anyhow!(
+                        "Account was removed while its token was refreshing"
+                    ));
                 };
                 *stored_account = refreshed.clone();
                 crate::config::save_config(app, &latest_config).await?;
@@ -486,7 +488,13 @@ impl GameLauncher {
         let profile_json = if profile_path.exists() {
             tokio::fs::read_to_string(&profile_path).await?
         } else {
-            let json = http.get(&entry.url).send().await?.error_for_status()?.text().await?;
+            let json = http
+                .get(&entry.url)
+                .send()
+                .await?
+                .error_for_status()?
+                .text()
+                .await?;
             if let Some(parent) = profile_path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
@@ -536,7 +544,13 @@ impl GameLauncher {
         let profile_json = if profile_path.exists() {
             tokio::fs::read_to_string(&profile_path).await?
         } else {
-            let json = http.get(&profile_url).send().await?.error_for_status()?.text().await?;
+            let json = http
+                .get(&profile_url)
+                .send()
+                .await?
+                .error_for_status()?
+                .text()
+                .await?;
             if let Some(parent) = profile_path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }

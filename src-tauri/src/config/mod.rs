@@ -1,8 +1,8 @@
 // Config Module — manages all persistent launcher configuration
 use crate::auth::{AuthAccount, AuthAccountSummary};
 use anyhow::{bail, Result};
-use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Manager};
@@ -541,7 +541,6 @@ mod credential_serialization_tests {
         assert!(!serialized.contains("refresh-secret-value"));
     }
 }
-
 
 #[cfg(test)]
 mod instance_validation_tests {
