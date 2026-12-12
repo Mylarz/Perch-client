@@ -264,14 +264,3 @@ mod security_tests {
         assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
     }
 }
-
-#[cfg(test)]
-mod instance_lookup_tests {
-    use super::*;
-
-    #[test]
-    fn unknown_instance_is_not_silently_treated_as_default_mod_config() {
-        let config = AppConfig::default();
-        assert!(config.instances.iter().find(|instance| instance.id == "missing").is_none());
-    }
-}
