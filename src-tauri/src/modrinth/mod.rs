@@ -1,6 +1,7 @@
 // Modrinth API integration — search, fetch versions, download mods
 
 use anyhow::Result;
+use tokio::io::AsyncWriteExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -141,8 +142,10 @@ pub async fn cmd_get_mod_versions(
     Ok(versions)
 }
 
-/// Download a mod file from Modrinth CDN and save to the mods cache.
-/// Returns the absolute path of the saved file.
+const MAX_MOD_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
+
+/// Download a mod file from the trusted Modrinth CDN and save it to the mods cache.
+/// The URL, filename, and expected hash are all treated as untrusted command input.
 #[tauri::command]
 pub async fn cmd_download_mod_file(
     app: AppHandle,
@@ -150,66 +153,177 @@ pub async fn cmd_download_mod_file(
     filename: String,
     sha1: String,
 ) -> Result<String, String> {
-    let cache_dir = mod_cache_dir(&app);
+    validate_download_url(&url)?;
+    validate_mod_filename(&filename)?;
+    let expected_sha1 = normalize_sha1(&sha1)?;
+
+    let cache_dir = mod_cache_dir(&app).map_err(|error| error.to_string())?;
     tokio::fs::create_dir_all(&cache_dir)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
 
-    let dest = cache_dir.join(&filename);
-
-    // If cached and hash matches, skip download
-    if dest.exists() {
-        if let Ok(data) = tokio::fs::read(&dest).await {
-            let actual_sha1 = sha1_hex(&data);
-            if actual_sha1 == sha1 {
-                tracing::info!("[Modrinth] Cache hit: {}", filename);
-                return Ok(dest.to_string_lossy().to_string());
-            }
-        }
-    }
-
-    tracing::info!("[Modrinth] Downloading {} → {:?}", url, dest);
+    // The final path is derived from the verified hash, never from caller input.
+    let dest = cache_dir.join(format!("{expected_sha1}.jar"));
+    tracing::info!("[Modrinth] Downloading {} to cache", filename);
     let _ = app.emit("mod_download_start", &filename);
 
     let http = Client::builder()
         .user_agent(USER_AGENT)
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            if is_allowed_modrinth_url(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.error("redirect target is not an approved Modrinth CDN URL")
+            }
+        }))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
 
-    let bytes = http
+    let response = http
         .get(&url)
         .send()
         .await
-        .map_err(|e| e.to_string())?
-        .bytes()
-        .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?;
 
-    // Verify SHA-1
-    if !sha1.is_empty() {
-        let actual = sha1_hex(&bytes);
-        if actual != sha1 {
-            return Err(format!("SHA-1 mismatch for {}: expected {}, got {}", filename, sha1, actual));
+    if !is_allowed_modrinth_url(response.url()) {
+        return Err("Download resolved to an unapproved host".to_string());
+    }
+    if response.content_length().is_some_and(|length| length > MAX_MOD_DOWNLOAD_BYTES) {
+        return Err("Mod download exceeds the 200 MiB size limit".to_string());
+    }
+
+    let temp_path = cache_dir.join(format!(".{expected_sha1}.{}.tmp", uuid::Uuid::new_v4()));
+    let mut temp_file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp_path)
+        .await
+        .map_err(|error| error.to_string())?;
+
+    use futures_util::StreamExt;
+    use sha1::Digest;
+    let mut hasher = sha1::Sha1::new();
+    let mut stream = response.bytes_stream();
+    let mut total_bytes = 0u64;
+
+    while let Some(chunk_result) = stream.next().await {
+        let chunk = match chunk_result {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                drop(temp_file);
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(error.to_string());
+            }
+        };
+
+        total_bytes = total_bytes.saturating_add(chunk.len() as u64);
+        if total_bytes > MAX_MOD_DOWNLOAD_BYTES {
+            drop(temp_file);
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err("Mod download exceeds the 200 MiB size limit".to_string());
+        }
+
+        hasher.update(&chunk);
+        if let Err(error) = temp_file.write_all(&chunk).await {
+            drop(temp_file);
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(error.to_string());
         }
     }
 
-    tokio::fs::write(&dest, &bytes)
-        .await
-        .map_err(|e| e.to_string())?;
+    if let Err(error) = temp_file.sync_all().await {
+        drop(temp_file);
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(error.to_string());
+    }
+    drop(temp_file);
+
+    let actual_sha1 = hex::encode(hasher.finalize());
+    if actual_sha1 != expected_sha1 {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(format!(
+            "SHA-1 mismatch for {}: expected {}, got {}",
+            filename, expected_sha1, actual_sha1
+        ));
+    }
+
+    // Remove an existing cache entry only after the new download has passed
+    // status, size, and hash validation.
+    if tokio::fs::symlink_metadata(&dest).await.is_ok() {
+        tokio::fs::remove_file(&dest)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = tokio::fs::rename(&temp_path, &dest).await {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(error.to_string());
+    }
 
     let _ = app.emit("mod_download_done", &filename);
-    tracing::info!("[Modrinth] Saved: {:?} ({} bytes)", dest, bytes.len());
-
+    tracing::info!("[Modrinth] Saved verified file: {:?} ({} bytes)", dest, total_bytes);
     Ok(dest.to_string_lossy().to_string())
+}
+
+fn is_allowed_modrinth_url(url: &url::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("cdn.modrinth.com")
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn validate_download_url(value: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(value)
+        .map_err(|_| "Invalid Modrinth download URL".to_string())?;
+    if !is_allowed_modrinth_url(&parsed) {
+        return Err("Only HTTPS downloads from cdn.modrinth.com are allowed".to_string());
+    }
+    Ok(())
+}
+
+fn validate_mod_filename(filename: &str) -> Result<(), String> {
+    if filename.is_empty()
+        || filename.len() > 255
+        || filename == "."
+        || filename == ".."
+        || filename.contains(['/', '\\\\', ':'])
+        || filename.chars().any(char::is_control)
+        || filename.ends_with('.')
+        || filename.ends_with(' ')
+        || !filename.to_ascii_lowercase().ends_with(".jar")
+    {
+        return Err("Invalid mod filename".to_string());
+    }
+
+    let stem = filename[..filename.len() - 4].to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"];
+    let numbered_reserved = (1..=9).any(|number| {
+        stem == format!("COM{number}") || stem == format!("LPT{number}")
+    });
+    if reserved.contains(&stem.as_str()) || numbered_reserved {
+        return Err("Invalid mod filename".to_string());
+    }
+    Ok(())
+}
+
+fn normalize_sha1(value: &str) -> Result<String, String> {
+    if value.len() != 40 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("A valid 40-character SHA-1 hash is required".to_string());
+    }
+    Ok(value.to_ascii_lowercase())
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-fn mod_cache_dir(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("mod-cache")
+fn mod_cache_dir(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_data_dir()?.join("mod-cache"))
 }
 
 fn sha1_hex(data: &[u8]) -> String {
@@ -217,4 +331,32 @@ fn sha1_hex(data: &[u8]) -> String {
     let mut hasher = Sha1::new();
     hasher.update(data);
     hex::encode(hasher.finalize())
+}
+
+#[cfg(test)]
+mod download_validation_tests {
+    use super::*;
+
+    #[test]
+    fn only_trusted_https_cdn_urls_are_allowed() {
+        assert!(validate_download_url("https://cdn.modrinth.com/data/example.jar").is_ok());
+        assert!(validate_download_url("http://cdn.modrinth.com/data/example.jar").is_err());
+        assert!(validate_download_url("https://cdn.modrinth.com.evil.example/file.jar").is_err());
+        assert!(validate_download_url("https://example.com/file.jar").is_err());
+    }
+
+    #[test]
+    fn unsafe_filenames_are_rejected() {
+        assert!(validate_mod_filename("safe-mod.jar").is_ok());
+        assert!(validate_mod_filename("../outside.jar").is_err());
+        assert!(validate_mod_filename("C:\\\\outside.jar").is_err());
+        assert!(validate_mod_filename("CON.jar").is_err());
+    }
+
+    #[test]
+    fn download_hash_must_be_a_sha1_hex_digest() {
+        assert!(normalize_sha1("0123456789abcdef0123456789abcdef01234567").is_ok());
+        assert!(normalize_sha1("").is_err());
+        assert!(normalize_sha1("not-a-hash").is_err());
+    }
 }
