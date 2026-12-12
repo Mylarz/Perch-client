@@ -29,6 +29,7 @@ pub struct FrontendAppConfig {
 /// Frontend-writable settings. Account credentials and account records are
 /// intentionally excluded and remain authoritative in the Rust backend.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppConfigUpdate {
     pub active_account: Option<String>,
     pub instances: Vec<Instance>,
@@ -234,4 +235,32 @@ pub async fn cmd_save_mod_config(
         instance.mods = mods;
     }
     save_config(&app, &config).await.map_err(|e| e.to_string())
+}
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn frontend_config_update_rejects_account_records() {
+        let input = serde_json::json!({
+            "accounts": [{
+                "uuid": "attacker-controlled",
+                "access_token": "must-not-be-accepted",
+                "refresh_token": "must-not-be-accepted"
+            }],
+            "active_account": null,
+            "instances": [],
+            "java_path": null,
+            "cosmetics": { "capes": {} },
+            "settings": {
+                "close_on_launch": false,
+                "auto_update": true,
+                "discord_rpc": false,
+                "theme": "default",
+                "discord_app_id": ""
+            }
+        });
+
+        assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
+    }
 }
