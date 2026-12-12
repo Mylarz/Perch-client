@@ -556,3 +556,10 @@ This section maps security guidance to the current master source. It records con
 - [~] Modrinth API requests use URL query-pair encoding, bounded JSON responses, HTTPS host checks, status validation, no redirects, and request timeouts.
 - [~] Mod downloads are limited to the approved HTTPS CDN, bounded to 200 MiB, streamed to a unique temporary file, and SHA-1 verified before cache replacement.
 - [ ] Rust tests and live Modrinth API compatibility tests remain unexecuted.
+
+
+### Remaining network and process bounds — 2026-12-12
+
+- [~] The Mojang version manifest request now disables redirects, checks the approved origin and HTTP status, uses connect/total timeouts, and caps the streamed JSON body at 8 MiB.
+- [~] Java PATH and installed-runtime probes now have five-second timeouts and require successful process exit before parsing a version.
+- [ ] These limits still require the Windows CI build and runtime tests. The dependency audit report remains pending owner approval of the GitHub Actions run.
