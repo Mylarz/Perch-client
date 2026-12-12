@@ -681,9 +681,11 @@ mod account_state_tests {
 
     #[test]
     fn removing_non_active_account_preserves_active_selection() {
-        let mut config = config::AppConfig::default();
-        config.accounts = vec![account("first", false), account("second", true)];
-        config.active_account = Some("second".to_string());
+        let mut config = config::AppConfig {
+            accounts: vec![account("first", false), account("second", true)],
+            active_account: Some("second".to_string()),
+            ..Default::default()
+        };
 
         assert!(remove_account_from_config(&mut config, "first"));
         assert_eq!(config.active_account.as_deref(), Some("second"));
