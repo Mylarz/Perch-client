@@ -229,12 +229,27 @@ async function setupEventListeners() {
     if (pctEl) pctEl.textContent = `${pct}%`;
   });
 
-  await listen('game_exited', () => {
+  await listen('game_exited', (event) => {
     const btn = document.getElementById('btn-launch') as HTMLButtonElement;
     if (btn) { btn.disabled = false; btn.textContent = 'LAUNCH'; }
     const prog = document.getElementById('progress-section');
     if (prog) prog.classList.remove('visible');
-    showToast('Game session ended', 'info');
+
+    const result = event.payload as {
+      success?: boolean;
+      exit_code?: number | null;
+      error?: string;
+      log_path?: string;
+    };
+    if (result?.success) {
+      showToast('Minecraft closed normally.', 'info');
+    } else {
+      const reason = result?.exit_code != null
+        ? `exit code ${result.exit_code}`
+        : (result?.error ?? 'unknown process error');
+      const log = result?.log_path ? ` Log: ${result.log_path}` : '';
+      showToast(`Minecraft stopped with ${reason}.${log}`, 'error');
+    }
     reloadConfig();
   });
 
