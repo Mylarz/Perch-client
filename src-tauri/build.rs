@@ -1,5 +1,6 @@
 const APP_COMMANDS: &[&str] = &[
     "cmd_start_auth",
+    "cmd_cancel_auth",
     "cmd_get_accounts",
     "cmd_remove_account",
     "cmd_refresh_account",
