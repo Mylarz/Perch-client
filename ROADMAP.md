@@ -59,7 +59,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [~] **Fix HTML injection surfaces.** Modrinth cards, installed mod paths, instance cards/modals, cape previews, settings, and home page dynamic values have been moved to DOM APIs and `textContent` on the open security branches. Toast rendering is fixed separately on PR #4. Remaining work is a final source scan and payload tests before marking this complete.
 - [~] **Set a restrictive Tauri CSP.** A policy is now configured on `security/instances-cosmetics-dom`: scripts are self-only, inline styles remain allowed for existing style attributes, fonts are restricted to Google Fonts, images allow app assets and HTTPS cape/icon sources, and Tauri IPC is explicitly allowed. Dev and production WebView verification remains outstanding.
 - [~] **Validate Modrinth downloads in Rust.** Implemented on `security/modrinth-download-validation`: HTTPS CDN allowlisting (including redirects), strict filename/hash validation, a 200 MiB streaming limit, request timeouts, HTTP status checks, and hash-verified temporary-file replacement. Rust tests and live redirect/size/path tests remain outstanding.
-- [ ] **Bound cape downloads.** `CapeManager` accepts arbitrary HTTP(S) URLs and reads the full response into memory without a timeout or size limit. Add URL/scheme validation, timeouts, response-size limits, image-dimension checks, and safe failure handling.
+- [~] **Bound cape downloads.** Implemented on `security/cape-download-limits`: HTTPS-only remote sources, redirects disabled, connect/read/overall deadlines, a 1 MiB streaming cap for remote and local files, PNG signature/IHDR checks, and 64x32/64x64 dimension validation. Java compilation and runtime tests remain outstanding.
 
 ### Critical — build and release reliability
 - [ ] **Never hide Gradle build failures.** `package.json` script `build:mod` catches Gradle errors and exits successfully. `build:ensure-jar` then creates a zero-byte placeholder, allowing a broken installer build to continue. Make the mod build fail hard and require a valid JAR before Tauri packaging.
@@ -474,3 +474,14 @@ This section maps security guidance to the current master source. It records con
 - [x] Add a 10-second timeout to handshake and initial activity responses.
 - [x] Add Rust tests for oversized frames, unknown opcodes, and malformed JSON.
 - Validation: source-level review completed. Rust tests and Windows Discord IPC runtime tests have not been executed.
+
+### Remediation progress — security/cape-download-limits
+
+- [x] Reject non-HTTPS URL schemes and URLs with user-info or fragments. Redirects are disabled.
+- [x] Add connect, per-read, and overall download deadlines.
+- [x] Stream remote and local cape files through a 1 MiB bounded reader instead of unbounded `readAllBytes`/byte-array response handlers.
+- [x] Require a valid PNG signature and IHDR header before image decoding.
+- [x] Require 64x32 or 64x64 cape dimensions before and after decoding.
+- [x] Reject non-regular local files and avoid following symbolic links.
+- [x] Avoid logging full cape URLs, which may contain private query parameters.
+- Validation: source-level review completed. Gradle compilation, PNG decoder tests, and in-game cape loading/reload tests have not been executed.
