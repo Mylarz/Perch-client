@@ -2,10 +2,12 @@ package com.blossom.client;
 
 import com.blossom.client.config.BlossomConfig;
 import com.blossom.client.cosmetics.CapeManager;
+import com.blossom.client.gui.BlossomMenuScreen;
 import com.blossom.client.modules.*;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -35,6 +37,7 @@ public class BlossomClient implements ClientModInitializer {
     public static KeyMapping kbFreeCamera;
     public static KeyMapping kbFullbright;
     public static KeyMapping kbComboReset;
+    public static KeyMapping kbMenu;
 
     @Override
     public void onInitializeClient() {
@@ -48,6 +51,8 @@ public class BlossomClient implements ClientModInitializer {
             "key.blossom.fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F6, KeyMapping.Category.MISC));
         kbComboReset = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.comboreset", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R,  KeyMapping.Category.MISC));
+        kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
 
         freeCamera    = new FreeCamera(config.freeCamera);
         cpsCounter    = new CpsCounter(config.cpsCounter);
@@ -59,9 +64,31 @@ public class BlossomClient implements ClientModInitializer {
         capeManager   = new CapeManager();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (kbFreeCamera.consumeClick()) freeCamera.toggle();
-            if (kbFullbright.consumeClick()) fullbright.toggle();
-            if (kbComboReset.consumeClick()) comboCounter.reset();
+            if (kbMenu.consumeClick()) {
+                if (client.screen instanceof BlossomMenuScreen) {
+                    client.setScreen(null);
+                } else if (client.screen == null) {
+                    client.setScreen(new BlossomMenuScreen());
+                }
+            }
+
+            if (client.screen == null) {
+                if (kbFreeCamera.consumeClick()) {
+                    freeCamera.toggle();
+                    syncModuleConfig();
+                }
+                if (kbFullbright.consumeClick()) {
+                    fullbright.toggle();
+                    syncModuleConfig();
+                }
+                if (kbComboReset.consumeClick()) comboCounter.reset();
+                freeCamera.updateMovement(client);
+            } else {
+                kbFreeCamera.consumeClick();
+                kbFullbright.consumeClick();
+                kbComboReset.consumeClick();
+            }
+
             cpsCounter.tick();
             comboCounter.tick(client);
             reachDisplay.tick(client);
@@ -84,6 +111,22 @@ public class BlossomClient implements ClientModInitializer {
             }
         );
 
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            if (fullbright != null) fullbright.restore(client);
+        });
+
         LOGGER.info("[Blossom] Initialized.");
+    }
+
+    public static void syncModuleConfig() {
+        if (config == null) return;
+        if (freeCamera != null) config.freeCamera = freeCamera.isEnabled();
+        if (cpsCounter != null) config.cpsCounter = cpsCounter.isEnabled();
+        if (comboCounter != null) config.comboCounter = comboCounter.isEnabled();
+        if (reachDisplay != null) config.reachDisplay = reachDisplay.isEnabled();
+        if (fullbright != null) config.fullbright = fullbright.isEnabled();
+        if (keystrokesHud != null) config.keystrokesHud = keystrokesHud.isEnabled();
+        if (fpsTpsDisplay != null) config.fpsTpsDisplay = fpsTpsDisplay.isEnabled();
+        config.save();
     }
 }
