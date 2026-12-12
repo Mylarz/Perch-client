@@ -4,7 +4,7 @@ use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -71,11 +71,6 @@ pub async fn download_assets(
             let _permit = sem.acquire_owned().await?;
             let prefix = &hash[..2];
             let file_path = assets_dir.join("objects").join(prefix).join(&hash);
-
-            if cached_file_matches(&file_path, &hash, size, MAX_ASSET_BYTES).await? {
-                emit_progress(&app, &downloaded, total, name);
-                return Ok::<(), anyhow::Error>(());
-            }
 
             let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
             download_to_file(
@@ -246,6 +241,7 @@ fn validate_https_url(value: &str) -> Result<()> {
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
+        || url.port_or_known_default() != Some(443)
     {
         bail!("Only valid HTTPS download URLs are allowed");
     }
