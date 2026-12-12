@@ -1,6 +1,7 @@
 // Microsoft OAuth2 Authentication Module
 // Uses the Microsoft device-code OAuth2 flow for Minecraft account auth
 
+use crate::config;
 use anyhow::{anyhow, bail, Result};
 use futures_util::StreamExt;
 use reqwest::{Client, Response};
@@ -9,10 +10,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::watch;
 use url::Url;
-use tauri::{AppHandle, Emitter};
-use crate::config;
 
 const MS_CLIENT_ID: &str = "00000000402b5328"; // Xbox Live client ID (public)
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
@@ -142,7 +142,9 @@ fn read_credential(uuid: &str, kind: &str) -> Result<String> {
     match credential_entry(uuid, kind)?.get_password() {
         Ok(secret) => Ok(secret),
         Err(keyring::Error::NoEntry) => Ok(String::new()),
-        Err(error) => Err(anyhow!("Could not read {kind} token from credential store: {error}")),
+        Err(error) => Err(anyhow!(
+            "Could not read {kind} token from credential store: {error}"
+        )),
     }
 }
 
@@ -299,7 +301,9 @@ impl AuthManager {
                 }
             }
 
-            let access_token = token.access_token.ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
+            let access_token = token
+                .access_token
+                .ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
             return Ok((access_token, token.refresh_token.unwrap_or_default()));
         }
     }
@@ -323,10 +327,16 @@ impl AuthManager {
         let xbox_res: XboxAuthResponse = read_auth_json(
             http.post(XBOX_AUTH_URL).json(&xbox_body).send().await?,
             false,
-        ).await?;
+        )
+        .await?;
 
-        let uhs = xbox_res.display_claims.xui.first()
-            .ok_or_else(|| anyhow!("No Xbox UHS"))?.uhs.clone();
+        let uhs = xbox_res
+            .display_claims
+            .xui
+            .first()
+            .ok_or_else(|| anyhow!("No Xbox UHS"))?
+            .uhs
+            .clone();
 
         // Step 2: XSTS token
         let xsts_body = serde_json::json!({
@@ -341,28 +351,29 @@ impl AuthManager {
         let xsts_res: XboxAuthResponse = read_auth_json(
             http.post(XSTS_AUTH_URL).json(&xsts_body).send().await?,
             false,
-        ).await?;
+        )
+        .await?;
 
         // Step 3: Minecraft token
         let mc_body = serde_json::json!({
             "identityToken": format!("XBL3.0 x={};{}", uhs, xsts_res.token)
         });
 
-        let mc_res: MinecraftAuthResponse = read_auth_json(
-            http.post(MC_AUTH_URL).json(&mc_body).send().await?,
-            false,
-        ).await?;
+        let mc_res: MinecraftAuthResponse =
+            read_auth_json(http.post(MC_AUTH_URL).json(&mc_body).send().await?, false).await?;
 
         // Step 4: Get profile
         let profile: MinecraftProfile = read_auth_json(
-            http.get(MC_PROFILE_URL).bearer_auth(&mc_res.access_token).send().await?,
+            http.get(MC_PROFILE_URL)
+                .bearer_auth(&mc_res.access_token)
+                .send()
+                .await?,
             false,
-        ).await?;
+        )
+        .await?;
 
-        let expires_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)?
-            .as_secs()
-            + mc_res.expires_in;
+        let expires_at =
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + mc_res.expires_in;
 
         Ok(AuthAccount {
             uuid: profile.id,
@@ -393,7 +404,9 @@ impl AuthManager {
             return Err(anyhow!("Refresh error: {}", err));
         }
 
-        let access_token = token.access_token.ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
+        let access_token = token
+            .access_token
+            .ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
         let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
         Self::full_auth_flow(http, &access_token, &refresh).await
     }
@@ -489,18 +502,22 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                             Ok(config) => config,
                             Err(error) => {
                                 tracing::error!("Could not load config for auth save: {}", error);
-                                let _ = app_clone.emit("auth_error", "Failed to save account configuration");
+                                let _ = app_clone
+                                    .emit("auth_error", "Failed to save account configuration");
                                 AUTH_ACTIVE.store(false, Ordering::SeqCst);
                                 return;
                             }
                         };
-                        stored.accounts.retain(|existing| existing.uuid != account.uuid);
+                        stored
+                            .accounts
+                            .retain(|existing| existing.uuid != account.uuid);
                         stored.accounts.push(account.clone());
                         set_active_account(&mut stored, Some(account.uuid.clone()));
 
                         if let Err(error) = config::save_config(&app_clone, &stored).await {
                             tracing::error!("Auth config save failed: {}", error);
-                            let _ = app_clone.emit("auth_error", "Failed to save account configuration");
+                            let _ = app_clone
+                                .emit("auth_error", "Failed to save account configuration");
                         } else {
                             tracing::info!("Auth complete for {}", account.username);
                             let _ = app_clone.emit("auth_success", ());
@@ -536,7 +553,11 @@ pub async fn cmd_cancel_auth() -> Result<(), String> {
 #[tauri::command]
 pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>, String> {
     let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    Ok(config.accounts.iter().map(AuthAccountSummary::from).collect())
+    Ok(config
+        .accounts
+        .iter()
+        .map(AuthAccountSummary::from)
+        .collect())
 }
 
 #[tauri::command]
@@ -547,17 +568,25 @@ pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), Stri
     if !remove_account_from_config(&mut config, &uuid) {
         return Err("Account not found".to_string());
     }
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    config::save_config(&app, &config)
+        .await
+        .map_err(|e| e.to_string())?;
     delete_account_credentials(&uuid).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccountSummary, String> {
+pub async fn cmd_refresh_account(
+    app: AppHandle,
+    uuid: String,
+) -> Result<AuthAccountSummary, String> {
     uuid::Uuid::parse_str(&uuid).map_err(|_| "Invalid account ID".to_string())?;
     let account = {
         let _guard = config::acquire_config_lock().await;
         let stored = config::load_config(&app).await.map_err(|e| e.to_string())?;
-        stored.accounts.iter().find(|account| account.uuid == uuid)
+        stored
+            .accounts
+            .iter()
+            .find(|account| account.uuid == uuid)
             .cloned()
             .ok_or("Account not found")?
     };
@@ -575,12 +604,16 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
 
     let _guard = config::acquire_config_lock().await;
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    let stored_account = config.accounts.iter_mut()
+    let stored_account = config
+        .accounts
+        .iter_mut()
         .find(|account| account.uuid == uuid)
         .ok_or("Account was removed while refresh was in progress")?;
     *stored_account = refreshed.clone();
 
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    config::save_config(&app, &config)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(AuthAccountSummary::from(&refreshed))
 }
 #[cfg(test)]
@@ -690,12 +723,18 @@ async fn wait_for_auth_cancel(mut receiver: watch::Receiver<bool>) {
     }
 }
 
-async fn read_auth_json<T: DeserializeOwned>(response: Response, allow_error_status: bool) -> Result<T> {
+async fn read_auth_json<T: DeserializeOwned>(
+    response: Response,
+    allow_error_status: bool,
+) -> Result<T> {
     let status = response.status();
     if !allow_error_status && !status.is_success() {
         bail!("Authentication service returned HTTP {}", status);
     }
-    if response.content_length().is_some_and(|length| length > MAX_AUTH_RESPONSE_BYTES) {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_AUTH_RESPONSE_BYTES)
+    {
         bail!("Authentication response exceeded the size limit");
     }
 
