@@ -803,30 +803,35 @@ impl GameLauncher {
         config: &AppConfig,
         required_version: u8,
     ) -> Result<String> {
-        // 1. Use explicitly configured path
+        // 1. Validate the explicitly configured executable and its actual version.
         if let Some(path) = &config.java_path {
-            if !path.is_empty() && tokio::fs::metadata(path).await.is_ok() {
-                return Ok(path.clone());
+            if !path.is_empty() {
+                if let Some(major) = java_major_for_path(path).await {
+                    if major >= required_version {
+                        return Ok(path.clone());
+                    }
+                    tracing::warn!(
+                        "Configured Java is version {}, but Minecraft requires at least {}",
+                        major,
+                        required_version
+                    );
+                } else {
+                    tracing::warn!("Configured Java executable is invalid or could not be queried");
+                }
             }
         }
 
-        // 2. Detect from system
+        // 2. Detect a suitable runtime from PATH and known install locations.
         let installs = java::detect_java().await;
         for install in &installs {
-            let major: u8 = install.version
-                .split('.')
-                .next()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            if major >= required_version {
+            if java_major(&install.version).is_some_and(|major| major >= required_version) {
                 return Ok(install.path.clone());
             }
         }
 
-        // 3. Auto-download
+        // 3. Auto-download the required feature version.
         tracing::info!("No suitable Java found, downloading Java {}", required_version);
-        let path = java::download_java(app, required_version).await?;
-        Ok(path)
+        java::download_java(app, required_version).await
     }
 
     fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
@@ -1056,5 +1061,55 @@ mod library_path_tests {
         assert!(GameLauncher::maven_path("../../evil:artifact:1.0").is_err());
         assert!(GameLauncher::maven_path("group:../evil:1.0").is_err());
         assert!(GameLauncher::maven_path("group:artifact:../outside").is_err());
+    }
+}
+
+fn java_major(version: &str) -> Option<u8> {
+    let mut parts = version.split('.');
+    let first = parts.next()?.parse::<u8>().ok()?;
+    if first == 1 {
+        parts.next()?.parse::<u8>().ok()
+    } else {
+        Some(first)
+    }
+}
+
+async fn java_major_for_path(path: &str) -> Option<u8> {
+    if !tokio::fs::metadata(path).await.ok()?.is_file() {
+        return None;
+    }
+
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(path).arg("-version").output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+
+    if !output.status.success() {
+        return None;
+    }
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let version = crate::java::parse_java_version(&text)?;
+    java_major(&version)
+}
+
+#[cfg(test)]
+mod java_runtime_selection_tests {
+    use super::*;
+
+    #[test]
+    fn parses_legacy_and_modern_java_major_versions() {
+        assert_eq!(java_major("1.8.0_402"), Some(8));
+        assert_eq!(java_major("17.0.12"), Some(17));
+        assert_eq!(java_major("21.0.2"), Some(21));
+        assert_eq!(java_major("25.0.1"), Some(25));
+        assert_eq!(java_major("unknown"), None);
     }
 }
