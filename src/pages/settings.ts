@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
-import type { LauncherSettings } from '../types';
+import type { AppConfigUpdate, LauncherSettings } from '../types';
 
 export async function renderSettingsPage() {
   const container = document.getElementById('page-settings')!;
@@ -184,9 +184,11 @@ export async function renderSettingsPage() {
 
     const javaPathVal = (document.getElementById('java-path') as HTMLInputElement).value.trim();
 
-    const config = {
-      ...appConfig!,
-      settings:  updatedSettings,
+    const config: AppConfigUpdate = {
+      active_account: appConfig!.active_account,
+      instances: appConfig!.instances,
+      cosmetics: appConfig!.cosmetics,
+      settings: updatedSettings,
       java_path: javaPathVal || null,
     };
 
