@@ -146,6 +146,8 @@ impl GameLauncher {
             .find(|i| i.id == opts.instance_id)
             .cloned()
             .ok_or_else(|| anyhow!("Instance not found: {}", opts.instance_id))?;
+        crate::config::validate_instance(&instance)
+            .map_err(|error| anyhow!("Invalid instance configuration: {}", error))?;
         validate_instance_id(&instance.id)?;
         validate_path_component(&instance.version, "Minecraft version")?;
 
@@ -1054,10 +1056,12 @@ pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> 
 
 #[tauri::command]
 pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
+    crate::config::validate_instances(&config.instances).map_err(|error| error.to_string())?;
     if config
         .instances
         .iter()
@@ -1073,6 +1077,7 @@ pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(
 
 #[tauri::command]
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
+    uuid::Uuid::parse_str(&id).map_err(|_| "Invalid instance ID".to_string())?;
     let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
@@ -1089,10 +1094,12 @@ pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), Strin
 
 #[tauri::command]
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
+    crate::config::validate_instances(&config.instances).map_err(|error| error.to_string())?;
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
     };
