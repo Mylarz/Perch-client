@@ -85,7 +85,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
-- [ ] **Validate instance IDs.** Missing instance IDs in update/delete/save commands should return errors instead of success.
+- [x] **Validate instance IDs.** Create rejects duplicate IDs; update, delete, and mod-config get/save commands return errors for unknown IDs.
 - [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
 - [ ] **Avoid full-config round trips from the frontend.** `cmd_save_config` accepts and rewrites the entire config object, including secrets. Add narrowly scoped commands for settings and cosmetics after separating secrets from public config.
 
@@ -410,3 +410,10 @@ This section maps security guidance to the current master source. It records con
 - [x] Removing a non-existent account now returns an error rather than silently succeeding.
 - [x] Added Rust unit tests for active removal, inactive removal, last-account removal, and unknown-account removal.
 - Validation: tests were added but have not been executed. Windows runtime behavior remains unverified.
+
+### Remediation progress — fix/instance-command-validation
+
+- [x] Reject duplicate IDs when creating instances.
+- [x] Return explicit errors when updating or deleting an unknown instance.
+- [x] Return explicit errors when reading or saving mod configuration for an unknown instance.
+- Validation: source-level review completed. Rust tests and frontend integration tests have not been run.
