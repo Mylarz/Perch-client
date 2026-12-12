@@ -1,29 +1,29 @@
 // Blossom Client — Tauri Backend Entry Point
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod auth;
-mod launcher;
-mod config;
-mod java;
 mod assets;
+mod auth;
+mod config;
 pub mod discord;
+mod java;
+mod launcher;
 mod modrinth;
 
-use tauri::{
-    Manager, AppHandle, WindowEvent,
-};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
 use tracing_subscriber::{fmt, EnvFilter};
 
-pub use config::AppConfig;
 pub use auth::{AuthAccount, AuthManager};
-pub use launcher::{LaunchOptions, GameLauncher};
+pub use config::AppConfig;
+pub use launcher::{GameLauncher, LaunchOptions};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("blossom_client=debug".parse().unwrap()))
+        .with_env_filter(
+            EnvFilter::from_default_env().add_directive("blossom_client=debug".parse().unwrap()),
+        )
         .init();
 
     tauri::Builder::default()
@@ -35,42 +35,40 @@ pub fn run() {
             let separator = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&show, &separator, &quit])?;
 
-            let mut tray = TrayIconBuilder::new()
-                .menu(&menu)
-                .tooltip("Blossom Client");
-                
+            let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("Blossom Client");
+
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
-            
+
             tray.on_menu_event(|app, event| match event.id.as_ref() {
-                    "quit" => {
-                        tracing::info!("Quitting Blossom Client");
-                        app.exit(0);
+                "quit" => {
+                    tracing::info!("Quitting Blossom Client");
+                    app.exit(0);
+                }
+                "show" => {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.show();
+                        let _ = win.set_focus();
                     }
-                    "show" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
+                }
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    let app = tray.app_handle();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
                     }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                })
-                .build(app)?;
+                }
+            })
+            .build(app)?;
 
             // Initialize config
             let app_handle = app.handle().clone();
@@ -137,15 +135,15 @@ async fn cmd_get_system_ram() -> u64 {
         #[repr(C)]
         #[allow(non_snake_case, dead_code)]
         struct MEMORYSTATUSEX {
-            dwLength:                 u32,
-            dwMemoryLoad:             u32,
-            ullTotalPhys:             u64,
-            ullAvailPhys:             u64,
-            ullTotalPageFile:         u64,
-            ullAvailPageFile:         u64,
-            ullTotalVirtual:          u64,
-            ullAvailVirtual:          u64,
-            ullAvailExtendedVirtual:  u64,
+            dwLength: u32,
+            dwMemoryLoad: u32,
+            ullTotalPhys: u64,
+            ullAvailPhys: u64,
+            ullTotalPageFile: u64,
+            ullAvailPageFile: u64,
+            ullTotalVirtual: u64,
+            ullAvailVirtual: u64,
+            ullAvailExtendedVirtual: u64,
         }
         extern "system" {
             fn GlobalMemoryStatusEx(lpBuffer: *mut MEMORYSTATUSEX) -> i32;

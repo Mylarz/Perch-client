@@ -1,10 +1,10 @@
 // Config Module — manages all persistent launcher configuration
+use crate::auth::{AuthAccount, AuthAccountSummary};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tokio::io::AsyncWriteExt;
 use tauri::{AppHandle, Manager};
-use crate::auth::{AuthAccount, AuthAccountSummary};
+use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
@@ -164,8 +164,16 @@ fn replace_config_file(temp: &Path, destination: &Path) -> Result<()> {
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
 
-    let source_wide: Vec<u16> = temp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let source_wide: Vec<u16> = temp
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let destination_wide: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     let result = unsafe {
         MoveFileExW(
             source_wide.as_ptr(),
@@ -214,7 +222,9 @@ pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
 
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
     let path = config_path(app)?;
-    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
     tokio::fs::create_dir_all(parent).await?;
 
     // Save secrets before writing metadata, so a keyring failure never erases
@@ -251,7 +261,11 @@ pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
 pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String> {
     let config = load_config(&app).await.map_err(|e| e.to_string())?;
     Ok(FrontendAppConfig {
-        accounts: config.accounts.iter().map(AuthAccountSummary::from).collect(),
+        accounts: config
+            .accounts
+            .iter()
+            .map(AuthAccountSummary::from)
+            .collect(),
         active_account: config.active_account,
         instances: config.instances,
         java_path: config.java_path,
@@ -265,9 +279,9 @@ pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<
     let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
 
     // Never accept account records or credentials from the WebView.
-    stored.active_account = config.active_account.filter(|uuid| {
-        stored.accounts.iter().any(|account| &account.uuid == uuid)
-    });
+    stored.active_account = config
+        .active_account
+        .filter(|uuid| stored.accounts.iter().any(|account| &account.uuid == uuid));
     stored.instances = config.instances;
     stored.java_path = config.java_path;
     stored.cosmetics = config.cosmetics;
@@ -279,7 +293,9 @@ pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<
 #[tauri::command]
 pub async fn cmd_get_mod_config(app: AppHandle, instance_id: String) -> Result<ModConfig, String> {
     let config = load_config(&app).await.map_err(|e| e.to_string())?;
-    config.instances.iter()
+    config
+        .instances
+        .iter()
         .find(|instance| instance.id == instance_id)
         .map(|instance| instance.mods.clone())
         .ok_or_else(|| "Instance not found".to_string())
@@ -292,7 +308,11 @@ pub async fn cmd_save_mod_config(
     mods: ModConfig,
 ) -> Result<(), String> {
     let mut config = load_config(&app).await.map_err(|e| e.to_string())?;
-    let Some(instance) = config.instances.iter_mut().find(|instance| instance.id == instance_id) else {
+    let Some(instance) = config
+        .instances
+        .iter_mut()
+        .find(|instance| instance.id == instance_id)
+    else {
         return Err("Instance not found".to_string());
     };
     instance.mods = mods;
@@ -326,7 +346,6 @@ mod security_tests {
         assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
     }
 }
-
 
 #[cfg(test)]
 mod credential_serialization_tests {

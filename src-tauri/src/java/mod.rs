@@ -134,8 +134,16 @@ async fn which_java(cmd: &str) -> Result<String> {
 }
 
 pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
-    let os = if cfg!(target_os = "windows") { "windows" } else { "linux" };
-    let arch = if cfg!(target_arch = "x86_64") { "x64" } else { "aarch64" };
+    let os = if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    };
+    let arch = if cfg!(target_arch = "x86_64") {
+        "x64"
+    } else {
+        "aarch64"
+    };
 
     let api_url = format!(
         "{url}?os={os}&architecture={arch}&image_type=jdk&jvm_impl=hotspot&vendor=eclipse",
@@ -146,15 +154,25 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
 
     let http = Client::builder().user_agent("BlossomClient/1.0").build()?;
     let releases: Vec<AdoptiumRelease> = http.get(&api_url).send().await?.json().await?;
-    let release = releases.first().ok_or_else(|| anyhow!("No Java releases found"))?;
+    let release = releases
+        .first()
+        .ok_or_else(|| anyhow!("No Java releases found"))?;
 
-    let java_dir = app.path().app_data_dir()?.join("java").join(format!("jdk-{}", version));
+    let java_dir = app
+        .path()
+        .app_data_dir()?
+        .join("java")
+        .join(format!("jdk-{}", version));
     tokio::fs::create_dir_all(&java_dir).await?;
 
     let archive_path = java_dir.join(&release.binary.package.name);
 
     // Download
-    tracing::info!("Downloading Java {} from {}", version, release.binary.package.link);
+    tracing::info!(
+        "Downloading Java {} from {}",
+        version,
+        release.binary.package.link
+    );
     let mut resp = http.get(&release.binary.package.link).send().await?;
     let mut file = tokio::fs::File::create(&archive_path).await?;
     use tokio::io::AsyncWriteExt;
@@ -206,5 +224,7 @@ pub async fn cmd_detect_java(app: AppHandle) -> Result<Vec<JavaInstall>, String>
 
 #[tauri::command]
 pub async fn cmd_download_java(app: AppHandle, version: u8) -> Result<String, String> {
-    download_java(&app, version).await.map_err(|e| e.to_string())
+    download_java(&app, version)
+        .await
+        .map_err(|e| e.to_string())
 }

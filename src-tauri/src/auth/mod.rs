@@ -1,12 +1,12 @@
 // Microsoft OAuth2 Authentication Module
 // Uses the Microsoft device-code OAuth2 flow for Minecraft account auth
 
+use crate::config;
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
-use crate::config;
 
 const MS_CLIENT_ID: &str = "00000000402b5328"; // Xbox Live client ID (public)
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
@@ -126,7 +126,9 @@ fn read_credential(uuid: &str, kind: &str) -> Result<String> {
     match credential_entry(uuid, kind)?.get_password() {
         Ok(secret) => Ok(secret),
         Err(keyring::Error::NoEntry) => Ok(String::new()),
-        Err(error) => Err(anyhow!("Could not read {kind} token from credential store: {error}")),
+        Err(error) => Err(anyhow!(
+            "Could not read {kind} token from credential store: {error}"
+        )),
     }
 }
 
@@ -263,8 +265,13 @@ impl AuthManager {
             .json()
             .await?;
 
-        let uhs = xbox_res.display_claims.xui.first()
-            .ok_or_else(|| anyhow!("No Xbox UHS"))?.uhs.clone();
+        let uhs = xbox_res
+            .display_claims
+            .xui
+            .first()
+            .ok_or_else(|| anyhow!("No Xbox UHS"))?
+            .uhs
+            .clone();
 
         // Step 2: XSTS token
         let xsts_body = serde_json::json!({
@@ -306,10 +313,8 @@ impl AuthManager {
             .json()
             .await?;
 
-        let expires_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)?
-            .as_secs()
-            + mc_res.expires_in;
+        let expires_at =
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + mc_res.expires_in;
 
         Ok(AuthAccount {
             uuid: profile.id,
@@ -389,10 +394,16 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                         let mut config = match config::load_config(&app_clone).await {
                             Ok(config) => config,
                             Err(error) => {
-                                tracing::error!("Could not load existing configuration after login: {}", error);
+                                tracing::error!(
+                                    "Could not load existing configuration after login: {}",
+                                    error
+                                );
                                 let _ = app_clone.emit(
                                     "auth_error",
-                                    format!("Could not safely save the signed-in account: {}", error),
+                                    format!(
+                                        "Could not safely save the signed-in account: {}",
+                                        error
+                                    ),
                                 );
                                 return;
                             }
@@ -403,7 +414,8 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
 
                         if let Err(e) = config::save_config(&app_clone, &config).await {
                             tracing::error!("Auth config save failed: {}", e);
-                            let _ = app_clone.emit("auth_error", format!("Failed to save account: {}", e));
+                            let _ = app_clone
+                                .emit("auth_error", format!("Failed to save account: {}", e));
                         } else {
                             tracing::info!("Auth complete for {}", account.username);
                             let _ = app_clone.emit("auth_success", ());
@@ -411,13 +423,17 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                     }
                     Err(e) => {
                         tracing::error!("Full auth flow failed: {}", e);
-                        let _ = app_clone.emit("auth_error", format!("Authentication failed: {}", e));
+                        let _ =
+                            app_clone.emit("auth_error", format!("Authentication failed: {}", e));
                     }
                 }
             }
             Err(e) => {
                 tracing::error!("Auth poll failed: {}", e);
-                let _ = app_clone.emit("auth_error", format!("Login timed out or was cancelled: {}", e));
+                let _ = app_clone.emit(
+                    "auth_error",
+                    format!("Login timed out or was cancelled: {}", e),
+                );
             }
         }
     });
@@ -428,7 +444,11 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
 #[tauri::command]
 pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>, String> {
     let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    Ok(config.accounts.iter().map(AuthAccountSummary::from).collect())
+    Ok(config
+        .accounts
+        .iter()
+        .map(AuthAccountSummary::from)
+        .collect())
 }
 
 #[tauri::command]
@@ -437,14 +457,22 @@ pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), Stri
     if !remove_account_from_config(&mut config, &uuid) {
         return Err("Account not found".to_string());
     }
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    config::save_config(&app, &config)
+        .await
+        .map_err(|e| e.to_string())?;
     delete_account_credentials(&uuid).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAccountSummary, String> {
+pub async fn cmd_refresh_account(
+    app: AppHandle,
+    uuid: String,
+) -> Result<AuthAccountSummary, String> {
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    let account = config.accounts.iter().find(|a| a.uuid == uuid)
+    let account = config
+        .accounts
+        .iter()
+        .find(|a| a.uuid == uuid)
         .cloned()
         .ok_or("Account not found")?;
 
@@ -463,7 +491,9 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
         }
     }
 
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    config::save_config(&app, &config)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(AuthAccountSummary::from(&refreshed))
 }
 #[cfg(test)]

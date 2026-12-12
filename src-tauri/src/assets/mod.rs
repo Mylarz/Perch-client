@@ -54,11 +54,16 @@ async fn write_bounded_response(
     expected_size: Option<u64>,
     max_bytes: u64,
 ) -> Result<()> {
-    let parent = dest.parent().context("Download destination has no parent")?;
+    let parent = dest
+        .parent()
+        .context("Download destination has no parent")?;
     tokio::fs::create_dir_all(parent).await?;
 
     if let Some(size) = expected_size {
-        ensure!(size <= max_bytes, "Expected download exceeds the size limit");
+        ensure!(
+            size <= max_bytes,
+            "Expected download exceeds the size limit"
+        );
     }
 
     let temp_path = dest.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
@@ -118,11 +123,7 @@ async fn write_bounded_response(
     result
 }
 
-pub async fn download_assets(
-    app: &AppHandle,
-    assets_dir: &Path,
-    index: &AssetIndex,
-) -> Result<()> {
+pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIndex) -> Result<()> {
     let http = Arc::new(build_http_client()?);
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
     let total = index.objects.len() as u64;
@@ -130,8 +131,14 @@ pub async fn download_assets(
     let mut handles = Vec::new();
 
     for (name, obj) in &index.objects {
-        ensure!(valid_sha1(&obj.hash), "Asset manifest contains an invalid SHA-1 digest");
-        ensure!(obj.size <= MAX_ASSET_BYTES, "Asset manifest entry exceeds the size limit");
+        ensure!(
+            valid_sha1(&obj.hash),
+            "Asset manifest contains an invalid SHA-1 digest"
+        );
+        ensure!(
+            obj.size <= MAX_ASSET_BYTES,
+            "Asset manifest entry exceeds the size limit"
+        );
 
         let http = http.clone();
         let sem = semaphore.clone();
@@ -143,7 +150,10 @@ pub async fn download_assets(
         let downloaded = downloaded.clone();
 
         let handle = tokio::spawn(async move {
-            let _permit = sem.acquire().await.context("Asset download semaphore closed")?;
+            let _permit = sem
+                .acquire()
+                .await
+                .context("Asset download semaphore closed")?;
             let prefix = &hash[..2];
             let file_path = assets_dir.join("objects").join(prefix).join(&hash);
 
@@ -153,12 +163,16 @@ pub async fn download_assets(
                         let mut hasher = Sha1::new();
                         hasher.update(&data);
                         if hex::encode(hasher.finalize()) == hash {
-                            let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                            let _ = app.emit("download_progress", DownloadProgress {
-                                downloaded: n,
-                                total,
-                                file: name.clone(),
-                            });
+                            let n =
+                                downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                            let _ = app.emit(
+                                "download_progress",
+                                DownloadProgress {
+                                    downloaded: n,
+                                    total,
+                                    file: name.clone(),
+                                },
+                            );
                             return Ok::<(), anyhow::Error>(());
                         }
                     }
@@ -168,16 +182,29 @@ pub async fn download_assets(
             let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
             let response = http.get(&url).send().await?.error_for_status()?;
             if let Some(length) = response.content_length() {
-                ensure!(length == size, "Asset response length does not match the manifest");
+                ensure!(
+                    length == size,
+                    "Asset response length does not match the manifest"
+                );
             }
-            write_bounded_response(response, &file_path, Some(&hash), Some(size), MAX_ASSET_BYTES).await?;
+            write_bounded_response(
+                response,
+                &file_path,
+                Some(&hash),
+                Some(size),
+                MAX_ASSET_BYTES,
+            )
+            .await?;
 
             let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            let _ = app.emit("download_progress", DownloadProgress {
-                downloaded: n,
-                total,
-                file: name,
-            });
+            let _ = app.emit(
+                "download_progress",
+                DownloadProgress {
+                    downloaded: n,
+                    total,
+                    file: name,
+                },
+            );
             Ok(())
         });
         handles.push(handle);
@@ -220,12 +247,14 @@ pub async fn download_file_with_hash(
 
     let response = http.get(url).send().await?.error_for_status()?;
     ensure!(
-        response.url().scheme() == "https"
-            && response.url().host_str() == requested.host_str(),
+        response.url().scheme() == "https" && response.url().host_str() == requested.host_str(),
         "Download redirected to an untrusted origin"
     );
     if let Some(length) = response.content_length() {
-        ensure!(length <= MAX_GENERIC_DOWNLOAD_BYTES, "Download exceeds the size limit");
+        ensure!(
+            length <= MAX_GENERIC_DOWNLOAD_BYTES,
+            "Download exceeds the size limit"
+        );
     }
 
     write_bounded_response(
