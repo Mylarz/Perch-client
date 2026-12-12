@@ -453,3 +453,10 @@ This section maps security guidance to the current master source. It records con
 - [x] Tauri IPC sources are explicitly allowed. Object embedding is disabled, base/form destinations are restricted, and frames are disallowed.
 - [ ] Verify CSP behavior in both `tauri dev` and a production Windows build. Confirm all IPC calls, fonts, cape previews, Modrinth icons, and bundled assets work without CSP violations.
 - Validation: configuration source reviewed against Tauri v2 guidance. No build or WebView runtime test has been executed.
+
+
+### Additional WebView hardening — 2026-12-12
+
+- [x] Disabled Tauri's optional `withGlobalTauri` bridge. The frontend uses imported Tauri APIs and does not require the global `window.__TAURI__` object, reducing the WebView's exposed API surface.
+- [ ] Verify the production and development builds still initialize every required Tauri API and plugin without the global bridge.
+- Validation: source search found no `__TAURI__` usage in the frontend. No TypeScript build or Tauri runtime test has been executed.
