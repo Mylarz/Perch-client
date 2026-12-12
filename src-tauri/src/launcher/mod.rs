@@ -991,7 +991,7 @@ pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
     uuid::Uuid::parse_str(&id).map_err(|_| "Invalid instance ID".to_string())?;
     let _guard = crate::config::lock_config_mutations().await;
-    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let mut config = crate::config::load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
     let original_len = config.instances.len();
     config.instances.retain(|instance| instance.id != id);
     if config.instances.len() == original_len {
@@ -1004,7 +1004,7 @@ pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), Strin
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
     crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let _guard = crate::config::lock_config_mutations().await;
-    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let mut config = crate::config::load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
     crate::config::validate_instances(&config.instances).map_err(|error| error.to_string())?;
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
