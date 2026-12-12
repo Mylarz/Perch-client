@@ -385,3 +385,12 @@ This section maps security guidance to the current master source. It records con
 - RustSec advisory database: https://rustsec.org/advisories/
 - GitHub Actions secure use guidance: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
 
+
+
+## Remediation progress — 2026-12-12
+
+- [~] PR #14 adds bounded streaming and integrity-checked Mojang asset downloads. Source changes are prepared, but Rust tests and Windows runtime verification have not run: https://github.com/Mylarz/Perch-client/pull/14
+- [~] PR #16 hardens release triggering and artifact selection, adds SHA-256 output and dependency-audit gates, and makes mod packaging fail closed when the expected JAR is absent or invalid: https://github.com/Mylarz/Perch-client/pull/16
+- [~] PR #16 also aligns the Fabric build and Windows workflows with Java 25, required by the configured Minecraft 26.1.2 target.
+- [ ] Remaining action pinning, dependency upgrades, Tauri capability review, adversarial tests, Windows credential migration tests, release signing/provenance, and clean-install/runtime verification are still outstanding.
+- [ ] Do not mark the audit complete until the PRs are reviewed, CI passes on the combined changes, and the Windows runtime checks are completed.
