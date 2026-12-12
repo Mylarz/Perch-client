@@ -499,3 +499,10 @@ This section maps security guidance to the current master source. It records con
 - [x] Pinned GitHub Actions to immutable commit SHAs in build and release workflows.
 - [x] Release workflow now selects exactly one installer from the expected target-triple directory and publishes a SHA-256 checksum alongside it.
 - Validation: source-level review completed. No Gradle, npm, Rust, Tauri, or release workflow has been run on this branch. Release tag protection and fine-grained permissions for `RELEASES_TOKEN` require owner-side configuration.
+
+
+### Follow-up remediation — 2026-12-12
+
+- [~] Bound Mojang asset downloads on the follow-up branch: validate manifest SHA-1 and sizes, cap concurrent and per-file work, use timeouts and status checks, stream to unique temporary files, verify size/hash, then replace the cache file. PR #17 contains this on top of the stacked security/build work.
+- [~] Release publishing now requires manual dispatch from master, verifies the selected tag is already reachable from master, uses a protected `production-release` environment, limits the release token to the final publishing step, runs npm/Rust audit gates, selects exactly one expected installer, and publishes SHA-256.
+- [ ] Dependency advisories remain unresolved until the audit commands pass on the combined branch. CI/runtime checks and Windows release dry run remain required.
