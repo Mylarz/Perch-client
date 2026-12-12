@@ -28,13 +28,11 @@ processResources {
     }
 }
 
+// Minecraft 26.1.x requires Java 25 (its classes are compiled for it), so the mod must be
+// compiled with --release 25 and built with a Java 25 JDK. `release` alone is used on purpose
+// (no JavaVersion.VERSION_25 constant) so older Gradle versions still parse this file.
 tasks.withType(JavaCompile).configureEach {
-    it.options.release = 21
-}
-
-java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+    it.options.release = 25
 }
 
 jar {
