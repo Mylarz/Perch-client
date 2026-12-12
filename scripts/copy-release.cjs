@@ -1,36 +1,65 @@
-// Copies the built NSIS installer into ./releases/ after tauri build
-const fs = require('fs');
-const path = require('path');
+// Copies exactly one Tauri NSIS installer from the known Cargo target output.
+const fs = require('node:fs');
+const path = require('node:path');
 
-const BUNDLE_DIR = path.join(
-  process.env.USERPROFILE || process.env.HOME,
-  'AppData', 'Local', 'blossom-client', 'target', 'release', 'bundle', 'nsis'
+const ROOT = path.resolve(__dirname, '..');
+const TARGET_DIR = path.resolve(
+  ROOT,
+  process.env.CARGO_TARGET_DIR || path.join('src-tauri', 'target')
 );
+const TARGET_TRIPLE = process.argv[2]
+  || process.env.TAURI_ENV_TARGET_TRIPLE
+  || process.env.CARGO_BUILD_TARGET
+  || null;
+const RELEASES_DIR = path.join(ROOT, 'releases');
 
-const RELEASES_DIR = path.join(__dirname, '..', 'releases');
+function getBundleDirectories() {
+  const relative = path.join('release', 'bundle', 'nsis');
+  if (TARGET_TRIPLE) {
+    return [
+      path.join(TARGET_DIR, TARGET_TRIPLE, relative),
+      path.join(TARGET_DIR, relative),
+    ];
+  }
+  return [path.join(TARGET_DIR, relative)];
+}
 
 function run() {
-  if (!fs.existsSync(BUNDLE_DIR)) {
-    console.error('Bundle directory not found:', BUNDLE_DIR);
-    console.error('Run "npm run tauri build" first.');
-    process.exit(1);
+  const bundleDirs = getBundleDirectories().filter(directory => fs.existsSync(directory));
+  if (bundleDirs.length === 0) {
+    throw new Error(
+      'Tauri NSIS output directory not found. Expected one of:\n' +
+      getBundleDirectories().join('\n')
+    );
   }
 
-  const installers = fs.readdirSync(BUNDLE_DIR).filter(f => f.endsWith('-setup.exe'));
-  if (installers.length === 0) {
-    console.error('No installer found in', BUNDLE_DIR);
-    process.exit(1);
+  const installers = bundleDirs.flatMap(directory =>
+    fs.readdirSync(directory)
+      .filter(file => file.endsWith('-setup.exe'))
+      .map(file => path.join(directory, file))
+  );
+
+  if (installers.length !== 1) {
+    throw new Error(`Expected exactly one NSIS installer, found ${installers.length}:\n${installers.join('\n')}`);
+  }
+
+  const source = installers[0];
+  const stat = fs.statSync(source);
+  if (!stat.isFile() || stat.size === 0) {
+    throw new Error(`Installer is empty or invalid: ${source}`);
   }
 
   fs.mkdirSync(RELEASES_DIR, { recursive: true });
+  const destination = path.join(RELEASES_DIR, path.basename(source));
+  fs.copyFileSync(source, destination);
 
-  for (const file of installers) {
-    const src = path.join(BUNDLE_DIR, file);
-    const dest = path.join(RELEASES_DIR, file);
-    fs.copyFileSync(src, dest);
-    const sizeMB = (fs.statSync(dest).size / 1024 / 1024).toFixed(1);
-    console.log(`✓ ${file} (${sizeMB} MB) → releases/`);
-  }
+  const sizeMb = (fs.statSync(destination).size / 1024 / 1024).toFixed(1);
+  console.log(`Copied ${path.basename(source)} (${sizeMb} MB) to releases/`);
 }
 
-run();
+try {
+  run();
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
