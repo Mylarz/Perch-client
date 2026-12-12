@@ -67,11 +67,7 @@ export async function renderModsPage() {
     <!-- Top bar: instance picker + tabs + save -->
     <div class="mods-topbar">
       <div class="select-wrapper" style="min-width:180px">
-        <select class="select-field" id="mod-instance-select">
-          ${instances.map(i =>
-            `<option value="${i.id}" ${i.id === selectedInstanceId ? 'selected' : ''}>${i.name} · ${i.version}</option>`
-          ).join('')}
-        </select>
+        <select class="select-field" id="mod-instance-select"></select>
       </div>
 
       <div class="tab-bar">
@@ -98,8 +94,15 @@ export async function renderModsPage() {
     });
   });
 
-  // Instance switcher
+  // Populate instance options as text and property values, never HTML.
   const sel = document.getElementById('mod-instance-select') as HTMLSelectElement;
+  for (const instance of instances) {
+    const option = document.createElement('option');
+    option.value = instance.id;
+    option.textContent = `${instance.name} · ${instance.version}`;
+    option.selected = instance.id === selectedInstanceId;
+    sel.appendChild(option);
+  }
   sel.addEventListener('change', () => {
     selectedInstanceId = sel.value;
     searchOffset = 0;
@@ -165,19 +168,27 @@ function renderToggles(mods: ModConfig) {
 }
 
 function renderKeybinds(keybinds: KeybindConfig) {
-  document.getElementById('keybind-editor')!.innerHTML =
-    (Object.keys(KEYBIND_META) as (keyof KeybindConfig)[]).map(key => `
-      <div class="keybind-row">
-        <span class="keybind-name">${KEYBIND_META[key].name}</span>
-        <button class="keybind-key" id="keybind-${key}" data-binding="${key}" data-value="${keybinds[key]}">
-          ${fmtKey(keybinds[key])}
-        </button>
-      </div>`).join('');
+  const editor = document.getElementById('keybind-editor')!;
+  editor.replaceChildren();
 
   (Object.keys(KEYBIND_META) as (keyof KeybindConfig)[]).forEach(key => {
-    document.getElementById(`keybind-${key}`)?.addEventListener('click', function () {
-      startListening(key, this as HTMLElement);
-    });
+    const row = document.createElement('div');
+    row.className = 'keybind-row';
+
+    const name = document.createElement('span');
+    name.className = 'keybind-name';
+    name.textContent = KEYBIND_META[key].name;
+
+    const button = document.createElement('button');
+    button.className = 'keybind-key';
+    button.id = `keybind-${key}`;
+    button.dataset.binding = key;
+    button.dataset.value = keybinds[key];
+    button.textContent = fmtKey(keybinds[key]);
+    button.addEventListener('click', () => startListening(key, button));
+
+    row.append(name, button);
+    editor.appendChild(row);
   });
 }
 
