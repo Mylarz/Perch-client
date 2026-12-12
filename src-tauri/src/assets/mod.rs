@@ -1,16 +1,17 @@
-// Asset Download Module — multithreaded, SHA1-verified
+// Asset Download Module — multithreaded, SHA1-verified, with retries
 use anyhow::Result;
-use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Semaphore;
 
 const MOJANG_RESOURCES: &str = "https://resources.download.minecraft.net";
 const MAX_CONCURRENT: usize = 16;
+const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetObject {
@@ -30,6 +31,41 @@ pub struct DownloadProgress {
     pub file: String,
 }
 
+fn sha1_hex(data: &[u8]) -> String {
+    let mut hasher = Sha1::new();
+    hasher.update(data);
+    hex::encode(hasher.finalize())
+}
+
+/// GET with status check and up to 3 attempts (short backoff), so one dropped connection
+/// doesn't abort a whole launch.
+async fn fetch_with_retry(http: &Client, url: &str) -> Result<Vec<u8>> {
+    let mut last_err: Option<anyhow::Error> = None;
+    for attempt in 0..MAX_ATTEMPTS {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(500 * (1u64 << attempt))).await;
+        }
+        match http.get(url).send().await.and_then(|r| r.error_for_status()) {
+            Ok(resp) => match resp.bytes().await {
+                Ok(b) => return Ok(b.to_vec()),
+                Err(e) => last_err = Some(anyhow::Error::from(e)),
+            },
+            Err(e) => last_err = Some(anyhow::Error::from(e)),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("download failed: {}", url)))
+}
+
+/// Write to `<dest>.part`, then rename, so a crash never leaves a half-written file under its real name.
+async fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<()> {
+    let mut tmp = dest.as_os_str().to_owned();
+    tmp.push(".part");
+    let tmp = std::path::PathBuf::from(tmp);
+    tokio::fs::write(&tmp, bytes).await?;
+    tokio::fs::rename(&tmp, dest).await?;
+    Ok(())
+}
+
 pub async fn download_assets(
     app: &AppHandle,
     assets_dir: &Path,
@@ -37,7 +73,8 @@ pub async fn download_assets(
 ) -> Result<()> {
     let http = Arc::new(
         Client::builder()
-            .user_agent("BlossomClient/1.0")
+            .user_agent("PerchClient/1.0")
+            .timeout(Duration::from_secs(60))
             .build()?,
     );
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
@@ -57,42 +94,41 @@ pub async fn download_assets(
         let downloaded = downloaded.clone();
 
         let handle = tokio::spawn(async move {
-            let _permit = sem.acquire().await.unwrap();
+            let _permit = sem.acquire().await?;
+
+            if hash.len() < 2 || !hash.is_ascii() {
+                return Err(anyhow::anyhow!("Bad asset hash for {}", name));
+            }
             let prefix = &hash[..2];
             let file_path = assets_dir.join("objects").join(prefix).join(&hash);
 
-            // Skip if already exists with correct hash
-            if file_path.exists() {
-                if let Ok(data) = tokio::fs::read(&file_path).await {
-                    let mut hasher = Sha1::new();
-                    hasher.update(&data);
-                    let computed = hex::encode(hasher.finalize());
-                    if computed == hash {
-                        let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                        let _ = app.emit("download_progress", DownloadProgress {
-                            downloaded: n,
-                            total,
-                            file: name.clone(),
-                        });
-                        return Ok::<(), anyhow::Error>(());
-                    }
+            let emit_progress = |app: &AppHandle, name: &str| {
+                let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let _ = app.emit("download_progress", DownloadProgress {
+                    downloaded: n,
+                    total,
+                    file: name.to_string(),
+                });
+            };
+
+            // Already there with the expected size? Skip. (Comparing sizes instead of re-hashing
+            // thousands of files on every launch keeps startup fast; files are written atomically.)
+            if let Ok(meta) = tokio::fs::metadata(&file_path).await {
+                if meta.len() == size {
+                    emit_progress(&app, &name);
+                    return Ok::<(), anyhow::Error>(());
                 }
             }
 
-            // Ensure directory exists
             if let Some(parent) = file_path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
 
             let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
-            let response = http.get(&url).send().await?;
-            let bytes = response.bytes().await?;
+            let bytes = fetch_with_retry(&http, &url).await?;
 
-            // Verify hash
-            let mut hasher = Sha1::new();
-            hasher.update(&bytes);
-            let computed = hex::encode(hasher.finalize());
-            if computed != hash {
+            let computed = sha1_hex(&bytes);
+            if !computed.eq_ignore_ascii_case(&hash) {
                 return Err(anyhow::anyhow!(
                     "Hash mismatch for {}: expected {} got {}",
                     name,
@@ -101,15 +137,8 @@ pub async fn download_assets(
                 ));
             }
 
-            tokio::fs::write(&file_path, &bytes).await?;
-
-            let n = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            let _ = app.emit("download_progress", DownloadProgress {
-                downloaded: n,
-                total,
-                file: name,
-            });
-
+            write_atomic(&file_path, &bytes).await?;
+            emit_progress(&app, &name);
             Ok(())
         });
 
@@ -135,27 +164,27 @@ pub async fn download_file_with_hash(
 
     // Check cache
     if dest.exists() {
-        if let Some(hash) = expected_hash {
-            let data = tokio::fs::read(dest).await?;
-            let mut hasher = Sha1::new();
-            hasher.update(&data);
-            let computed = hex::encode(hasher.finalize());
-            if computed == hash {
-                return Ok(());
+        match expected_hash {
+            Some(hash) => {
+                let data = tokio::fs::read(dest).await?;
+                if sha1_hex(&data).eq_ignore_ascii_case(hash) {
+                    return Ok(());
+                }
             }
-        } else {
-            return Ok(());
+            None => {
+                // No hash to compare: accept any non-empty existing file
+                if tokio::fs::metadata(dest).await.map(|m| m.len() > 0).unwrap_or(false) {
+                    return Ok(());
+                }
+            }
         }
     }
 
-    let response = http.get(url).send().await?;
-    let bytes = response.bytes().await?;
+    let bytes = fetch_with_retry(http, url).await?;
 
     if let Some(hash) = expected_hash {
-        let mut hasher = Sha1::new();
-        hasher.update(&bytes);
-        let computed = hex::encode(hasher.finalize());
-        if computed != hash {
+        let computed = sha1_hex(&bytes);
+        if !computed.eq_ignore_ascii_case(hash) {
             return Err(anyhow::anyhow!(
                 "Hash mismatch for {}: expected {} got {}",
                 url,
@@ -165,7 +194,7 @@ pub async fn download_file_with_hash(
         }
     }
 
-    tokio::fs::write(dest, &bytes).await?;
+    write_atomic(dest, &bytes).await?;
     Ok(())
 }
 
@@ -174,6 +203,9 @@ pub async fn download_file_with_hash(
 #[tauri::command]
 pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, String> {
     // Returns true if assets are cached
+    if version.is_empty() || version.contains(|c| c == '/' || c == '\\' || c == ':') || version.contains("..") {
+        return Err("Invalid version".to_string());
+    }
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let assets_dir = data_dir.join("assets");
     let index_file = assets_dir.join("indexes").join(format!("{}.json", version));
