@@ -91,11 +91,8 @@ pub async fn detect_java() -> Vec<JavaInstall> {
                     if java_exe.is_file() {
                         let mut probe_command = tokio::process::Command::new(&java_exe);
                         probe_command.arg("-version");
-                        if let Ok(Ok(output)) = tokio::time::timeout(
-                            JAVA_PROBE_TIMEOUT,
-                            probe_command.output(),
-                        )
-                        .await
+                        if let Ok(Ok(output)) =
+                            tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe_command.output()).await
                         {
                             if output.status.success() {
                                 let text = format!(
