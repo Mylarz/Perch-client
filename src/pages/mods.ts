@@ -40,6 +40,8 @@ let installingMods = new Set<string>();
 
 export async function renderModsPage() {
   modsRenderId += 1;
+  searchRequestId += 1;
+  searchLoading = false;
   const container = document.getElementById('page-mods')!;
   const instances = appConfig?.instances ?? [];
   if (!selectedInstanceId || !instances.find(i => i.id === selectedInstanceId)) {
