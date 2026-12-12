@@ -965,6 +965,7 @@ pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> 
 pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
     crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    crate::config::validate_instances(&config.instances).map_err(|error| error.to_string())?;
     if config.instances.iter().any(|existing| existing.id == instance.id) {
         return Err("An instance with this ID already exists".to_string());
     }
@@ -988,6 +989,7 @@ pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), Strin
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
     crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    crate::config::validate_instances(&config.instances).map_err(|error| error.to_string())?;
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
     };
