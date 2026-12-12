@@ -1,10 +1,13 @@
 // Microsoft OAuth2 Authentication Module
 // Uses the Microsoft device-code OAuth2 flow for Minecraft account auth
 
-use anyhow::{anyhow, Result};
-use reqwest::Client;
+use anyhow::{anyhow, bail, Result};
+use futures_util::StreamExt;
+use reqwest::{Client, Response};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use url::Url;
 use tauri::{AppHandle, Emitter};
 use crate::config;
 
@@ -14,6 +17,8 @@ const XBOX_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_AUTH_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const MAX_AUTH_RESPONSE_BYTES: u64 = 64 * 1024;
+const MAX_DEVICE_AUTH_SECONDS: u64 = 1800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthAccount {
@@ -60,8 +65,11 @@ struct DeviceCodeResponse {
 
 #[derive(Debug, Deserialize)]
 struct TokenResponse {
-    access_token: String,
+    #[serde(default)]
+    access_token: Option<String>,
+    #[serde(default)]
     refresh_token: Option<String>,
+    #[serde(default)]
     expires_in: u64,
     #[serde(default)]
     error: Option<String>,
@@ -141,7 +149,14 @@ impl AuthManager {
             .send()
             .await?;
 
-        let code: DeviceCodeResponse = res.json().await?;
+        let code: DeviceCodeResponse = read_auth_json(res, false).await?;
+        if code.expires_in == 0 || code.expires_in > MAX_DEVICE_AUTH_SECONDS {
+            bail!("Microsoft returned an invalid device-code expiry");
+        }
+        if !(1..=30).contains(&code.interval) {
+            bail!("Microsoft returned an invalid device-code polling interval");
+        }
+        validate_verification_uri(&code.verification_uri)?;
         Ok(code)
     }
 
@@ -149,6 +164,7 @@ impl AuthManager {
         http: &Client,
         device_code: &str,
         interval: u64,
+        expires_in: u64,
     ) -> Result<(String, String)> {
         let params = [
             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -156,8 +172,19 @@ impl AuthManager {
             ("device_code", device_code),
         ];
 
+        let deadline = Instant::now() + Duration::from_secs(expires_in);
+        let mut poll_interval = interval.clamp(1, 30);
+
         loop {
-            tokio::time::sleep(Duration::from_secs(interval)).await;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                bail!("Microsoft device authorization expired");
+            }
+            tokio::time::sleep(Duration::from_secs(poll_interval).min(remaining)).await;
+
+            if Instant::now() >= deadline {
+                bail!("Microsoft device authorization expired");
+            }
 
             let res = http
                 .post(format!("{}/token", MS_AUTH_URL))
@@ -165,20 +192,23 @@ impl AuthManager {
                 .send()
                 .await?;
 
-            let token: TokenResponse = res.json().await?;
+            let token: TokenResponse = read_auth_json(res, true).await?;
 
             if let Some(err) = &token.error {
-                if err == "authorization_pending" {
-                    continue;
-                } else if err == "slow_down" {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    continue;
-                } else {
-                    return Err(anyhow!("Auth error: {}", err));
+                match err.as_str() {
+                    "authorization_pending" => continue,
+                    "slow_down" => {
+                        poll_interval = (poll_interval + 5).min(30);
+                        continue;
+                    }
+                    "authorization_declined" => bail!("Microsoft sign-in was declined"),
+                    "expired_token" => bail!("Microsoft device authorization expired"),
+                    _ => bail!("Microsoft device authorization failed: {}", err),
                 }
             }
 
-            return Ok((token.access_token, token.refresh_token.unwrap_or_default()));
+            let access_token = token.access_token.ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
+            return Ok((access_token, token.refresh_token.unwrap_or_default()));
         }
     }
 
@@ -198,13 +228,10 @@ impl AuthManager {
             "TokenType": "JWT"
         });
 
-        let xbox_res: XboxAuthResponse = http
-            .post(XBOX_AUTH_URL)
-            .json(&xbox_body)
-            .send()
-            .await?
-            .json()
-            .await?;
+        let xbox_res: XboxAuthResponse = read_auth_json(
+            http.post(XBOX_AUTH_URL).json(&xbox_body).send().await?,
+            false,
+        ).await?;
 
         let uhs = xbox_res.display_claims.xui.first()
             .ok_or_else(|| anyhow!("No Xbox UHS"))?.uhs.clone();
@@ -219,35 +246,26 @@ impl AuthManager {
             "TokenType": "JWT"
         });
 
-        let xsts_res: XboxAuthResponse = http
-            .post(XSTS_AUTH_URL)
-            .json(&xsts_body)
-            .send()
-            .await?
-            .json()
-            .await?;
+        let xsts_res: XboxAuthResponse = read_auth_json(
+            http.post(XSTS_AUTH_URL).json(&xsts_body).send().await?,
+            false,
+        ).await?;
 
         // Step 3: Minecraft token
         let mc_body = serde_json::json!({
             "identityToken": format!("XBL3.0 x={};{}", uhs, xsts_res.token)
         });
 
-        let mc_res: MinecraftAuthResponse = http
-            .post(MC_AUTH_URL)
-            .json(&mc_body)
-            .send()
-            .await?
-            .json()
-            .await?;
+        let mc_res: MinecraftAuthResponse = read_auth_json(
+            http.post(MC_AUTH_URL).json(&mc_body).send().await?,
+            false,
+        ).await?;
 
         // Step 4: Get profile
-        let profile: MinecraftProfile = http
-            .get(MC_PROFILE_URL)
-            .bearer_auth(&mc_res.access_token)
-            .send()
-            .await?
-            .json()
-            .await?;
+        let profile: MinecraftProfile = read_auth_json(
+            http.get(MC_PROFILE_URL).bearer_auth(&mc_res.access_token).send().await?,
+            false,
+        ).await?;
 
         let expires_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)?
@@ -272,20 +290,20 @@ impl AuthManager {
             ("refresh_token", &account.refresh_token),
         ];
 
-        let token: TokenResponse = http
+        let response = http
             .post(format!("{}/token", MS_AUTH_URL))
             .form(&params)
             .send()
-            .await?
-            .json()
             .await?;
+        let token: TokenResponse = read_auth_json(response, true).await?;
 
         if let Some(err) = &token.error {
             return Err(anyhow!("Refresh error: {}", err));
         }
 
+        let access_token = token.access_token.ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
         let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
-        Self::full_auth_flow(http, &token.access_token, &refresh).await
+        Self::full_auth_flow(http, &access_token, &refresh).await
     }
 }
 
@@ -326,7 +344,8 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let app_clone = app.clone();
     let http_clone = http.clone();
     tauri::async_runtime::spawn(async move {
-        match AuthManager::poll_device_auth(&http_clone, &dc, interval).await {
+        let expires_in = code.expires_in;
+        match AuthManager::poll_device_auth(&http_clone, &dc, interval, expires_in).await {
             Ok((ms_access, ms_refresh)) => {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
@@ -506,5 +525,60 @@ mod account_state_tests {
 
         assert!(!remove_account_from_config(&mut config, "missing"));
         assert_eq!(config.active_account.as_deref(), Some("known"));
+    }
+}
+
+async fn read_auth_json<T: DeserializeOwned>(response: Response, allow_error_status: bool) -> Result<T> {
+    let status = response.status();
+    if !allow_error_status && !status.is_success() {
+        bail!("Authentication service returned HTTP {}", status);
+    }
+    if response.content_length().is_some_and(|length| length > MAX_AUTH_RESPONSE_BYTES) {
+        bail!("Authentication response exceeded the size limit");
+    }
+
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        if (body.len() as u64).saturating_add(chunk.len() as u64) > MAX_AUTH_RESPONSE_BYTES {
+            bail!("Authentication response exceeded the size limit");
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    serde_json::from_slice(&body).map_err(Into::into)
+}
+
+fn validate_verification_uri(value: &str) -> Result<()> {
+    let url = Url::parse(value)?;
+    let host = url.host_str().unwrap_or_default();
+    let trusted_host = host == "microsoft.com"
+        || host.ends_with(".microsoft.com")
+        || host == "microsoftonline.com"
+        || host.ends_with(".microsoftonline.com");
+
+    if url.scheme() != "https"
+        || url.port_or_known_default() != Some(443)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !trusted_host
+    {
+        bail!("Microsoft returned an untrusted device verification URL");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod oauth_validation_tests {
+    use super::*;
+
+    #[test]
+    fn only_trusted_microsoft_verification_urls_are_opened() {
+        assert!(validate_verification_uri("https://microsoft.com/devicelogin").is_ok());
+        assert!(validate_verification_uri("https://www.microsoft.com/link").is_ok());
+        assert!(validate_verification_uri("http://microsoft.com/devicelogin").is_err());
+        assert!(validate_verification_uri("https://microsoft.com.evil.example/link").is_err());
+        assert!(validate_verification_uri("https://example.com/link").is_err());
     }
 }
