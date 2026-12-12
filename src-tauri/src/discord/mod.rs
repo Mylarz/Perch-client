@@ -95,20 +95,41 @@ async fn start_rpc_inner(app_id: String, mc_version: String) -> Result<DiscordHa
 
 #[cfg(windows)]
 async fn keep_alive_windows(
-    mut reader: tokio::io::ReadHalf<tokio::net::windows::named_pipe::NamedPipeClient>,
+    reader: tokio::io::ReadHalf<tokio::net::windows::named_pipe::NamedPipeClient>,
     mut writer: tokio::io::WriteHalf<tokio::net::windows::named_pipe::NamedPipeClient>,
     mc_version: String,
     start_ts: u64,
     mut stop_rx: oneshot::Receiver<()>,
 ) {
+    use tokio::sync::mpsc;
+
+    // Keep frame reads in their own task. Cancelling read_exact midway through a
+    // frame would desynchronize the byte stream, so the writer loop never cancels it.
+    let (frame_tx, mut frame_rx) = mpsc::channel(16);
+    tokio::spawn(async move {
+        let mut reader = reader;
+        loop {
+            match recv_frame(&mut reader).await {
+                Ok(frame) => {
+                    if frame_tx.send(Ok(frame)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = frame_tx.send(Err(error.to_string())).await;
+                    break;
+                }
+            }
+        }
+    });
+
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    interval.tick().await; // consume immediate first tick
+    interval.tick().await;
 
     loop {
         tokio::select! {
             _ = &mut stop_rx => {
-                // Graceful close
                 let _ = send_frame(&mut writer, 2, r#"{"v":1}"#).await;
                 tracing::info!("[Discord] RPC disconnected");
                 break;
@@ -117,15 +138,28 @@ async fn keep_alive_windows(
                 let nonce = uuid::Uuid::new_v4().to_string();
                 let payload = build_activity(&mc_version, start_ts, &nonce);
                 if send_frame(&mut writer, 1, &payload).await.is_err() {
-                    tracing::warn!("[Discord] Pipe write failed — Discord may have closed");
+                    tracing::warn!("[Discord] Pipe write failed, Discord may have closed");
                     break;
                 }
-                // Non-blocking drain: read any pending frames (PINGs, confirmations)
-                let mut buf = [0u8; 4096];
-                let _ = tokio::time::timeout(
-                    std::time::Duration::from_millis(100),
-                    reader.read(&mut buf),
-                ).await;
+            }
+            frame = frame_rx.recv() => {
+                match frame {
+                    Some(Ok((3, payload))) => {
+                        if send_frame(&mut writer, 4, &payload.to_string()).await.is_err() {
+                            tracing::warn!("[Discord] Failed to answer IPC PING");
+                            break;
+                        }
+                    }
+                    Some(Ok((2, _))) | None => {
+                        tracing::info!("[Discord] IPC connection closed");
+                        break;
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(error)) => {
+                        tracing::warn!("[Discord] IPC read failed: {}", error);
+                        break;
+                    }
+                }
             }
         }
     }
