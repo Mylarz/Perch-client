@@ -86,7 +86,6 @@ struct Download {
     url: String,
     sha1: Option<String>,
     path: Option<String>,
-    size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -104,7 +103,6 @@ struct OsRule {
 struct AssetIndexMeta {
     id: String,
     url: String,
-    sha1: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -226,7 +224,7 @@ impl GameLauncher {
 
         // ── 1. Resolve version profile ────────────────────────────────────────
         let version_profile =
-            Self::resolve_version_profile(&http, &app, &data_dir, &instance).await?;
+            Self::resolve_version_profile(&http, app, &data_dir, &instance).await?;
 
         // ── 2. Download libraries ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading libraries...");
@@ -994,12 +992,9 @@ impl GameLauncher {
         if let Some(arguments) = &profile.arguments {
             if let Some(game) = &arguments.game {
                 for arg in game {
-                    match arg {
-                        serde_json::Value::String(s) => {
-                            args.push(Self::replace_vars(s, &replacements));
-                        }
-                        _ => {} // Skip conditional args for now
-                    }
+                    if let serde_json::Value::String(s) = arg {
+                        args.push(Self::replace_vars(s, &replacements));
+                    } // Skip conditional args for now
                 }
             }
         } else if let Some(mc_args) = &profile.minecraft_arguments {
