@@ -969,6 +969,7 @@ pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> 
 
 #[tauri::command]
 pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
@@ -987,6 +988,7 @@ pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(
 
 #[tauri::command]
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
+    let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
@@ -1002,6 +1004,7 @@ pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), Strin
 
 #[tauri::command]
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+    let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
