@@ -77,6 +77,8 @@ pub async fn cmd_search_modrinth(
 ) -> Result<SearchResponse, String> {
     let http = Client::builder()
         .user_agent(USER_AGENT)
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -99,6 +101,8 @@ pub async fn cmd_search_modrinth(
         .get(&url)
         .send()
         .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
         .map_err(|e| e.to_string())?
         .json()
         .await
