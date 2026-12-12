@@ -16,13 +16,17 @@ export function showToast(message: string, type: 'success' | 'error' | 'info' = 
   toast.className = `toast ${type}`;
 
   const icons = { success: '✓', error: '✗', info: 'i' };
-  toast.innerHTML = `
-    <span style="color:var(--${type === 'success' ? 'success' : type === 'error' ? 'error' : 'info'});font-family:var(--font-mono);font-weight:700">
-      ${icons[type]}
-    </span>
-    <span>${message}</span>
-  `;
+  const colorVar = type === 'success' ? 'success' : type === 'error' ? 'error' : 'info';
 
+  // Built with DOM APIs + textContent so the message can never inject HTML.
+  const icon = document.createElement('span');
+  icon.style.cssText = `color:var(--${colorVar});font-family:var(--font-mono);font-weight:700`;
+  icon.textContent = icons[type];
+
+  const text = document.createElement('span');
+  text.textContent = String(message);
+
+  toast.append(icon, text);
   container.appendChild(toast);
 
   setTimeout(() => {
