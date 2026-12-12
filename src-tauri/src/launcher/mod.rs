@@ -805,8 +805,8 @@ impl GameLauncher {
             result.map_err(|error| anyhow!("Required library download failed: {}", error))?;
         }
 
+        tokio::fs::create_dir_all(natives_dir).await?;
         if !native_archives.is_empty() {
-            tokio::fs::create_dir_all(natives_dir).await?;
             for archive in native_archives {
                 if let Err(error) = extract_native_archive(&archive, natives_dir).await {
                     let _ = tokio::fs::remove_dir_all(natives_dir).await;
