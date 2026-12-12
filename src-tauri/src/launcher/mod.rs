@@ -376,6 +376,12 @@ impl GameLauncher {
         tracing::info!("Spawning JVM: {} {:?}", java_exe, cmd);
         let mut child = cmd.spawn()?;
 
+        if opts.close_launcher {
+            if let Some(window) = app.get_webview_window("main") {
+                window.hide()?;
+            }
+        }
+
         let _ = app.emit("launch_status", "Game started!");
 
         // ── Start Discord Rich Presence (if enabled) ──────────────────────────
