@@ -196,7 +196,7 @@ Immediate fix order:
 - [ ] The keyring dependency is already present. keyring = "2" is in Cargo.toml, but token storage still uses plaintext config. Verify platform credential-store behavior and use the existing dependency before adding another one.
 
 #### Launcher, Java runtime, and downloads
-- [ ] Java selection accepts an invalid configured runtime. resolve_java returns the configured path if it exists without checking its version. Run java -version and enforce the version required by the selected Minecraft profile.
+- [x] Java selection now runs the configured executable with `-version`, applies a timeout, parses legacy and modern Java major versions, and rejects invalid or too-old runtimes before falling back to detected/downloaded Java.
 - [x] Java auto-download now explicitly reports Windows x64 as its supported platform instead of pretending the PowerShell/java.exe flow works on Linux or macOS. Other platforms require a separate installer implementation.
 - [~] Java download integrity is implemented on security/java-download-integrity: bounded Adoptium metadata, HTTPS host allowlisting, archive size/status checks, SHA-256 verification, safe filenames, and ZIP entry path/symlink validation before extraction. Windows runtime tests remain outstanding.
 - [ ] HTTP clients lack explicit timeouts. Several API/download clients use default timeout behavior. Add connect and total timeouts, status checks, and bounded response sizes.
@@ -535,3 +535,5 @@ This section maps security guidance to the current master source. It records con
 - [x] Pass archive and destination paths through environment variables to a constant PowerShell script, avoiding command-string interpolation.
 - [x] Add Rust tests for archive names, package hosts, and SHA-256 validation.
 - Validation: source-level review completed. Rust tests, PowerShell extraction tests, and real Adoptium download/install tests have not been executed.
+
+- [x] Validate configured Java paths by executing the selected binary with a 10-second timeout and checking the actual major version. Java 8's legacy 1.8 version format is handled.
