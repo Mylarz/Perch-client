@@ -77,17 +77,17 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Gate the bundled mod by supported Minecraft version.** `mod/gradle.properties` targets 26.1.2, `fabric.mod.json` declares Minecraft `*`, and the launcher injects the JAR into all Fabric instances. Declare the real compatibility range and inject only on supported versions.
 - [ ] **Check HTTP status and cached metadata.** Version manifests, version JSON, asset indexes, library downloads, and game JAR downloads need `error_for_status`, integrity checks where hashes are available, and atomic writes. Current cache paths trust existing version/index JSON without verifying metadata hashes.
 - [ ] **Capture stderr and useful crash logs.** The game process discards stderr and only forwards stdout. Capture both streams, persist logs per instance, report exit codes, and expose crash details in the UI.
-- [ ] **Do not continue with expired credentials.** If token refresh fails, launcher currently proceeds with the cached account token. Stop launch and prompt the user to sign in again when refresh fails.
+- [x] **Do not continue with expired credentials.** Launcher now fails closed when Microsoft token refresh fails and tells the user to sign in again. Refresh results are saved under the config mutation lock.
 - [ ] **Honor `close_launcher`.** The launch option is passed from the UI but never used by the Rust launcher. Implement the setting or remove the misleading option.
 
 ### High — authentication and configuration
-- [ ] **Handle OAuth expiry and cancellation.** Device-code polling has no expiry deadline or cancellation path. Closing the modal does not stop the background task. Track the task, cancel it when requested, respect `expires_in`, and implement the required increasing interval for `slow_down`.
-- [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
+- [~] **Handle OAuth expiry and cancellation.** Device-code polling respects `expires_in`, increases the interval after `slow_down`, and has a backend cancellation command invoked when the modal closes. Cancellation race tests and Windows runtime verification remain outstanding.
+- [~] **Handle HTTP/API errors explicitly.** Microsoft token responses distinguish pending, slow-down, declined, expired, HTTP failure, and empty-token cases. Xbox, XSTS, Minecraft profile, and refresh requests check HTTP status. Provider-specific error-code UX and runtime tests remain outstanding.
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
 - [x] **Validate instance IDs.** Create rejects duplicate IDs; update, delete, and mod-config get/save commands return errors for unknown IDs.
-- [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
-- [ ] **Avoid full-config round trips from the frontend.** `cmd_save_config` accepts and rewrites the entire config object, including secrets. Add narrowly scoped commands for settings and cosmetics after separating secrets from public config.
+- [~] **Make config writes atomic.** Config writes use a unique same-directory temporary file, flush/sync, then platform-specific replacement. Windows interruption/recovery tests remain outstanding.
+- [x] **Avoid full-config round trips from the frontend.** Frontend updates exclude account records and instances, reject unknown fields, and update only editable settings/cosmetics while preserving backend-owned account data.
 
 ### High — Fabric mod features
 - [ ] **Finish FreeCamera rendering.** `FreeCamera` updates `cameraPos`, yaw, and pitch, but no mixin or camera hook applies that position/rotation to the rendered camera. The current implementation does not move the actual view.
@@ -588,3 +588,14 @@ This section maps security guidance to the current master source. It records con
 - [~] Instance mutations use the shared config lock and validate existing config before changing it. Atomic config replacement remains in place.
 - [x] Unused Tauri shell, filesystem, and notification plugins are no longer registered or direct dependencies. The main capability remains limited to core APIs, dialog open, and the explicit app-command allow-list.
 - [ ] Custom game directories still allow any absolute path. Windows drive/UNC/symlink tests and a product decision about restricting user-selected directories remain open.
+
+
+### Follow-up security fixes — 2026-12-12
+
+- [x] Corrected the Microsoft refresh-token response handling so HTTP status is read from the actual response before JSON parsing.
+- [x] Launcher now refuses to continue with an expired cached Minecraft token when refresh fails. Successful refreshes update the latest config under the shared mutation lock.
+- [x] Instance create, update, and delete commands now acquire the shared config mutation lock.
+- [x] Credential migration now reads any missing access/refresh token from the OS store after writing legacy values, supporting partially migrated accounts.
+- [x] Microsoft device verification URLs are validated against the exact HTTPS `microsoft.com/devicelogin` origin before opening the system browser.
+- [x] Discord IPC keep-alive now parses complete frames on a dedicated reader task and responds to PING with PONG. It no longer consumes arbitrary partial frame bytes into a throwaway buffer.
+- [~] These changes have source-level review and targeted unit tests added where practical. The consolidated branch has not yet passed Rust fmt/clippy/tests, Windows CI, dependency audits, or runtime verification.
