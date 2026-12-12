@@ -21,6 +21,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class CapeManager {
 
@@ -33,6 +34,7 @@ public class CapeManager {
 
     private volatile boolean capeLoaded = false;
     private volatile boolean capeLoading = false;
+    private final AtomicLong loadGeneration = new AtomicLong();
 
     public CapeManager() {
         BlossomConfig config = BlossomConfig.load();
@@ -44,20 +46,32 @@ public class CapeManager {
     }
 
     public synchronized void loadCapeAsync(String source) {
-        if (capeLoading || source == null || source.isBlank()) return;
+        long generation = loadGeneration.incrementAndGet();
+        if (source == null || source.isBlank()) {
+            capeLoading = false;
+            capeLoaded = false;
+            return;
+        }
+
         capeLoading = true;
         capeLoaded = false;
 
         CompletableFuture.runAsync(() -> {
             try {
                 byte[] imageData = readCapeData(source);
-                validateCapePngHeader(imageData);
+                if (generation != loadGeneration.get()) return;
 
-                Minecraft.getInstance().execute(() -> registerCape(imageData));
+                Minecraft client = Minecraft.getInstance();
+                if (client == null) {
+                    throw new IOException("Minecraft client is unavailable");
+                }
+                client.execute(() -> registerCape(imageData, generation));
             } catch (Exception error) {
-                BlossomClient.LOGGER.error("[Cape] Load failed: {}", error.getMessage());
-                capeLoading = false;
-                capeLoaded = false;
+                if (generation == loadGeneration.get()) {
+                    BlossomClient.LOGGER.error("[Cape] Load failed: {}", error.getMessage());
+                    capeLoading = false;
+                    capeLoaded = false;
+                }
             }
         });
     }
@@ -178,33 +192,52 @@ public class CapeManager {
         }
     }
 
-    private void registerCape(byte[] imageData) {
+    private void registerCape(byte[] imageData, long generation) {
         NativeImage image = null;
+        DynamicTexture texture = null;
         try {
+            if (generation != loadGeneration.get()) return;
+
             image = NativeImage.read(new ByteArrayInputStream(imageData));
             if (image.getWidth() != 64 || (image.getHeight() != 32 && image.getHeight() != 64)) {
                 throw new IOException("Decoded cape dimensions are invalid");
             }
 
-            DynamicTexture texture = new DynamicTexture(() -> "blossom_player_cape", image);
+            texture = new DynamicTexture(() -> "blossom_player_cape", image);
             image = null; // DynamicTexture now owns the NativeImage.
-            Minecraft.getInstance().getTextureManager().register(CAPE_ID, texture);
+            if (generation != loadGeneration.get()) {
+                texture.close();
+                return;
+            }
+
+            Minecraft client = Minecraft.getInstance();
+            client.getTextureManager().release(CAPE_ID);
+            client.getTextureManager().register(CAPE_ID, texture);
             capeLoaded = true;
             capeLoading = false;
             BlossomClient.LOGGER.info("[Cape] Registered '{}'", CAPE_ID);
         } catch (Exception error) {
             if (image != null) image.close();
-            BlossomClient.LOGGER.error("[Cape] Register failed: {}", error.getMessage());
-            capeLoading = false;
-            capeLoaded = false;
+            if (texture != null) texture.close();
+            if (generation == loadGeneration.get()) {
+                BlossomClient.LOGGER.error("[Cape] Register failed: {}", error.getMessage());
+                capeLoading = false;
+                capeLoaded = false;
+            }
+        }
+    }
+
+    public synchronized void unload() {
+        loadGeneration.incrementAndGet();
+        capeLoaded = false;
+        capeLoading = false;
+        Minecraft client = Minecraft.getInstance();
+        if (client != null) {
+            client.getTextureManager().release(CAPE_ID);
         }
     }
 
     public void reloadCape(String newUrl) {
-        synchronized (this) {
-            capeLoaded = false;
-            capeLoading = false;
-        }
         loadCapeAsync(newUrl);
     }
 }
