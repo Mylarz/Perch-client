@@ -51,10 +51,11 @@ pub async fn detect_java() -> Vec<JavaInstall> {
 
     // Check PATH. A broken or malicious java shim must not hang the launcher.
     for candidate in &["java", "javaw"] {
-        let probe = tokio::process::Command::new(candidate)
-            .arg("-version")
-            .output();
-        if let Ok(Ok(output)) = tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe).await {
+        let mut probe_command = tokio::process::Command::new(candidate);
+        probe_command.arg("-version");
+        if let Ok(Ok(output)) =
+            tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe_command.output()).await
+        {
             if output.status.success() {
                 let text = format!(
                     "{}\n{}",
@@ -88,11 +89,13 @@ pub async fn detect_java() -> Vec<JavaInstall> {
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let java_exe = entry.path().join("bin").join("java.exe");
                     if java_exe.is_file() {
-                        let probe = tokio::process::Command::new(&java_exe)
-                            .arg("-version")
-                            .output();
-                        if let Ok(Ok(output)) =
-                            tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe).await
+                        let mut probe_command = tokio::process::Command::new(&java_exe);
+                        probe_command.arg("-version");
+                        if let Ok(Ok(output)) = tokio::time::timeout(
+                            JAVA_PROBE_TIMEOUT,
+                            probe_command.output(),
+                        )
+                        .await
                         {
                             if output.status.success() {
                                 let text = format!(
