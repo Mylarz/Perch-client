@@ -372,3 +372,38 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
     config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
     Ok(AuthAccountSummary::from(&refreshed))
 }
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn account_summary_never_serializes_authentication_tokens() {
+        let account = AuthAccount {
+            uuid: "test-uuid".into(),
+            username: "test-player".into(),
+            access_token: "access-secret-value".into(),
+            refresh_token: "refresh-secret-value".into(),
+            expires_at: 123,
+            xuid: "test-xuid".into(),
+            active: true,
+        };
+
+        let serialized = serde_json::to_string(&AuthAccountSummary::from(&account)).unwrap();
+        assert!(!serialized.contains("access_token"));
+        assert!(!serialized.contains("refresh_token"));
+        assert!(!serialized.contains("access-secret-value"));
+        assert!(!serialized.contains("refresh-secret-value"));
+    }
+
+    #[test]
+    fn device_code_response_does_not_serialize_device_code() {
+        let response = DeviceCodeInfo {
+            user_code: "ABCD-EFGH".into(),
+            verification_url: "https://example.com/device".into(),
+            interval: 5,
+        };
+
+        let serialized = serde_json::to_string(&response).unwrap();
+        assert!(!serialized.contains("device_code"));
+    }
+}
