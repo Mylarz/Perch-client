@@ -531,3 +531,12 @@ This section maps security guidance to the current master source. It records con
 
 - [~] The protected release workflow now creates a GitHub artifact attestation for the exact Windows installer, verifies the attestation before publishing, and includes the attestation bundle with the installer and SHA-256 file.
 - [ ] Attestation generation and verification have not run yet. Availability depends on repository visibility/plan support and the required GitHub Actions permissions.
+
+
+### Additional auth and config hardening — 2026-12-12
+
+- [~] OAuth device-code polling now respects `expires_in`, increases the polling interval after `slow_down`, and handles pending/error responses without assuming an access token exists in error payloads.
+- [~] Microsoft/Xbox/XSTS/Minecraft auth requests now use explicit timeouts and HTTP status handling.
+- [x] Minecraft launch now stops when account refresh fails. It no longer attempts to launch with an expired cached token.
+- [~] Config mutation commands now share a process-wide async lock. Frontend config updates no longer round-trip the entire instance list, preventing settings/cosmetics saves from overwriting concurrent instance edits.
+- [ ] OAuth task cancellation when the login modal closes is still outstanding. Runtime auth and account migration tests remain required.
