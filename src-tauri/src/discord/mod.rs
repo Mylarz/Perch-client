@@ -58,13 +58,17 @@ async fn start_rpc_inner(app_id: String, mc_version: String) -> Result<DiscordHa
 
     // Handshake
     send_frame(&mut writer, 0, &json!({"v": 1, "client_id": &app_id}).to_string()).await?;
-    recv_frame(&mut reader).await?;  // READY
+    tokio::time::timeout(DISCORD_IO_TIMEOUT, recv_frame(&mut reader))
+        .await
+        .map_err(|_| anyhow::anyhow!("Discord handshake timed out"))??;  // READY
 
     // Set initial activity
     let start_ts = unix_now();
     let nonce = uuid::Uuid::new_v4().to_string();
     send_frame(&mut writer, 1, &build_activity(&mc_version, start_ts, &nonce)).await?;
-    recv_frame(&mut reader).await?;  // DATA
+    tokio::time::timeout(DISCORD_IO_TIMEOUT, recv_frame(&mut reader))
+        .await
+        .map_err(|_| anyhow::anyhow!("Discord activity response timed out"))??;  // DATA
 
     tracing::info!("[Discord] Rich Presence active — {}", mc_version);
 
@@ -122,7 +126,10 @@ async fn start_rpc_inner(_app_id: String, _mc_version: String) -> Result<Discord
 
 async fn send_frame(writer: &mut (impl AsyncWriteExt + Unpin), op: u32, payload: &str) -> Result<()> {
     let bytes = payload.as_bytes();
-    let len = bytes.len() as u32;
+    if bytes.len() > MAX_DISCORD_FRAME_BYTES {
+        return Err(anyhow::anyhow!("Discord frame exceeds the size limit"));
+    }
+    let len = u32::try_from(bytes.len())?;
     let mut frame = Vec::with_capacity(8 + bytes.len());
     frame.extend_from_slice(&op.to_le_bytes());
     frame.extend_from_slice(&len.to_le_bytes());
@@ -135,11 +142,20 @@ async fn send_frame(writer: &mut (impl AsyncWriteExt + Unpin), op: u32, payload:
 async fn recv_frame(reader: &mut (impl AsyncReadExt + Unpin)) -> Result<(u32, serde_json::Value)> {
     let mut header = [0u8; 8];
     reader.read_exact(&mut header).await?;
-    let op  = u32::from_le_bytes(header[..4].try_into().unwrap());
-    let len = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
+
+    let op = u32::from_le_bytes(header[..4].try_into()?);
+    if op > 4 {
+        return Err(anyhow::anyhow!("Unknown Discord IPC opcode"));
+    }
+
+    let len = u32::from_le_bytes(header[4..].try_into()?) as usize;
+    if len > MAX_DISCORD_FRAME_BYTES {
+        return Err(anyhow::anyhow!("Discord frame exceeds the size limit"));
+    }
+
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body).await?;
-    let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+    let value: serde_json::Value = serde_json::from_slice(&body)?;
     tracing::debug!("[Discord] recv op={} payload={}", op, &value);
     Ok((op, value))
 }
@@ -172,4 +188,44 @@ fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod ipc_frame_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rejects_oversized_frame_before_reading_body() {
+        let (mut client, mut server) = tokio::io::duplex(8);
+        let mut header = [0u8; 8];
+        header[..4].copy_from_slice(&1u32.to_le_bytes());
+        header[4..].copy_from_slice(&((MAX_DISCORD_FRAME_BYTES as u32) + 1).to_le_bytes());
+        client.write_all(&header).await.unwrap();
+
+        let result = recv_frame(&mut server).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_unknown_opcode() {
+        let (mut client, mut server) = tokio::io::duplex(8);
+        let mut header = [0u8; 8];
+        header[..4].copy_from_slice(&99u32.to_le_bytes());
+        client.write_all(&header).await.unwrap();
+
+        let result = recv_frame(&mut server).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_json_payload() {
+        let (mut client, mut server) = tokio::io::duplex(9);
+        let mut frame = Vec::from(1u32.to_le_bytes());
+        frame.extend_from_slice(&1u32.to_le_bytes());
+        frame.push(b'{');
+        client.write_all(&frame).await.unwrap();
+
+        let result = recv_frame(&mut server).await;
+        assert!(result.is_err());
+    }
 }
