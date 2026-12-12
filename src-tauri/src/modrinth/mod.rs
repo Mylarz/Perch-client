@@ -1,8 +1,12 @@
 // Modrinth API integration — search, fetch versions, download mods
 
 use anyhow::Result;
-use tokio::io::AsyncWriteExt;
+use futures_util::StreamExt;
 use reqwest::Client;
+use serde::de::DeserializeOwned;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use url::Url;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
@@ -67,6 +71,10 @@ pub struct ModrinthHashes {
 
 // ─── Tauri commands ───────────────────────────────────────────────────────────
 
+const MAX_MODRINTH_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SEARCH_QUERY_CHARS: usize = 256;
+const MAX_SEARCH_OFFSET: u64 = 10_000;
+
 /// Search Modrinth for mods compatible with a given MC version + loader.
 #[tauri::command]
 pub async fn cmd_search_modrinth(
@@ -75,36 +83,30 @@ pub async fn cmd_search_modrinth(
     loader: String,
     offset: u64,
 ) -> Result<SearchResponse, String> {
-    let http = Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    validate_search_query(&query)?;
+    validate_game_version(&game_version)?;
+    let loader = validate_loader(&loader)?;
+    if offset > MAX_SEARCH_OFFSET {
+        return Err("Search offset exceeds the permitted limit".to_string());
+    }
 
-    // Build facets: project_type=mod + game version + loader
-    let facets = format!(
-        r#"[["project_type:mod"],["versions:{}"],["categories:{}"]]"#,
-        game_version,
-        loader.to_lowercase()
-    );
+    let http = modrinth_client()?;
+    let facets = serde_json::json!([
+        ["project_type:mod"],
+        [format!("versions:{}", game_version)],
+        [format!("categories:{}", loader)]
+    ])
+    .to_string();
 
-    let url = format!(
-        "{}/search?query={}&facets={}&limit=20&offset={}&index=relevance",
-        API,
-        urlencoding::encode(&query),
-        urlencoding::encode(&facets),
-        offset,
-    );
+    let mut url = Url::parse(&format!("{}/search", API)).map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("query", query.trim())
+        .append_pair("facets", &facets)
+        .append_pair("limit", "20")
+        .append_pair("offset", &offset.to_string())
+        .append_pair("index", "relevance");
 
-    let resp: SearchResponse = http
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(resp)
+    fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
 }
 
 /// Get available versions for a mod project filtered by MC version + loader.
@@ -114,32 +116,108 @@ pub async fn cmd_get_mod_versions(
     game_version: String,
     loader: String,
 ) -> Result<Vec<ModrinthVersion>, String> {
-    let http = Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    validate_project_id(&project_id)?;
+    validate_game_version(&game_version)?;
+    let loader = validate_loader(&loader)?;
 
+    let http = modrinth_client()?;
     let game_versions_json = serde_json::json!([game_version]).to_string();
-    let loaders_json = serde_json::json!([loader.to_lowercase()]).to_string();
+    let loaders_json = serde_json::json!([loader]).to_string();
 
-    let url = format!(
-        "{}/project/{}/version?game_versions={}&loaders={}",
-        API,
-        project_id,
-        urlencoding::encode(&game_versions_json),
-        urlencoding::encode(&loaders_json),
-    );
+    let mut url = Url::parse(&format!("{}/project/{}/version", API, project_id))
+        .map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("game_versions", &game_versions_json)
+        .append_pair("loaders", &loaders_json);
 
-    let versions: Vec<ModrinthVersion> = http
-        .get(&url)
+    fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
+}
+
+fn modrinth_client() -> Result<Client, String> {
+    Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+async fn fetch_api_json<T: DeserializeOwned>(
+    http: &Client,
+    url: &Url,
+    max_bytes: u64,
+) -> Result<T, String> {
+    if url.scheme() != "https" || url.host_str() != Some("api.modrinth.com") {
+        return Err("Invalid Modrinth API destination".to_string());
+    }
+
+    let response = http
+        .get(url.clone())
         .send()
         .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
 
-    Ok(versions)
+    if !response.status().is_success()
+        || response.url().scheme() != "https"
+        || response.url().host_str() != Some("api.modrinth.com")
+    {
+        return Err(format!("Modrinth API returned HTTP {}", response.status()));
+    }
+    if response.content_length().is_some_and(|length| length > max_bytes) {
+        return Err("Modrinth API response exceeds the size limit".to_string());
+    }
+
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| error.to_string())?;
+        if (body.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+            return Err("Modrinth API response exceeds the size limit".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    serde_json::from_slice(&body).map_err(|error| error.to_string())
+}
+
+fn validate_search_query(query: &str) -> Result<(), String> {
+    if query.chars().count() > MAX_SEARCH_QUERY_CHARS || query.chars().any(char::is_control) {
+        return Err("Search query is too long or contains invalid characters".to_string());
+    }
+    Ok(())
+}
+
+fn validate_game_version(version: &str) -> Result<(), String> {
+    if version.is_empty()
+        || version.len() > 64
+        || !version.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_' | '+')
+        })
+    {
+        return Err("Invalid Minecraft version".to_string());
+    }
+    Ok(())
+}
+
+fn validate_loader(loader: &str) -> Result<String, String> {
+    let normalized = loader.to_ascii_lowercase();
+    if !matches!(normalized.as_str(), "fabric" | "forge" | "quilt" | "neoforge" | "vanilla") {
+        return Err("Unsupported mod loader".to_string());
+    }
+    Ok(normalized)
+}
+
+fn validate_project_id(project_id: &str) -> Result<(), String> {
+    if project_id.is_empty()
+        || project_id.len() > 128
+        || !project_id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_')
+        })
+    {
+        return Err("Invalid Modrinth project ID".to_string());
+    }
+    Ok(())
 }
 
 const MAX_MOD_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
@@ -352,5 +430,33 @@ mod download_validation_tests {
         assert!(normalize_sha1("0123456789abcdef0123456789abcdef01234567").is_ok());
         assert!(normalize_sha1("").is_err());
         assert!(normalize_sha1("not-a-hash").is_err());
+    }
+}
+
+#[cfg(test)]
+mod api_input_validation_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_oversized_and_control_character_search_queries() {
+        assert!(validate_search_query("sodium").is_ok());
+        assert!(validate_search_query(&"a".repeat(MAX_SEARCH_QUERY_CHARS + 1)).is_err());
+        assert!(validate_search_query("bad\nquery").is_err());
+    }
+
+    #[test]
+    fn validates_game_versions_and_loaders() {
+        assert!(validate_game_version("1.21.4").is_ok());
+        assert!(validate_game_version("../outside").is_err());
+        assert_eq!(validate_loader("Fabric").unwrap(), "fabric");
+        assert!(validate_loader("unknown").is_err());
+    }
+
+    #[test]
+    fn validates_project_ids_as_single_path_segments() {
+        assert!(validate_project_id("A1b2C3d4").is_ok());
+        assert!(validate_project_id("some-mod-name").is_ok());
+        assert!(validate_project_id("../outside").is_err());
+        assert!(validate_project_id("project/versions").is_err());
     }
 }
