@@ -243,7 +243,7 @@ Immediate fix order:
 #### Build, release, and repository hygiene
 - [ ] Gradle wrapper is not a standard checked-in wrapper. The tree has no gradle/wrapper/gradle-wrapper.jar or wrapper properties, while npm invokes the global gradle command. Add a real Gradle wrapper or document/pin the required global Gradle version.
 - [ ] Release copy script path needs target-triple awareness. scripts/copy-release.cjs exists but assumes target/release/bundle/nsis; CI target-triple builds place output under a target-specific directory.
-- [ ] Tauri bundle config has duplicate targets keys. Remove the duplicate and keep one explicit target list.
+- [x] Tauri bundle config now has one explicit NSIS target list.
 - [ ] Tauri CSP is disabled. security.csp is null; design and test a restrictive policy after enumerating required network/image/font origins.
 - [ ] CSS has no responsive or reduced-motion rules. Current stylesheet has no @media, :focus-visible, or prefers-reduced-motion selectors.
 - [ ] No automated test files were found in the repository tree. Add Rust unit/integration tests, frontend tests, and a mod compile/smoke-test job.
@@ -387,7 +387,7 @@ This section maps security guidance to the current master source. It records con
 
 - [ ] Run npm audit --json and cargo audit on the exact current commit; record every advisory, dependency path, severity, and fixed version.
 - [ ] Add automated tests for XSS payloads, Modrinth SSRF/path traversal, redirect validation, oversized downloads, malformed asset hashes, and Discord frame limits.
-- [ ] Inspect generated Tauri capability/ACL configuration and test every exposed command from the production WebView.
+- [~] Added an explicit main-window capability containing only `core:default` and `dialog:allow-open`, removed unused shell/filesystem/notification plugins, and disabled the global Tauri API object. Production WebView command/permission tests remain outstanding.
 - [ ] Test token redaction and OS credential storage on a clean Windows account.
 - [ ] Test release-tag permissions, action pinning, installer selection, SHA-256, signing, and provenance.
 - [ ] Perform a clean Windows install and launch Minecraft with network fault injection; inspect file writes, logs, and process behavior.
@@ -558,3 +558,12 @@ This section maps security guidance to the current master source. It records con
 - [x] Add Rust tests for invalid IDs, versions, memory, keybinds, custom mod paths, duplicate IDs, unsafe cape URLs, and relative Java paths.
 - [ ] Custom game directory policy still permits any absolute path. Decide whether to restrict it to user-approved directories and test Windows drive/UNC/symlink cases.
 - Validation: source-level review completed. Rust tests and Windows path behavior have not been executed.
+
+### Remediation progress — security/remove-unused-tauri-plugins
+
+- [x] Removed unused Tauri shell, filesystem, and notification plugins from backend initialization and Cargo dependencies. The frontend only uses the dialog plugin.
+- [x] Added an explicit main-window capability granting core defaults and dialog file-open only.
+- [x] Disabled the global Tauri API injection. The frontend uses explicit module imports instead.
+- [x] Removed the duplicate Tauri bundle targets key and kept NSIS as the single configured target.
+- [ ] Verify the production WebView can open cape files and use window APIs with only the declared capability. Test that shell, filesystem, and notification commands are unavailable.
+- Validation: source-level review completed. Tauri build and production capability tests have not been executed.
