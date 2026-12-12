@@ -16,13 +16,17 @@ export function showToast(message: string, type: 'success' | 'error' | 'info' = 
   toast.className = `toast ${type}`;
 
   const icons = { success: '✓', error: '✗', info: 'i' };
-  toast.innerHTML = `
-    <span style="color:var(--${type === 'success' ? 'success' : type === 'error' ? 'error' : 'info'});font-family:var(--font-mono);font-weight:700">
-      ${icons[type]}
-    </span>
-    <span>${message}</span>
-  `;
+  const icon = document.createElement('span');
+  icon.style.color = `var(--${type})`;
+  icon.style.fontFamily = 'var(--font-mono)';
+  icon.style.fontWeight = '700';
+  icon.textContent = icons[type];
 
+  const text = document.createElement('span');
+  // Toast messages often include provider errors or remote values. Treat them as text.
+  text.textContent = message;
+
+  toast.append(icon, text);
   container.appendChild(toast);
 
   setTimeout(() => {
