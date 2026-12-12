@@ -236,7 +236,7 @@ async fn cached_file_matches(
 }
 
 pub(crate) fn is_allowed_download_host(url: &url::Url) -> bool {
-    const ALLOWED_HOSTS: &[&str] = &["libraries.minecraft.net", "launcher.mojang.com", "launchermeta.mojang.com", "piston-meta.mojang.com", "piston-data.mojang.com", "resources.download.minecraft.net", "meta.fabricmc.net", "maven.fabricmc.net", "maven.minecraftforge.net", "files.minecraftforge.net", "maven.neoforged.net", "maven.quiltmc.org", "meta.quiltmc.org", "repo.maven.apache.org", "repo1.maven.org", "repo.spongepowered.org", "maven.legacyfabric.net", "maven.ornithemc.net"];
+    const ALLOWED_HOSTS: &[&str] = &["libraries.minecraft.net", "launcher.mojang.com", "launchermeta.mojang.com", "piston-meta.mojang.com", "piston-data.mojang.com", "resources.download.minecraft.net", "cdn.modrinth.com", "meta.fabricmc.net", "maven.fabricmc.net", "maven.minecraftforge.net", "files.minecraftforge.net", "maven.neoforged.net", "maven.quiltmc.org", "meta.quiltmc.org", "repo.maven.apache.org", "repo1.maven.org", "repo.spongepowered.org", "maven.legacyfabric.net", "maven.ornithemc.net"];
     url.host_str().is_some_and(|host| ALLOWED_HOSTS.contains(&host))
 }
 
@@ -305,6 +305,7 @@ mod download_validation_tests {
     fn requires_https_download_urls() {
         assert!(validate_https_url("https://resources.download.minecraft.net/aa/hash").is_ok());
         assert!(validate_https_url("https://libraries.minecraft.net/net/example/file.jar").is_ok());
+        assert!(validate_https_url("https://cdn.modrinth.com/data/example/file.jar").is_ok());
         assert!(validate_https_url("https://127.0.0.1/private").is_err());
         assert!(validate_https_url("https://evil.example/file.jar").is_err());
         assert!(validate_https_url("http://resources.download.minecraft.net/aa/hash").is_err());
