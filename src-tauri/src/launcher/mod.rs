@@ -7,11 +7,49 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::Mutex;
 
 use crate::assets::{self, AssetIndex, download_file_with_hash};
 use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
 use crate::java;
+
+const MAX_LAUNCH_LOG_BYTES: u64 = 10 * 1024 * 1024;
+
+struct LaunchLogState {
+    file: tokio::fs::File,
+    bytes_written: u64,
+}
+
+async fn append_launch_log(
+    log: &Arc<Mutex<LaunchLogState>>,
+    stream_name: &str,
+    line: &str,
+) {
+    let mut state = log.lock().await;
+    if state.bytes_written >= MAX_LAUNCH_LOG_BYTES {
+        return;
+    }
+
+    let mut bytes = format!("[{stream_name}] {line}\n").into_bytes();
+    let remaining = (MAX_LAUNCH_LOG_BYTES - state.bytes_written) as usize;
+    bytes.truncate(bytes.len().min(remaining));
+    if state.file.write_all(&bytes).await.is_ok() {
+        state.bytes_written += bytes.len() as u64;
+    }
+}
+
+fn redact_game_log(line: &str, secrets: &[String]) -> String {
+    let mut redacted = line.to_string();
+    for secret in secrets {
+        if !secret.is_empty() {
+            redacted = redacted.replace(secret, "[REDACTED]");
+        }
+    }
+    redacted
+}
 
 // ─── Mojang API Types ────────────────────────────────────────────────────────
 
@@ -357,12 +395,11 @@ impl GameLauncher {
             .args(&game_args)
             .current_dir(&game_dir)
             .stdout(Stdio::piped())
-            // Discard stderr — piping it without a reader deadlocks the JVM
-            // because Fabric/Mixin fills the 4 KB pipe buffer during startup.
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .stdin(Stdio::null());
 
-        tracing::info!("Spawning JVM: {} {:?}", java_exe, cmd);
+        // Never log the full command line: Minecraft arguments contain access tokens.
+        tracing::info!("Spawning JVM for instance {} using {}", instance.id, java_exe);
         let mut child = cmd.spawn()?;
 
         let _ = app.emit("launch_status", "Game started!");
@@ -399,25 +436,118 @@ impl GameLauncher {
             None
         };
 
-        // Merge stdout/stderr and emit to frontend; stop Discord on exit
-        let app_clone = app.clone();
-        tokio::spawn(async move {
-            if let Some(stdout) = child.stdout.take() {
+        let log_dir = app.path().app_data_dir()?.join("logs").join(&instance.id);
+        tokio::fs::create_dir_all(&log_dir).await?;
+        let log_path = log_dir.join("launcher.log");
+        let log_file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&log_path)
+            .await?;
+        let shared_log = Arc::new(Mutex::new(LaunchLogState {
+            file: log_file,
+            bytes_written: 0,
+        }));
+        tracing::info!("Game output log: {}", log_path.display());
+
+        let secrets = [
+            account.access_token.clone(),
+            account.refresh_token.clone(),
+        ];
+
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let stdout_app = app.clone();
+        let stdout_log = shared_log.clone();
+        let stdout_secrets = secrets.clone();
+        let stdout_task = tokio::spawn(async move {
+            if let Some(stdout) = stdout {
                 use tokio::io::{AsyncBufReadExt, BufReader};
                 let mut reader = BufReader::new(stdout).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    let _ = app_clone.emit("game_log", &line);
+                loop {
+                    match reader.next_line().await {
+                        Ok(Some(line)) => {
+                            let line = redact_game_log(&line, &stdout_secrets);
+                            append_launch_log(&stdout_log, "stdout", &line).await;
+                            let _ = stdout_app.emit("game_log", &line);
+                        }
+                        Ok(None) => break,
+                        Err(error) => {
+                            tracing::warn!("Failed reading Minecraft stdout: {}", error);
+                            break;
+                        }
+                    }
                 }
             }
-            let status = child.wait().await;
-            tracing::info!("Game exited: {:?}", status);
+        });
 
-            // Stop Discord RPC when game closes
+        let stderr_app = app.clone();
+        let stderr_log = shared_log.clone();
+        let stderr_task = tokio::spawn(async move {
+            if let Some(stderr) = stderr {
+                use tokio::io::{AsyncBufReadExt, BufReader};
+                let mut reader = BufReader::new(stderr).lines();
+                loop {
+                    match reader.next_line().await {
+                        Ok(Some(line)) => {
+                            let line = redact_game_log(&line, &secrets);
+                            append_launch_log(&stderr_log, "stderr", &line).await;
+                            let _ = stderr_app.emit("game_log", &line);
+                        }
+                        Ok(None) => break,
+                        Err(error) => {
+                            tracing::warn!("Failed reading Minecraft stderr: {}", error);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        let app_clone = app.clone();
+        tokio::spawn(async move {
+            let status = child.wait().await;
+            if let Err(error) = stdout_task.await {
+                tracing::warn!("Minecraft stdout reader task failed: {}", error);
+            }
+            if let Err(error) = stderr_task.await {
+                tracing::warn!("Minecraft stderr reader task failed: {}", error);
+            }
+
+            {
+                let mut log = shared_log.lock().await;
+                let _ = log.file.sync_all().await;
+            }
+
+            match status {
+                Ok(status) => {
+                    tracing::info!("Minecraft exited with status {:?}", status.code());
+                    let _ = app_clone.emit(
+                        "game_exited",
+                        serde_json::json!({
+                            "success": status.success(),
+                            "exit_code": status.code(),
+                            "log_path": log_path.to_string_lossy(),
+                        }),
+                    );
+                }
+                Err(error) => {
+                    tracing::error!("Could not wait for Minecraft process: {}", error);
+                    let _ = app_clone.emit(
+                        "game_exited",
+                        serde_json::json!({
+                            "success": false,
+                            "error": error.to_string(),
+                            "log_path": log_path.to_string_lossy(),
+                        }),
+                    );
+                }
+            }
+
             if let Some(handle) = discord_handle {
                 handle.stop();
             }
-
-            let _ = app_clone.emit("game_exited", ());
         });
 
         Ok(())
