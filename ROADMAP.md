@@ -425,3 +425,13 @@ This section maps security guidance to the current master source. It records con
 - [x] Removed the inline `onclick` handler and global window callback used to remove installed mods. Removal now uses a closure-bound event listener.
 - [ ] The broader frontend injection finding remains open. Instance names/IDs, keybind values, cape preview rendering, and other page templates still need a full pass.
 - Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
+
+### Remediation progress — security/instances-cosmetics-dom
+
+- [x] Instance cards now render names, versions, loader labels, and identifiers through DOM properties and `textContent`.
+- [x] Instance modal values and Mojang version options are assigned through form properties and DOM-created option elements rather than interpolated into HTML.
+- [x] Account selector options in the cosmetics page are created as DOM elements with text and value properties.
+- [x] Cape preview images are created with DOM APIs. Preview URLs are parsed and restricted to HTTPS or the local Tauri asset origin. Image errors replace the preview with a text-only placeholder.
+- [ ] The broader injection audit remains open for settings and home page templates, Modrinth selector values, keybind values, and any remaining dynamic HTML sinks.
+- [ ] Local cape preview protocol configuration remains unverified. `tauri.conf.json` does not yet enable/configure the asset protocol.
+- Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
