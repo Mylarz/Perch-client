@@ -222,9 +222,12 @@ impl AuthManager {
             if tokio::time::Instant::now() >= deadline {
                 return Err(anyhow!("Microsoft device code expired"));
             }
-            tokio::time::timeout_at(deadline, tokio::time::sleep(Duration::from_secs(poll_interval)))
-                .await
-                .map_err(|_| anyhow!("Microsoft device code expired"))?;
+            tokio::time::timeout_at(
+                deadline,
+                tokio::time::sleep(Duration::from_secs(poll_interval)),
+            )
+            .await
+            .map_err(|_| anyhow!("Microsoft device code expired"))?;
 
             let res = http
                 .post(format!("{}/token", MS_AUTH_URL))
@@ -242,7 +245,9 @@ impl AuthManager {
                         poll_interval = poll_interval.saturating_add(5);
                         continue;
                     }
-                    "authorization_declined" => return Err(anyhow!("Microsoft sign-in was declined")),
+                    "authorization_declined" => {
+                        return Err(anyhow!("Microsoft sign-in was declined"))
+                    }
                     "expired_token" => return Err(anyhow!("Microsoft device code expired")),
                     _ => return Err(anyhow!("Microsoft sign-in failed: {}", err)),
                 }
@@ -364,7 +369,10 @@ impl AuthManager {
         }
 
         if !status.is_success() {
-            return Err(anyhow!("Microsoft refresh endpoint returned HTTP {}", status));
+            return Err(anyhow!(
+                "Microsoft refresh endpoint returned HTTP {}",
+                status
+            ));
         }
         if token.access_token.is_empty() {
             return Err(anyhow!("Microsoft returned an empty access token"));

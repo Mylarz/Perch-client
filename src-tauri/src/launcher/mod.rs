@@ -169,11 +169,21 @@ impl GameLauncher {
                 let _ = app.emit("launch_status", "Refreshing account token...");
                 let refreshed = crate::auth::AuthManager::refresh_account(&http, &base_account)
                     .await
-                    .map_err(|error| anyhow!("Microsoft sign-in expired. Sign in again before launching: {error}"))?;
+                    .map_err(|error| {
+                        anyhow!(
+                            "Microsoft sign-in expired. Sign in again before launching: {error}"
+                        )
+                    })?;
                 let _guard = crate::config::acquire_config_lock().await;
                 let mut cfg = crate::config::load_config(app).await?;
-                let Some(stored_account) = cfg.accounts.iter_mut().find(|account| account.uuid == refreshed.uuid) else {
-                    return Err(anyhow!("Account was removed while its token was refreshing"));
+                let Some(stored_account) = cfg
+                    .accounts
+                    .iter_mut()
+                    .find(|account| account.uuid == refreshed.uuid)
+                else {
+                    return Err(anyhow!(
+                        "Account was removed while its token was refreshing"
+                    ));
                 };
                 *stored_account = refreshed.clone();
                 crate::config::save_config(app, &cfg).await?;

@@ -4,9 +4,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use tokio::sync::OwnedMutexGuard;
 use tauri::{AppHandle, Manager};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::OwnedMutexGuard;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
