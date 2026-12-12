@@ -326,12 +326,6 @@ fn mod_cache_dir(app: &AppHandle) -> Result<PathBuf> {
     Ok(app.path().app_data_dir()?.join("mod-cache"))
 }
 
-fn sha1_hex(data: &[u8]) -> String {
-    use sha1::{Digest, Sha1};
-    let mut hasher = Sha1::new();
-    hasher.update(data);
-    hex::encode(hasher.finalize())
-}
 
 #[cfg(test)]
 mod download_validation_tests {
