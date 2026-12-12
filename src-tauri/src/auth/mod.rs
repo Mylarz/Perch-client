@@ -374,13 +374,13 @@ impl AuthManager {
             ("refresh_token", &account.refresh_token),
         ];
 
-        let token: TokenResponse = http
+        let response = http
             .post(format!("{}/token", MS_AUTH_URL))
             .form(&params)
             .send()
             .await?;
-        let status = token.status();
-        let token: TokenResponse = token.json().await?;
+        let status = response.status();
+        let token: TokenResponse = response.json().await?;
 
         if let Some(err) = &token.error {
             return Err(anyhow!("Refresh error: {}", err));
