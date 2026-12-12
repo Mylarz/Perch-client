@@ -170,7 +170,20 @@ pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
         return Ok(AppConfig::default());
     }
     let data = tokio::fs::read_to_string(&path).await?;
-    Ok(serde_json::from_str(&data)?)
+    let mut config: AppConfig = serde_json::from_str(&data)?;
+
+    // Migrate credentials from legacy config files before rewriting them without
+    // token fields. A credential-store failure leaves the original file intact.
+    let mut migrated_legacy_credentials = false;
+    for account in &mut config.accounts {
+        migrated_legacy_credentials |=
+            crate::auth::hydrate_account_credentials(account)?;
+    }
+    if migrated_legacy_credentials {
+        save_config(app, &config).await?;
+    }
+
+    Ok(config)
 }
 
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
@@ -178,6 +191,12 @@ pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
+    // Persist secrets in the OS credential store before writing public metadata.
+    // If credential storage fails, do not write a config that loses account access.
+    for account in &config.accounts {
+        crate::auth::store_account_credentials(account)?;
+    }
+
     let data = serde_json::to_string_pretty(config)?;
     tokio::fs::write(&path, data).await?;
     Ok(())
@@ -262,5 +281,30 @@ mod security_tests {
         });
 
         assert!(serde_json::from_value::<AppConfigUpdate>(input).is_err());
+    }
+}
+
+#[cfg(test)]
+mod credential_serialization_tests {
+    use super::*;
+
+    #[test]
+    fn config_serialization_never_contains_account_tokens() {
+        let mut config = AppConfig::default();
+        config.accounts.push(AuthAccount {
+            uuid: "test-account".to_string(),
+            username: "test-player".to_string(),
+            access_token: "access-secret-value".to_string(),
+            refresh_token: "refresh-secret-value".to_string(),
+            expires_at: 123,
+            xuid: "test-xuid".to_string(),
+            active: true,
+        });
+
+        let serialized = serde_json::to_string(&config).unwrap();
+        assert!(!serialized.contains("access_token"));
+        assert!(!serialized.contains("refresh_token"));
+        assert!(!serialized.contains("access-secret-value"));
+        assert!(!serialized.contains("refresh-secret-value"));
     }
 }
