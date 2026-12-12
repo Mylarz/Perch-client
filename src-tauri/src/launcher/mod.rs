@@ -148,6 +148,23 @@ impl GameLauncher {
 
         let http = Client::builder()
             .user_agent("BlossomClient/1.0")
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(120))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 5 {
+                    return attempt.error("too many redirects");
+                }
+                let target = attempt.url();
+                if target.scheme() == "https"
+                    && target.port_or_known_default() == Some(443)
+                    && target.username().is_empty()
+                    && target.password().is_none()
+                {
+                    attempt.follow()
+                } else {
+                    attempt.error("only HTTPS redirects are permitted")
+                }
+            }))
             .build()?;
 
         let base_account = config.accounts.iter()
