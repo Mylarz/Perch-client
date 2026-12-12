@@ -19,7 +19,9 @@ const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profil
 pub struct AuthAccount {
     pub uuid: String,
     pub username: String,
+    #[serde(default, skip_serializing)]
     pub access_token: String,
+    #[serde(default, skip_serializing)]
     pub refresh_token: String,
     pub expires_at: u64,
     pub xuid: String,
@@ -98,6 +100,61 @@ struct MinecraftProfile {
 }
 
 pub struct AuthManager;
+
+const KEYRING_SERVICE: &str = "perch-client";
+
+fn credential_entry(uuid: &str, kind: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("{uuid}:{kind}"))
+        .map_err(|error| anyhow!("Credential store unavailable: {error}"))
+}
+
+pub(crate) fn store_account_credentials(account: &AuthAccount) -> Result<()> {
+    if !account.access_token.is_empty() {
+        credential_entry(&account.uuid, "access")?
+            .set_password(&account.access_token)
+            .map_err(|error| anyhow!("Could not store Minecraft access token: {error}"))?;
+    }
+    if !account.refresh_token.is_empty() {
+        credential_entry(&account.uuid, "refresh")?
+            .set_password(&account.refresh_token)
+            .map_err(|error| anyhow!("Could not store Microsoft refresh token: {error}"))?;
+    }
+    Ok(())
+}
+
+fn read_credential(uuid: &str, kind: &str) -> Result<String> {
+    match credential_entry(uuid, kind)?.get_password() {
+        Ok(secret) => Ok(secret),
+        Err(keyring::Error::NoEntry) => Ok(String::new()),
+        Err(error) => Err(anyhow!("Could not read {kind} token from credential store: {error}")),
+    }
+}
+
+/// Hydrates credentials from the OS store. Legacy plaintext credentials are
+/// migrated first and signal that the config file must be rewritten.
+pub(crate) fn hydrate_account_credentials(account: &mut AuthAccount) -> Result<bool> {
+    let has_legacy_credentials =
+        !account.access_token.is_empty() || !account.refresh_token.is_empty();
+
+    if has_legacy_credentials {
+        store_account_credentials(account)?;
+        return Ok(true);
+    }
+
+    account.access_token = read_credential(&account.uuid, "access")?;
+    account.refresh_token = read_credential(&account.uuid, "refresh")?;
+    Ok(false)
+}
+
+pub(crate) fn delete_account_credentials(uuid: &str) -> Result<()> {
+    for kind in ["access", "refresh"] {
+        match credential_entry(uuid, kind)?.delete_password() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(anyhow!("Could not delete account credential: {error}")),
+        }
+    }
+    Ok(())
+}
 
 fn set_active_account(config: &mut config::AppConfig, preferred_uuid: Option<String>) {
     let selected = preferred_uuid
@@ -330,8 +387,15 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
                     Ok(mut account) => {
                         let mut config = match config::load_config(&app_clone).await {
-                            Ok(c) => c,
-                            Err(_) => config::AppConfig::default(),
+                            Ok(config) => config,
+                            Err(error) => {
+                                tracing::error!("Could not load existing configuration after login: {}", error);
+                                let _ = app_clone.emit(
+                                    "auth_error",
+                                    format!("Could not safely save the signed-in account: {}", error),
+                                );
+                                return;
+                            }
                         };
                         config.accounts.retain(|a| a.uuid != account.uuid);
                         config.accounts.push(account.clone());
@@ -373,7 +437,8 @@ pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), Stri
     if !remove_account_from_config(&mut config, &uuid) {
         return Err("Account not found".to_string());
     }
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())
+    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    delete_account_credentials(&uuid).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
