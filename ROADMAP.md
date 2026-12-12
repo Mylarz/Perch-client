@@ -70,9 +70,9 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [~] **Correct release workflow artifact discovery.** Release publishing now reads the exact target-triple NSIS directory, requires exactly one non-empty installer, generates a SHA-256 checksum, and uses pinned action commits. Tag protections and a real release dry run remain outstanding.
 
 ### Critical — Minecraft launch correctness
-- [ ] **Implement native library extraction.** The launcher creates a natives directory and passes `-Djava.library.path`, but `LibraryDownloads` only models `artifact`, not `classifiers.natives`; no native classifier download/extraction occurs. Minecraft versions requiring LWJGL natives will fail to launch.
-- [ ] **Implement Mojang argument rules.** `build_game_args` ignores conditional argument objects and their rules. JVM arguments also append only string entries and ignore rule-based entries. Implement OS/architecture/features rule evaluation and all supported placeholders.
-- [ ] **Implement complete library rule evaluation.** `library_applies` checks only OS names and has incorrect default behavior for rule lists; it ignores architecture and feature rules. Missing required libraries are logged and skipped, so launch proceeds with a broken classpath.
+- [~] **Implement native library extraction.** The launcher now selects the current OS/architecture classifier, verifies the archive size/hash, and extracts only native files using a path-checked PowerShell routine with symlink, entry-count, per-file, and total-size limits. This extraction path currently supports Windows only.
+- [x] **Implement Mojang argument rules.** Game and JVM argument objects now evaluate ordered OS/architecture/version/feature rules, resolve string and array values, and substitute the supported Mojang placeholders. Legacy argument strings and custom JVM arguments use a quote-aware parser.
+- [~] **Implement complete library rule evaluation.** Rules now evaluate OS name, architecture regex, OS-version regex, features, and last-matching-action semantics. Required library download failures now abort launch instead of producing an incomplete classpath. Feature flags not exposed by the UI currently default to false.
 - [ ] **Do not label vanilla fallback as Forge.** `resolve_version_profile` currently returns a vanilla profile for Forge instances. Either implement a real Forge installation/profile path or disable Forge selection until supported.
 - [ ] **Gate the bundled mod by supported Minecraft version.** `mod/gradle.properties` targets 26.1.2, `fabric.mod.json` declares Minecraft `*`, and the launcher injects the JAR into all Fabric instances. Declare the real compatibility range and inject only on supported versions.
 - [ ] **Check HTTP status and cached metadata.** Version manifests, version JSON, asset indexes, library downloads, and game JAR downloads need `error_for_status`, integrity checks where hashes are available, and atomic writes. Current cache paths trust existing version/index JSON without verifying metadata hashes.
@@ -205,7 +205,7 @@ Immediate fix order:
 - [ ] Asset and library writes are not atomic. Download to a temporary file, verify hash/size, then rename. Avoid leaving partial cache files.
 - [ ] Library download errors are swallowed. download_libraries logs failed downloads and still returns a classpath containing those missing files. Required library failures must abort launch with a clear error.
 - [ ] Maven library path parsing is incomplete. maven_path assumes a simple three-part coordinate and does not handle classifier/extension suffixes. Use Mojang's declared artifact path when present and parse coordinates safely otherwise.
-- [~] Configured Java executables are now checked by running `-version` with a timeout and verifying the required major version. Extra JVM arguments still need a quoting-aware parser rather than `split_whitespace`.
+- [x] Configured Java executables are checked by running `-version` with a timeout and verifying the required major version. Extra JVM arguments use a quote-aware parser that preserves values containing spaces.
 - [ ] The process monitor can miss diagnostics. Stderr is discarded, exit status is only logged, and stdout read errors are ignored. Capture stdout/stderr concurrently to files, preserve exit status, and surface crash logs.
 - [ ] close_launcher is never read after being passed to Rust. Implement the option or remove it from the UI/type contract.
 - [ ] Version cache validity is weak. Cached version JSON and asset-index JSON are trusted if the file exists. Verify manifest SHA-1 metadata and parse/validate before reusing.
@@ -608,3 +608,17 @@ This section maps security guidance to the current master source. It records con
 - [x] Wait for the process exit status, emit structured exit information, and show the exit code/log path in the UI.
 - [x] Honor Minimize on Launch by hiding the main window to the tray after the JVM starts.
 - Validation: source-level review completed. Windows process, log rotation/cap, and crash UI tests have not been executed.
+
+### Remediation progress — Mojang launch metadata
+
+- [x] Evaluate Mojang rule lists in order, applying the last matching allow/disallow action.
+- [x] Match OS name, architecture regex, OS-version regex, and declared feature flags.
+- [x] Resolve conditional game and JVM argument objects, including string and string-array values.
+- [x] Add placeholder replacements for account identity/tokens, assets, classpath, native directory, launcher metadata, resolution defaults, and quick-play placeholders.
+- [x] Parse legacy Minecraft arguments and custom JVM arguments with quotes and escaped spaces. Reject unmatched quotes.
+- [x] Fail launch when a required library download fails or a required artifact is missing.
+- [x] Download native classifiers selected for the current OS and architecture. Verify declared archive size and SHA-1 when supplied.
+- [x] Extract only native extensions into a unique per-launch directory. Reject traversal paths and symlinks, cap archive entries and expanded bytes, and remove the directory after the game exits.
+- [ ] Add non-Windows native archive extraction if macOS/Linux builds remain supported.
+- [ ] Test against real Mojang version profiles for legacy, modern, Fabric, Forge, and native classifier cases.
+- Validation: source-level review completed. Rust tests and actual game launches have not been executed.
