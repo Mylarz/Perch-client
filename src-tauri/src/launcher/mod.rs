@@ -235,7 +235,7 @@ impl GameLauncher {
                                         tracing::warn!("Refreshed account could not be persisted: {}", error);
                                     }
                                 } else {
-                                    tracing::warn!("Refreshed account was removed before its token update could be saved");
+                                    return Err(anyhow!("This account was removed while token refresh was in progress"));
                                 }
                             }
                             Err(error) => {
@@ -244,9 +244,11 @@ impl GameLauncher {
                         }
                         refreshed
                     }
-                    Err(e) => {
-                        tracing::warn!("Token refresh failed ({}), proceeding with cached token", e);
-                        base_account
+                    Err(error) => {
+                        return Err(anyhow!(
+                            "Microsoft sign-in expired or token refresh failed. Sign in again before launching. {}",
+                            error
+                        ));
                     }
                 }
             } else {
