@@ -376,18 +376,25 @@ impl GameLauncher {
         );
         let features = HashMap::new();
         let memory_mb = instance.memory_mb;
-        let jvm_args = Self::build_jvm_args(
+        let mut jvm_args = Self::build_jvm_args(
             &version_profile,
             memory_mb,
             &instance.java_args,
             &replacements,
             &features,
         )?;
+        if !jvm_args.iter().any(|argument| argument == "-cp" || argument == "-classpath") {
+            jvm_args.push("-cp".to_string());
+            jvm_args.push(classpath_str.clone());
+        }
+        if !jvm_args.iter().any(|argument| argument.starts_with("-Djava.library.path=")) {
+            jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
+        }
         let game_args = Self::build_game_args(
             &version_profile,
             &replacements,
             &features,
-        );
+        )?;
 
         // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
         tokio::fs::create_dir_all(&natives_dir).await?;
@@ -397,8 +404,6 @@ impl GameLauncher {
 
         let mut cmd = tokio::process::Command::new(&java_exe);
         cmd.args(&jvm_args)
-            .arg(format!("-Djava.library.path={}", natives_dir.display()))
-            .arg("-cp").arg(&classpath_str)
             .arg(&version_profile.main_class)
             .args(&game_args)
             .current_dir(&game_dir)
