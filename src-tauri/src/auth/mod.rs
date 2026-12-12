@@ -99,6 +99,35 @@ struct MinecraftProfile {
 
 pub struct AuthManager;
 
+fn set_active_account(config: &mut config::AppConfig, preferred_uuid: Option<String>) {
+    let selected = preferred_uuid
+        .filter(|uuid| config.accounts.iter().any(|account| &account.uuid == uuid))
+        .or_else(|| config.accounts.first().map(|account| account.uuid.clone()));
+
+    config.active_account = selected.clone();
+    for account in &mut config.accounts {
+        account.active = selected.as_deref() == Some(account.uuid.as_str());
+    }
+}
+
+fn remove_account_from_config(config: &mut config::AppConfig, uuid: &str) -> bool {
+    let original_len = config.accounts.len();
+    let was_active = config.active_account.as_deref() == Some(uuid);
+    config.accounts.retain(|account| account.uuid != uuid);
+
+    if config.accounts.len() == original_len {
+        return false;
+    }
+
+    let preferred = if was_active {
+        config.accounts.first().map(|account| account.uuid.clone())
+    } else {
+        config.active_account.clone()
+    };
+    set_active_account(config, preferred);
+    true
+}
+
 impl AuthManager {
     pub async fn start_device_auth(http: &Client) -> Result<DeviceCodeResponse> {
         let params = [
@@ -304,11 +333,9 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                             Ok(c) => c,
                             Err(_) => config::AppConfig::default(),
                         };
-                        account.active = true;
-
                         config.accounts.retain(|a| a.uuid != account.uuid);
                         config.accounts.push(account.clone());
-                        config.active_account = Some(account.uuid.clone());
+                        set_active_account(&mut config, Some(account.uuid.clone()));
 
                         if let Err(e) = config::save_config(&app_clone, &config).await {
                             tracing::error!("Auth config save failed: {}", e);
@@ -343,7 +370,9 @@ pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>,
 #[tauri::command]
 pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), String> {
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
-    config.accounts.retain(|a| a.uuid != uuid);
+    if !remove_account_from_config(&mut config, &uuid) {
+        return Err("Account not found".to_string());
+    }
     config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
 
@@ -405,5 +434,65 @@ mod security_tests {
 
         let serialized = serde_json::to_string(&response).unwrap();
         assert!(!serialized.contains("device_code"));
+    }
+}
+
+#[cfg(test)]
+mod account_state_tests {
+    use super::*;
+
+    fn account(uuid: &str, active: bool) -> AuthAccount {
+        AuthAccount {
+            uuid: uuid.to_string(),
+            username: uuid.to_string(),
+            access_token: "access".to_string(),
+            refresh_token: "refresh".to_string(),
+            expires_at: 0,
+            xuid: "xuid".to_string(),
+            active,
+        }
+    }
+
+    #[test]
+    fn removing_active_account_selects_a_remaining_account() {
+        let mut config = config::AppConfig::default();
+        config.accounts = vec![account("first", false), account("second", true)];
+        config.active_account = Some("second".to_string());
+
+        assert!(remove_account_from_config(&mut config, "second"));
+        assert_eq!(config.active_account.as_deref(), Some("first"));
+        assert!(config.accounts[0].active);
+    }
+
+    #[test]
+    fn removing_non_active_account_preserves_active_selection() {
+        let mut config = config::AppConfig::default();
+        config.accounts = vec![account("first", false), account("second", true)];
+        config.active_account = Some("second".to_string());
+
+        assert!(remove_account_from_config(&mut config, "first"));
+        assert_eq!(config.active_account.as_deref(), Some("second"));
+        assert!(config.accounts[0].active);
+    }
+
+    #[test]
+    fn removing_last_account_clears_active_selection() {
+        let mut config = config::AppConfig::default();
+        config.accounts = vec![account("only", true)];
+        config.active_account = Some("only".to_string());
+
+        assert!(remove_account_from_config(&mut config, "only"));
+        assert!(config.accounts.is_empty());
+        assert_eq!(config.active_account, None);
+    }
+
+    #[test]
+    fn removing_unknown_account_returns_false() {
+        let mut config = config::AppConfig::default();
+        config.accounts = vec![account("known", true)];
+        config.active_account = Some("known".to_string());
+
+        assert!(!remove_account_from_config(&mut config, "missing"));
+        assert_eq!(config.active_account.as_deref(), Some("known"));
     }
 }
