@@ -67,7 +67,7 @@ impl From<&AuthAccount> for AuthAccountSummary {
 }
 
 #[derive(Debug, Deserialize)]
-struct DeviceCodeResponse {
+pub struct DeviceCodeResponse {
     device_code: String,
     user_code: String,
     verification_uri: String,
@@ -81,8 +81,6 @@ struct TokenResponse {
     access_token: Option<String>,
     #[serde(default)]
     refresh_token: Option<String>,
-    #[serde(default)]
-    expires_in: u64,
     #[serde(default)]
     error: Option<String>,
 }
@@ -670,9 +668,11 @@ mod account_state_tests {
 
     #[test]
     fn removing_active_account_selects_a_remaining_account() {
-        let mut config = config::AppConfig::default();
-        config.accounts = vec![account("first", false), account("second", true)];
-        config.active_account = Some("second".to_string());
+        let mut config = config::AppConfig {
+            accounts: vec![account("first", false), account("second", true)],
+            active_account: Some("second".to_string()),
+            ..Default::default()
+        };
 
         assert!(remove_account_from_config(&mut config, "second"));
         assert_eq!(config.active_account.as_deref(), Some("first"));
@@ -692,9 +692,11 @@ mod account_state_tests {
 
     #[test]
     fn removing_last_account_clears_active_selection() {
-        let mut config = config::AppConfig::default();
-        config.accounts = vec![account("only", true)];
-        config.active_account = Some("only".to_string());
+        let mut config = config::AppConfig {
+            accounts: vec![account("only", true)],
+            active_account: Some("only".to_string()),
+            ..Default::default()
+        };
 
         assert!(remove_account_from_config(&mut config, "only"));
         assert!(config.accounts.is_empty());
@@ -703,9 +705,11 @@ mod account_state_tests {
 
     #[test]
     fn removing_unknown_account_returns_false() {
-        let mut config = config::AppConfig::default();
-        config.accounts = vec![account("known", true)];
-        config.active_account = Some("known".to_string());
+        let mut config = config::AppConfig {
+            accounts: vec![account("known", true)],
+            active_account: Some("known".to_string()),
+            ..Default::default()
+        };
 
         assert!(!remove_account_from_config(&mut config, "missing"));
         assert_eq!(config.active_account.as_deref(), Some("known"));
