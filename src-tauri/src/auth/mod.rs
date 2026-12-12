@@ -62,8 +62,10 @@ struct DeviceCodeResponse {
 
 #[derive(Debug, Deserialize)]
 struct TokenResponse {
+    #[serde(default)]
     access_token: String,
     refresh_token: Option<String>,
+    #[serde(default)]
     expires_in: u64,
     #[serde(default)]
     error: Option<String>,
@@ -310,6 +312,7 @@ impl AuthManager {
             .json(&xsts_body)
             .send()
             .await?
+            .error_for_status()?
             .json()
             .await?;
 
@@ -323,6 +326,7 @@ impl AuthManager {
             .json(&mc_body)
             .send()
             .await?
+            .error_for_status()?
             .json()
             .await?;
 
@@ -332,6 +336,7 @@ impl AuthManager {
             .bearer_auth(&mc_res.access_token)
             .send()
             .await?
+            .error_for_status()?
             .json()
             .await?;
 
@@ -425,6 +430,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                 tracing::info!("Got MS tokens, completing Minecraft auth flow...");
                 match AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh).await {
                     Ok(mut account) => {
+                        let _guard = config::acquire_config_lock().await;
                         let mut config = match config::load_config(&app_clone).await {
                             Ok(config) => config,
                             Err(error) => {
@@ -487,6 +493,7 @@ pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>,
 
 #[tauri::command]
 pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), String> {
+    let _guard = config::acquire_config_lock().await;
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
     if !remove_account_from_config(&mut config, &uuid) {
         return Err("Account not found".to_string());
@@ -502,6 +509,7 @@ pub async fn cmd_refresh_account(
     app: AppHandle,
     uuid: String,
 ) -> Result<AuthAccountSummary, String> {
+    let _guard = config::acquire_config_lock().await;
     let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
     let account = config
         .accounts
@@ -512,6 +520,8 @@ pub async fn cmd_refresh_account(
 
     let http = Client::builder()
         .user_agent("BlossomClient/1.0")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
 
