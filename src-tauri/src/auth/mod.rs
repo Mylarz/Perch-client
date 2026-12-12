@@ -474,7 +474,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let app_clone = app.clone();
     let http_clone = http.clone();
     tauri::async_runtime::spawn(async move {
-        let mut cancel_flow = cancel_receiver.clone();
+        let cancel_flow = cancel_receiver.clone();
         match AuthManager::poll_device_auth(
             &http_clone,
             &device_code,
