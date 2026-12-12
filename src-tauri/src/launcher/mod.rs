@@ -367,6 +367,14 @@ impl GameLauncher {
 
         let _ = app.emit("launch_status", "Game started!");
 
+        if opts.close_launcher {
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(error) = window.hide() {
+                    tracing::warn!("Could not minimize launcher after game start: {}", error);
+                }
+            }
+        }
+
         // ── Start Discord Rich Presence (if enabled) ──────────────────────────
         // Uses the Minecraft Discord app ID by default — no registration needed.
         // Users can override with their own app ID in settings.
