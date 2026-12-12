@@ -100,6 +100,8 @@ struct VersionProfile {
     downloads: Option<HashMap<String, Download>>,
     #[serde(rename = "inheritsFrom")]
     inherits_from: Option<String>,
+    #[serde(rename = "type")]
+    version_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1105,13 +1107,13 @@ impl GameLauncher {
             (concat!("$", "{user_type}"), "msa".to_string()),
             (concat!("$", "{user_properties}"), "{}".to_string()),
             (concat!("$", "{clientid}"), String::new()),
-            (concat!("$", "{version_type}"), "release".to_string()),
+            (concat!("$", "{version_type}"), profile.version_type.clone().unwrap_or_else(|| "release".to_string())),
             (concat!("$", "{natives_directory}"), natives_dir.to_string_lossy().to_string()),
             (concat!("$", "{library_directory}"), libraries_dir.to_string_lossy().to_string()),
             (concat!("$", "{classpath}"), classpath.to_string()),
             (concat!("$", "{classpath_separator}"), classpath_separator.to_string()),
-            (concat!("$", "{launcher_name}"), "PerchClient".to_string()),
-            (concat!("$", "{launcher_version}"), "1.0.0".to_string()),
+            (concat!("$", "{launcher_name}"), "Perch Client".to_string()),
+            (concat!("$", "{launcher_version}"), env!("CARGO_PKG_VERSION").to_string()),
             (concat!("$", "{resolution_width}"), "854".to_string()),
             (concat!("$", "{resolution_height}"), "480".to_string()),
             (concat!("$", "{quickPlayPath}"), String::new()),
