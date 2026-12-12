@@ -4,12 +4,17 @@ use anyhow::Result;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 const API: &str = "https://api.modrinth.com/v2";
 const USER_AGENT: &str = "BlossomClient/1.0 (github.com/blossom-client)";
 
-// ─── API types ────────────────────────────────────────────────────────────────
+/// Only Modrinth's own CDN may serve mod files. The webview supplies the URL, so never trust it blindly.
+const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &["cdn.modrinth.com"];
+const MAX_MOD_BYTES: u64 = 256 * 1024 * 1024;
+
+// ─── API types ──────────────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModrinthHit {
@@ -64,7 +69,66 @@ pub struct ModrinthHashes {
     pub sha512: String,
 }
 
-// ─── Tauri commands ───────────────────────────────────────────────────────────
+// ─── Input validation ──────────────────────────────────────────────────────────────────────
+
+/// Version strings, loader names and project ids: letters, digits, '.', '-', '_' only.
+fn clean_token(s: &str, what: &str) -> Result<String, String> {
+    if !s.is_empty()
+        && s.len() <= 64
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        Ok(s.to_string())
+    } else {
+        Err(format!("Invalid {}", what))
+    }
+}
+
+/// A plain .jar file name — no directories, no traversal, no Windows-illegal characters.
+fn safe_filename(name: &str) -> Result<String, String> {
+    let bad_char = name.chars().any(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    });
+    if name.is_empty()
+        || name.len() > 150
+        || name.starts_with('.')
+        || name.contains("..")
+        || bad_char
+        || !name.to_ascii_lowercase().ends_with(".jar")
+    {
+        return Err(format!("Rejected unsafe file name: {}", name));
+    }
+    Ok(name.to_string())
+}
+
+fn validate_download_url(url: &str) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(url).map_err(|e| format!("Bad download URL: {}", e))?;
+    if parsed.scheme() != "https" {
+        return Err("Only https downloads are allowed".to_string());
+    }
+    match parsed.host_str() {
+        Some(h) if ALLOWED_DOWNLOAD_HOSTS.contains(&h) => Ok(()),
+        other => Err(format!("Download host not allowed: {:?}", other)),
+    }
+}
+
+fn clean_sha1(sha1: &str) -> Result<String, String> {
+    let s = sha1.trim().to_ascii_lowercase();
+    if s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(s)
+    } else {
+        Err("A valid SHA-1 is required to download a mod".to_string())
+    }
+}
+
+fn http_client(timeout_secs: u64) -> Result<Client, String> {
+    Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+// ─── Tauri commands ──────────────────────────────────────────────────────────────────────────
 
 /// Search Modrinth for mods compatible with a given MC version + loader.
 #[tauri::command]
@@ -74,16 +138,14 @@ pub async fn cmd_search_modrinth(
     loader: String,
     offset: u64,
 ) -> Result<SearchResponse, String> {
-    let http = Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let game_version = clean_token(&game_version, "game version")?;
+    let loader = clean_token(&loader.to_lowercase(), "loader")?;
+    let http = http_client(20)?;
 
     // Build facets: project_type=mod + game version + loader
     let facets = format!(
         r#"[["project_type:mod"],["versions:{}"],["categories:{}"]]"#,
-        game_version,
-        loader.to_lowercase()
+        game_version, loader
     );
 
     let url = format!(
@@ -99,6 +161,8 @@ pub async fn cmd_search_modrinth(
         .send()
         .await
         .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
         .json()
         .await
         .map_err(|e| e.to_string())?;
@@ -113,13 +177,13 @@ pub async fn cmd_get_mod_versions(
     game_version: String,
     loader: String,
 ) -> Result<Vec<ModrinthVersion>, String> {
-    let http = Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let project_id = clean_token(&project_id, "project id")?;
+    let game_version = clean_token(&game_version, "game version")?;
+    let loader = clean_token(&loader.to_lowercase(), "loader")?;
+    let http = http_client(20)?;
 
     let game_versions_json = serde_json::json!([game_version]).to_string();
-    let loaders_json = serde_json::json!([loader.to_lowercase()]).to_string();
+    let loaders_json = serde_json::json!([loader]).to_string();
 
     let url = format!(
         "{}/project/{}/version?game_versions={}&loaders={}",
@@ -133,6 +197,8 @@ pub async fn cmd_get_mod_versions(
         .get(&url)
         .send()
         .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
         .map_err(|e| e.to_string())?
         .json()
         .await
@@ -150,6 +216,11 @@ pub async fn cmd_download_mod_file(
     filename: String,
     sha1: String,
 ) -> Result<String, String> {
+    // The webview controls all three arguments: validate before touching disk or network.
+    validate_download_url(&url)?;
+    let filename = safe_filename(&filename)?;
+    let sha1 = clean_sha1(&sha1)?;
+
     let cache_dir = mod_cache_dir(&app);
     tokio::fs::create_dir_all(&cache_dir)
         .await
@@ -160,8 +231,7 @@ pub async fn cmd_download_mod_file(
     // If cached and hash matches, skip download
     if dest.exists() {
         if let Ok(data) = tokio::fs::read(&dest).await {
-            let actual_sha1 = sha1_hex(&data);
-            if actual_sha1 == sha1 {
+            if sha1_hex(&data) == sha1 {
                 tracing::info!("[Modrinth] Cache hit: {}", filename);
                 return Ok(dest.to_string_lossy().to_string());
             }
@@ -171,29 +241,39 @@ pub async fn cmd_download_mod_file(
     tracing::info!("[Modrinth] Downloading {} → {:?}", url, dest);
     let _ = app.emit("mod_download_start", &filename);
 
-    let http = Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let http = http_client(180)?;
 
-    let bytes = http
+    let resp = http
         .get(&url)
         .send()
         .await
         .map_err(|e| e.to_string())?
-        .bytes()
-        .await
+        .error_for_status()
         .map_err(|e| e.to_string())?;
 
-    // Verify SHA-1
-    if !sha1.is_empty() {
-        let actual = sha1_hex(&bytes);
-        if actual != sha1 {
-            return Err(format!("SHA-1 mismatch for {}: expected {}, got {}", filename, sha1, actual));
+    if let Some(len) = resp.content_length() {
+        if len > MAX_MOD_BYTES {
+            return Err(format!("{} is too large ({} bytes)", filename, len));
         }
     }
 
-    tokio::fs::write(&dest, &bytes)
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_MOD_BYTES {
+        return Err(format!("{} is too large", filename));
+    }
+
+    // Verify SHA-1 before anything is written under its final name
+    let actual = sha1_hex(&bytes);
+    if actual != sha1 {
+        return Err(format!("SHA-1 mismatch for {}: expected {}, got {}", filename, sha1, actual));
+    }
+
+    // Write to a temp file first, then rename, so a crash can't leave a half-written jar
+    let tmp = cache_dir.join(format!("{}.part", filename));
+    tokio::fs::write(&tmp, &bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    tokio::fs::rename(&tmp, &dest)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -203,7 +283,7 @@ pub async fn cmd_download_mod_file(
     Ok(dest.to_string_lossy().to_string())
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── Helpers ───────────────────────────────────────────────────────────────────────────────────
 
 fn mod_cache_dir(app: &AppHandle) -> PathBuf {
     app.path()
