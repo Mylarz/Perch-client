@@ -293,7 +293,7 @@ fn validate_mod_filename(filename: &str) -> Result<(), String> {
         || filename.len() > 255
         || filename == "."
         || filename == ".."
-        || filename.contains(['/', '\\\\', ':'])
+        || filename.chars().any(|character| matches!(character, '/' | '\\' | ':'))
         || filename.chars().any(char::is_control)
         || filename.ends_with('.')
         || filename.ends_with(' ')
@@ -349,7 +349,7 @@ mod download_validation_tests {
     fn unsafe_filenames_are_rejected() {
         assert!(validate_mod_filename("safe-mod.jar").is_ok());
         assert!(validate_mod_filename("../outside.jar").is_err());
-        assert!(validate_mod_filename("C:\\\\outside.jar").is_err());
+        assert!(validate_mod_filename(r"C:\outside.jar").is_err());
         assert!(validate_mod_filename("CON.jar").is_err());
     }
 
