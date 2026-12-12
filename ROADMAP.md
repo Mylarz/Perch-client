@@ -21,7 +21,7 @@ A Minecraft launcher (Tauri 2 + Rust backend + vanilla TypeScript/Vite frontend,
 | `.github/workflows/release.yml` | On tag `v*`: Windows build, publishes installer to `Mylarz/blossom-client-releases` via `gh` |
 | Related repos | `Mylarz/blossom-client-releases` (public, installers), `Mylarz/blossom-bootstrap` (Rust, only `src/` — purpose unconfirmed `[?]`) |
 
-Build: `npm run build` (runs Gradle mod build → copies jar to `src-tauri/resources/` → `tsc` + `vite build`), `npm run tauri -- build` for the installer.
+Build: `npm run build` runs `build:mod` → `build:ensure-jar` → TypeScript/Vite. Important: `build:mod` currently swallows Gradle failures, so a green frontend/installer build does not prove the Fabric mod was rebuilt. The latest CI run confirmed this failure mode.
 
 ## Auth plan (public release)
 What sources say (minecraft.wiki MSA page, lighty-auth docs, a prismarine issue thread — secondary sources, re-verify before relying):
@@ -63,14 +63,14 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 
 ### Critical — build and release reliability
 - [ ] **Never hide Gradle build failures.** `package.json` script `build:mod` catches Gradle errors and exits successfully. `build:ensure-jar` then creates a zero-byte placeholder, allowing a broken installer build to continue. Make the mod build fail hard and require a valid JAR before Tauri packaging.
-- [ ] **Fix missing release script.** `package.json` defines `release: npm run tauri -- build && node scripts/copy-release.cjs`, but `scripts/copy-release.cjs` does not exist in the repository tree.
+- [ ] **Harden the existing release copy script.** `scripts/copy-release.cjs` exists, but hardcodes `target/release/bundle/nsis`; verify the path for target-triple builds and derive the bundle directory from Tauri output/config rather than assuming one layout.
 - [ ] **Remove machine-specific paths.** `.cargo/config.toml`, `mod/gradlew.bat`, `mod/build-direct.bat`, and `.github/workflows/release.yml` contain absolute paths tied to one Windows user/machine. Use portable Gradle wrapper configuration, workspace-relative paths, and CI artifact paths.
-- [ ] **Add pull-request CI.** Current `build.yml` only runs manually. Add PR/push checks for TypeScript, Rust formatting/check/clippy, Gradle mod build, and tests.
-- [ ] **Remove generated artifacts from source control.** `mod/bin/main`, `mod/bin/out`, and `mod/src-tauri/resources/blossom-client-mod.jar` are generated/stale outputs; the latter is zero bytes. Keep the canonical bundled resource only where the Tauri build expects it, and ignore build outputs.
+- [ ] **Add pull-request CI.** Current `.github/workflows/build.yml` is `workflow_dispatch` only. Add PR/push checks for TypeScript, Rust formatting/check/clippy, Gradle mod build, and tests.
+- [ ] **Remove generated artifacts from source control.** `mod/bin/main`, `mod/bin/out`, and `mod/src-tauri/resources/blossom-client-mod.jar` are generated/stale outputs; the nested JAR is zero bytes. The actual Tauri resource `src-tauri/resources/blossom-client-mod.jar` and `mod/blossom-client-mod.jar` are tracked 28,495-byte files with the same blob hash. Keep one deliberate canonical artifact strategy and ignore generated class outputs.
 - [ ] **Correct release workflow artifact discovery.** Stop recursively searching user profile directories. Use the known Tauri NSIS output path and fail if exactly one expected installer is not produced.
 
 ### Critical — Minecraft launch correctness
-- [ ] **Implement native library extraction.** The launcher creates a natives directory and passes `-Djava.library.path`, but the code does not download/extract native classifier artifacts. Minecraft versions requiring LWJGL natives will fail to launch.
+- [ ] **Implement native library extraction.** The launcher creates a natives directory and passes `-Djava.library.path`, but `LibraryDownloads` only models `artifact`, not `classifiers.natives`; no native classifier download/extraction occurs. Minecraft versions requiring LWJGL natives will fail to launch.
 - [ ] **Implement Mojang argument rules.** `build_game_args` ignores conditional argument objects and their rules. JVM arguments also append only string entries and ignore rule-based entries. Implement OS/architecture/features rule evaluation and all supported placeholders.
 - [ ] **Implement complete library rule evaluation.** `library_applies` checks only OS names and has incorrect default behavior for rule lists; it ignores architecture and feature rules. Missing required libraries are logged and skipped, so launch proceeds with a broken classpath.
 - [ ] **Do not label vanilla fallback as Forge.** `resolve_version_profile` currently returns a vanilla profile for Forge instances. Either implement a real Forge installation/profile path or disable Forge selection until supported.
@@ -105,7 +105,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Fix install-button failure states.** No-compatible-version and no-file returns leave the button disabled. Restore button state and show a clear reason on every exit path.
 - [ ] **Install Modrinth dependencies.** Current install flow downloads only the selected primary file and ignores required/optional dependencies.
 - [ ] **Validate local JARs and installed paths.** Check file existence, extension, size, duplicate entries, and compatibility before saving custom mods.
-- [ ] **Add responsive/accessibility basics.** CSS has no responsive breakpoints; add keyboard focus-visible styles, labels/ARIA for controls, reduced-motion support, and test at the minimum window size.
+- [ ] **Add responsive/accessibility basics.** CSS currently has zero `@media`, `:focus-visible`, or `prefers-reduced-motion` rules, and the HTML/TS source has no ARIA attributes. Add responsive breakpoints, keyboard focus states, semantic labels/ARIA, reduced-motion support, and test at the minimum window size.
 - [ ] **Add automated tests.** Cover auth response parsing, config migration/storage, version rules, argument building, download validation, and frontend rendering/state. Add a smoke test for launching a minimal vanilla instance.
 - [ ] **Split oversized modules.** Split `launcher/mod.rs` into version resolution, library/native handling, downloads, arguments, and process supervision. Keep commands thin and testable.
 
@@ -147,6 +147,101 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] Code signing (SmartScreen) `[?]`
 - [ ] Role of `blossom-bootstrap` `[?]`
 - [ ] Linux/macOS `[?]`
+
+
+## Full verification pass — 2026-12-12
+
+### Verification scope and limits
+- [x] Enumerated the complete master Git tree: 156 tracked files, tree not truncated.
+- [x] Read tracked text source for the Rust backend, TypeScript frontend/pages, Java Fabric mod, build scripts, Gradle/npm/Tauri configuration, and GitHub Actions workflows.
+- [x] Checked current workflow history, job steps, and the full log for the latest successful Windows installer job.
+- [ ] Binary artifacts (.jar, .class, icons), generated Tauri schemas, and dependency-lock internals were not reviewed line-by-line. The launcher was not run interactively and no in-game smoke test was performed.
+- [ ] Full dependency advisory triage is still required. CI npm ci reported 6 vulnerabilities: 2 moderate and 4 high. The log excerpt did not include package/advisory detail.
+
+### Actual CI result — important
+Latest manual Windows installer run: https://github.com/Mylarz/Perch-client/actions/runs/48958219210, commit 740bb00.
+- [x] npm ci completed, but reported 6 vulnerabilities (2 moderate, 4 high).
+- [x] npx tsc --noEmit passed.
+- [x] Vite production build passed.
+- [x] Tauri produced a Windows NSIS installer.
+- [ ] Fabric mod compilation FAILED. CI installed Java 21, but Minecraft 26.1.2 requires Java 25. Gradle failed during project configuration with: "Minecraft 26.1.2 requires Java 25 but Gradle is using 21".
+- [ ] The npm build:mod script caught that failure and returned success. The build then continued. The checkout already contained the tracked 28,495-byte JAR, so build:ensure-jar did not create a placeholder in this run; the installer therefore packaged the previously committed JAR, not a freshly compiled mod. The green installer job is not proof the current Java mod source compiles.
+- [ ] The workflow did not run Rust fmt, clippy, Rust tests, Java unit tests, or an in-game launch test. Tauri packaging did compile the Rust application for Windows.
+- [ ] Gradle's post-action emitted Windows file-lock/cache warnings after the job; the job still completed successfully.
+
+Immediate fix order:
+1. [ ] Change Java setup in both .github/workflows/build.yml and .github/workflows/release.yml to Java 25 for Minecraft 26.1.2.
+2. [ ] Change the Java source/target release in mod/build.gradle to the required toolchain level if Loom/Minecraft requires it.
+3. [ ] Make build:mod propagate a non-zero Gradle exit code. Remove the catch-and-continue behavior.
+4. [ ] Make build:ensure-jar fail if the expected JAR is missing or invalid. Never package a stale JAR silently.
+5. [ ] Rebuild and verify the produced JAR timestamp/hash against the expected Gradle output before Tauri packaging.
+
+### Additional source findings
+
+#### Authentication, account state, and config
+- [ ] Device code is sent to the WebView. DeviceCodeInfo serializes device_code to the frontend even though the UI only needs user_code and the verification URL. Remove the secret device code from the frontend response.
+- [ ] Auth modal can be duplicated. openAuthModal has no guard against opening multiple overlays, and event handlers query global IDs rather than elements scoped to the new overlay.
+- [ ] Account removal does not repair active account state. cmd_remove_account removes the account but leaves active_account unchanged when the removed account was active.
+- [ ] Instance/config mutations silently succeed for missing IDs. cmd_update_instance, cmd_delete_instance, and cmd_save_mod_config should return a not-found error when no target exists. cmd_create_instance should reject duplicate IDs.
+- [ ] Concurrent config updates can overwrite one another. Commands load and rewrite the entire config without a shared lock or transactional update. Serialize mutations and update only targeted fields.
+- [ ] Config path fallback is unsafe. config_path falls back to the current working directory if Tauri cannot resolve the app config directory. Return an error instead of silently writing to an unexpected location.
+- [ ] Config writes are non-atomic. A process interruption during tokio::fs::write can leave a truncated config. Write a temporary file, flush, and atomically replace.
+- [ ] The keyring dependency is already present. keyring = "2" is in Cargo.toml, but token storage still uses plaintext config. Verify platform credential-store behavior and use the existing dependency before adding another one.
+
+#### Launcher, Java runtime, and downloads
+- [ ] Java selection accepts an invalid configured runtime. resolve_java returns the configured path if it exists without checking its version. Run java -version and enforce the version required by the selected Minecraft profile.
+- [ ] Java download is Windows-only despite platform branching. Non-Windows paths still search for java.exe, and archive extraction only runs through PowerShell. Either implement platform-specific extraction and executable names or explicitly restrict support to Windows.
+- [ ] Java download integrity is not checked. Adoptium package size is parsed but unused; the archive response status, size, and checksum are not verified before extraction.
+- [ ] HTTP clients lack explicit timeouts. Several API/download clients use default timeout behavior. Add connect and total timeouts, status checks, and bounded response sizes.
+- [ ] Asset download can panic on malformed hashes. download_assets slices hash[..2] without validating length/hex first. Validate metadata before spawning tasks.
+- [ ] Asset object size is ignored. Compare downloaded byte length with the manifest size and enforce a reasonable upper bound.
+- [ ] Asset and library writes are not atomic. Download to a temporary file, verify hash/size, then rename. Avoid leaving partial cache files.
+- [ ] Library download errors are swallowed. download_libraries logs failed downloads and still returns a classpath containing those missing files. Required library failures must abort launch with a clear error.
+- [ ] Maven library path parsing is incomplete. maven_path assumes a simple three-part coordinate and does not handle classifier/extension suffixes. Use Mojang's declared artifact path when present and parse coordinates safely otherwise.
+- [ ] Configured Java path and custom JVM arguments need validation. Check the Java executable and parse extra JVM args with a quoting-aware parser rather than split_whitespace, which breaks paths/values containing spaces.
+- [ ] The process monitor can miss diagnostics. Stderr is discarded, exit status is only logged, and stdout read errors are ignored. Capture stdout/stderr concurrently to files, preserve exit status, and surface crash logs.
+- [ ] close_launcher is never read after being passed to Rust. Implement the option or remove it from the UI/type contract.
+- [ ] Version cache validity is weak. Cached version JSON and asset-index JSON are trusted if the file exists. Verify manifest SHA-1 metadata and parse/validate before reusing.
+- [ ] Version/profile requests do not consistently call error_for_status. HTTP error pages can become JSON parse errors. Check status and return endpoint-specific diagnostics.
+- [ ] Custom mod copy can overwrite files with the same basename. Two different source paths with the same filename collide in the instance mods folder. Detect duplicates and report conflicts rather than silently replacing.
+- [ ] Memory settings are not clamped in Rust. UI bounds are not a security/consistency boundary. Validate minimum/maximum RAM and avoid overflow/zero values at the command layer.
+
+#### Frontend behavior and injection
+- [ ] Several dynamic HTML templates interpolate untrusted strings. In addition to Modrinth cards, instance names, IDs, file paths, cape URLs, Java paths, and error strings are inserted into innerHTML or inline handlers. Escape text and avoid inline event handlers; use DOM APIs and textContent.
+- [ ] The toast helper inserts arbitrary messages as HTML. Change the message node to textContent.
+- [ ] Java detection results build inline onclick code from a filesystem path. Bind click handlers directly and put the path in a closure, not executable HTML.
+- [ ] Cape preview uses a URL directly in an HTML string. Validate scheme and use an image element with a safe src; do not interpolate arbitrary input into markup.
+- [ ] Home account selection is only a launch-time selection. It does not update active_account; decide whether that is intended and persist selection if the UI implies it is the active account.
+- [ ] Home version dropdown is decorative. Selecting an item only closes the dropdown and does not update the instance version.
+- [ ] Home cards contain stale/static content. Server player counts are hardcoded, Mineplex's status/address should be rechecked before display, and the April 2025 news card is stale. Use verified live data or remove the claims.
+- [ ] Search state can get stuck. doSearch sets searchLoading = true before checking whether the grid exists; the early return bypasses finally. Concurrent searches also block newer queries. Use request IDs/AbortController and reset loading in every path.
+- [ ] Mod install failure can leave controls disabled. The no-compatible-version and no-file early returns do not restore the button state.
+- [ ] Modrinth results are not fully validated. Validate project IDs, filenames, URLs, file sizes, hashes, and compatibility on the Rust side before download/install.
+- [ ] Keybind capture is incomplete. The editor does not support Escape to cancel, duplicate-binding warnings, mouse bindings, or robust key-code mapping; it can remain listening if the component rerenders before the key event.
+- [ ] Page routing has no explicit unknown-page guard. navigateTo updates active classes before checking whether a renderer exists. Validate page names against PAGES first and handle render failures.
+- [ ] Async page renders can race. Navigating away while an async page render is pending can write stale content into a page. Add lifecycle/request cancellation.
+- [ ] Accessibility is missing across the interface. Add accessible names for icon-only buttons, dialog roles/labels/focus management, keyboard navigation, and visible focus indicators.
+
+#### Fabric mod and Discord
+- [ ] FreeCamera has no camera transform hook. Movement and look values update, but the actual Minecraft camera position/rotation is never overridden.
+- [ ] Fullbright leaves gamma changed after disable. Capture the user's original gamma and restore it when disabled or when the mod shuts down.
+- [ ] Combo counter counts attack calls, not confirmed hits. MultiPlayerGameMode.attack fires on an attack attempt; track actual hit confirmation or label it accurately.
+- [ ] Mod config persistence hides errors. BlossomConfig.save catches all exceptions and ignores them. Log failures and surface a recoverable error.
+- [ ] Cape reload has race/resource risks. A second reload can overlap the first asynchronous download, and replaced DynamicTextures are not explicitly released. Cancel/sequence loads and close old textures.
+- [ ] Cape download response is unbounded. Validate URL scheme, enforce timeout and maximum byte size, check HTTP status, and validate image dimensions before decoding.
+- [ ] Discord IPC frame length is unbounded. recv_frame allocates directly from the peer-provided length. Set a strict maximum frame size and handle malformed JSON explicitly.
+- [ ] Discord PING/PONG handling is incomplete. The keep-alive loop reads and discards pending IPC bytes rather than parsing frames and responding to PING. Implement protocol frame handling and reconnect behavior.
+- [ ] Mod compatibility metadata is too broad. fabric.mod.json declares Minecraft *, while source targets 26.1.2. Declare the actual supported version range and ensure the launcher only injects on compatible Fabric instances.
+
+#### Build, release, and repository hygiene
+- [ ] Gradle wrapper is not a standard checked-in wrapper. The tree has no gradle/wrapper/gradle-wrapper.jar or wrapper properties, while npm invokes the global gradle command. Add a real Gradle wrapper or document/pin the required global Gradle version.
+- [ ] Release copy script path needs target-triple awareness. scripts/copy-release.cjs exists but assumes target/release/bundle/nsis; CI target-triple builds place output under a target-specific directory.
+- [ ] Tauri bundle config has duplicate targets keys. Remove the duplicate and keep one explicit target list.
+- [ ] Tauri CSP is disabled. security.csp is null; design and test a restrictive policy after enumerating required network/image/font origins.
+- [ ] CSS has no responsive or reduced-motion rules. Current stylesheet has no @media, :focus-visible, or prefers-reduced-motion selectors.
+- [ ] No automated test files were found in the repository tree. Add Rust unit/integration tests, frontend tests, and a mod compile/smoke-test job.
+- [ ] npm dependency audit needs triage. CI reported 6 vulnerabilities (2 moderate, 4 high). Record exact package names, patched versions, and whether fixes are direct/transitive before updating dependencies.
+
 
 ## Working agreement for instances
 - Read this file before starting; update checkboxes + "Known issues" when you finish or discover something.
