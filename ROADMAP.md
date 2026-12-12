@@ -579,3 +579,12 @@ This section maps security guidance to the current master source. It records con
 - The latest observed Windows CI attempt was cancelled after the branch moved. TypeScript, Rust formatting/lint/tests, and installer build did not complete in that run. npm audit completed successfully; cargo-audit did not run.
 - No clean Windows install, Microsoft login, Minecraft launch, production WebView ACL test, or release dry run has been completed.
 - Keep PR #19 in draft until a full CI run and the Windows runtime checks pass. The security audit is not signed off yet.
+
+
+### Frontend-writable configuration validation — 2026-12-12
+
+- [~] Instance creation, update, and launch now validate UUIDs, names, versions, loader versions, memory limits, JVM argument size, keybind identifiers, and custom JAR paths. Instance count and duplicate IDs are bounded.
+- [~] Settings/cosmetics updates validate Java paths, cape account IDs and HTTPS sources, theme values, and Discord application ID format. Account records and instance records remain excluded from the frontend-writable DTO.
+- [~] Instance mutations use the shared config lock and validate existing config before changing it. Atomic config replacement remains in place.
+- [x] Unused Tauri shell, filesystem, and notification plugins are no longer registered or direct dependencies. The main capability remains limited to core APIs, dialog open, and the explicit app-command allow-list.
+- [ ] Custom game directories still allow any absolute path. Windows drive/UNC/symlink tests and a product decision about restricting user-selected directories remain open.
