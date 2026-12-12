@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:mod": "node -e \"const {execSync}=require('child_process');const fs=require('fs');try{execSync('gradle build',{cwd:'mod',stdio:'inherit'});fs.mkdirSync('src-tauri/resources',{recursive:true});fs.copyFileSync('mod/build/libs/blossom-client-mod-1.0.0.jar','src-tauri/resources/blossom-client-mod.jar');console.log('Mod compiled')}catch(e){console.log('Mod build failed or Gradle not found:',e.message)}\"",
-    "build:ensure-jar": "node -e \"const fs=require('fs');fs.mkdirSync('src-tauri/resources',{recursive:true});if(!fs.existsSync('src-tauri/resources/blossom-client-mod.jar'))fs.writeFileSync('src-tauri/resources/blossom-client-mod.jar','');\"",
+    "build:mod": "gradle -p mod build && node -e \"const fs=require('fs');const src='mod/build/libs/blossom-client-mod-1.0.0.jar';const dst='src-tauri/resources/blossom-client-mod.jar';if(!fs.existsSync(src)||fs.statSync(src).size===0)throw new Error('Gradle did not produce a non-empty client JAR');const fd=fs.openSync(src,'r');const magic=Buffer.alloc(2);fs.readSync(fd,magic,0,2,0);fs.closeSync(fd);if(magic.toString('hex')!=='504b')throw new Error('Built client artifact is not a ZIP/JAR');fs.mkdirSync('src-tauri/resources',{recursive:true});fs.copyFileSync(src,dst);console.log('Verified and copied client JAR');\"",
+    "build:ensure-jar": "node -e \"const fs=require('fs');const p='src-tauri/resources/blossom-client-mod.jar';if(!fs.existsSync(p)||fs.statSync(p).size===0)throw new Error('Required client JAR is missing or empty. Build the mod first.');const fd=fs.openSync(p,'r');const magic=Buffer.alloc(2);fs.readSync(fd,magic,0,2,0);fs.closeSync(fd);if(magic.toString('hex')!=='504b')throw new Error('Packaged client artifact is not a valid ZIP/JAR');\"",
     "build": "npm run build:mod && npm run build:ensure-jar && tsc && vite build",
     "release": "npm run tauri -- build && node scripts/copy-release.cjs",
     "preview": "vite preview",
