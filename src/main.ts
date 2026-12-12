@@ -176,7 +176,6 @@ async function openAuthModal() {
       const result = await invoke<{
         user_code: string;
         verification_url: string;
-        device_code: string;
         interval: number;
       }>('cmd_start_auth');
       document.getElementById('auth-device-code')!.textContent = result.user_code;
