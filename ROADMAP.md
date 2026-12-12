@@ -84,7 +84,8 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Handle OAuth expiry and cancellation.** Device-code polling has no expiry deadline or cancellation path. Closing the modal does not stop the background task. Track the task, cancel it when requested, respect `expires_in`, and implement the required increasing interval for `slow_down`.
 - [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
-- [ ] **Keep account state consistent.** Removing the active account leaves `active_account` pointing to a deleted UUID. Select a remaining account or clear the field. Missing instance IDs in update/delete/save commands should return errors instead of success.
+- [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
+- [ ] **Validate instance IDs.** Missing instance IDs in update/delete/save commands should return errors instead of success.
 - [ ] **Make config writes atomic.** `save_config` writes directly to the final file. Write to a temporary file, flush, then replace the old config to avoid corruption on interruption.
 - [ ] **Avoid full-config round trips from the frontend.** `cmd_save_config` accepts and rewrites the entire config object, including secrets. Add narrowly scoped commands for settings and cosmetics after separating secrets from public config.
 
@@ -401,3 +402,11 @@ This section maps security guidance to the current master source. It records con
 - RustSec advisory database: https://rustsec.org/advisories/
 - GitHub Actions secure use guidance: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
 
+
+### Remediation progress — fix/account-removal-state
+
+- [x] Synchronize account active flags whenever a new account becomes active.
+- [x] Removing the active account selects the first remaining account; removing the final account clears the active selection.
+- [x] Removing a non-existent account now returns an error rather than silently succeeding.
+- [x] Added Rust unit tests for active removal, inactive removal, last-account removal, and unknown-account removal.
+- Validation: tests were added but have not been executed. Windows runtime behavior remains unverified.
