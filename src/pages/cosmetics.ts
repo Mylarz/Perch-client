@@ -129,7 +129,7 @@ export async function renderCosmeticsPage() {
         filters: [{ name: 'Image', extensions: ['png', 'jpg', 'gif'] }],
       });
       if (selected && typeof selected === 'string') {
-        const fileUrl = `asset://localhost/${selected.replace(/\\\\/g, '/')}`;
+        const fileUrl = `asset://localhost/${selected.replace(/\\/g, '/')}`;
         urlInput.value = selected;
         updatePreview(fileUrl);
         showToast('File selected, click Save Cape to apply', 'info');
