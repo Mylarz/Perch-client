@@ -113,6 +113,7 @@ struct Library {
     name: String,
     downloads: Option<LibraryDownloads>,
     url: Option<String>,
+    natives: Option<HashMap<String, String>>,
     rules: Option<Vec<LibraryRule>>,
 }
 
@@ -701,57 +702,69 @@ impl GameLauncher {
     ) -> Result<Vec<String>> {
         let mut classpath = Vec::new();
         let mut handles = Vec::new();
-        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(8));
 
-        for lib in libraries {
-            // Check OS rules
-            if !Self::library_applies(lib) {
+        for library in libraries {
+            if !Self::library_applies(library) {
                 continue;
             }
 
-            if let Some(dl) = &lib.downloads {
-                if let Some(artifact) = &dl.artifact {
-                    let path_str = artifact.path.as_deref()
-                        .unwrap_or("")
-                        .to_string();
-                    if path_str.is_empty() {
-                        continue;
-                    }
-                    let relative_path = safe_relative_path(&path_str)?;
-                    let lib_path = libs_dir.join(relative_path);
-                    classpath.push(lib_path.to_string_lossy().to_string());
+            let artifact = library
+                .downloads
+                .as_ref()
+                .and_then(|downloads| downloads.artifact.as_ref());
 
-                    let http = http.clone();
-                    let url = artifact.url.clone();
-                    let hash = artifact.sha1.clone();
-                    let sem = sem.clone();
-
-                    handles.push(tokio::spawn(async move {
-                        let _permit = sem.acquire().await.unwrap();
-                        download_file_with_hash(&http, &url, &lib_path, hash.as_deref()).await
-                    }));
-                }
-            } else if let Some(url) = &lib.url {
-                // Maven-style lib with url base
-                let maven_path = Self::maven_path(&lib.name)?;
-                let relative_path = safe_relative_path(&maven_path)?;
-                let lib_path = libs_dir.join(relative_path);
-                let full_url = format!("{}{}", url, maven_path);
-                classpath.push(lib_path.to_string_lossy().to_string());
+            if let Some(artifact) = artifact {
+                let path = artifact.path.as_deref()
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| anyhow!("Required library {} has no artifact path", library.name))?;
+                let relative_path = safe_relative_path(path)?;
+                let library_path = libs_dir.join(relative_path);
+                classpath.push(library_path.to_string_lossy().to_string());
 
                 let http = http.clone();
-                let sem = sem.clone();
+                let url = artifact.url.clone();
+                let hash = artifact.sha1.clone();
+                let semaphore = semaphore.clone();
                 handles.push(tokio::spawn(async move {
-                    let _permit = sem.acquire().await.unwrap();
-                    download_file_with_hash(&http, &full_url, &lib_path, None).await
+                    let _permit = semaphore.acquire().await
+                        .map_err(|error| anyhow!("Library download semaphore closed: {}", error))?;
+                    download_file_with_hash(&http, &url, &library_path, hash.as_deref()).await
                 }));
+                continue;
             }
+
+            if let Some(base_url) = &library.url {
+                let maven_path = Self::maven_path(&library.name)?;
+                let relative_path = safe_relative_path(&maven_path)?;
+                let library_path = libs_dir.join(relative_path);
+                let full_url = format!("{}{}", base_url, maven_path);
+                classpath.push(library_path.to_string_lossy().to_string());
+
+                let http = http.clone();
+                let semaphore = semaphore.clone();
+                handles.push(tokio::spawn(async move {
+                    let _permit = semaphore.acquire().await
+                        .map_err(|error| anyhow!("Library download semaphore closed: {}", error))?;
+                    download_file_with_hash(&http, &full_url, &library_path, None).await
+                }));
+                continue;
+            }
+
+            // Native-only entries are handled by the native extraction step.
+            if library.natives.is_some() {
+                tracing::debug!("Skipping native-only library until extraction: {}", library.name);
+                continue;
+            }
+
+            bail!("Required library {} has no downloadable artifact", library.name);
         }
 
-        for h in handles {
-            if let Err(e) = h.await? {
-                tracing::warn!("Library download error: {}", e);
-            }
+        for handle in handles {
+            let result = handle
+                .await
+                .map_err(|error| anyhow!("Library download task failed: {}", error))?;
+            result.map_err(|error| anyhow!("Required library download failed: {}", error))?;
         }
 
         Ok(classpath)
