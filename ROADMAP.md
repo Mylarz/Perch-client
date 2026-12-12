@@ -76,9 +76,9 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Do not label vanilla fallback as Forge.** `resolve_version_profile` currently returns a vanilla profile for Forge instances. Either implement a real Forge installation/profile path or disable Forge selection until supported.
 - [ ] **Gate the bundled mod by supported Minecraft version.** `mod/gradle.properties` targets 26.1.2, `fabric.mod.json` declares Minecraft `*`, and the launcher injects the JAR into all Fabric instances. Declare the real compatibility range and inject only on supported versions.
 - [ ] **Check HTTP status and cached metadata.** Version manifests, version JSON, asset indexes, library downloads, and game JAR downloads need `error_for_status`, integrity checks where hashes are available, and atomic writes. Current cache paths trust existing version/index JSON without verifying metadata hashes.
-- [ ] **Capture stderr and useful crash logs.** The game process discards stderr and only forwards stdout. Capture both streams, persist logs per instance, report exit codes, and expose crash details in the UI.
-- [ ] **Do not continue with expired credentials.** If token refresh fails, launcher currently proceeds with the cached account token. Stop launch and prompt the user to sign in again when refresh fails.
-- [ ] **Honor `close_launcher`.** The launch option is passed from the UI but never used by the Rust launcher. Implement the setting or remove the misleading option.
+- [~] **Capture stderr and useful crash logs.** Both streams are now drained concurrently, token values are redacted, a per-instance 10 MiB launcher log is written, process exit codes are emitted, and the UI shows the exit reason/log path. Windows process and crash scenarios remain untested.
+- [x] **Do not continue with expired credentials.** Token refresh errors now abort the launch path instead of silently continuing with an expired cached token.
+- [x] **Honor `close_launcher`.** The Minimize on Launch setting now hides the main window to the tray after the game process starts.
 
 ### High — authentication and configuration
 - [x] **Handle OAuth expiry and cancellation.** Device-code polling respects `expires_in`, increases the interval after `slow_down`, supports explicit cancellation during polling and token exchange, and the auth modal cancels the background flow when closed.
@@ -598,3 +598,13 @@ This section maps security guidance to the current master source. It records con
 - [x] Merge downloaded JAR paths into the latest instance config and deduplicate them before saving.
 - [ ] Optional dependencies are not installed automatically. Add an explicit user choice before installing optional dependencies.
 - Validation: source-level review completed. TypeScript build and live Modrinth dependency tests have not been executed.
+
+### Remediation progress — process supervision and crash diagnostics
+
+- [x] Pipe stdout and stderr and drain both concurrently to avoid JVM pipe deadlocks.
+- [x] Persist per-instance launcher output to a 10 MiB capped log file.
+- [x] Redact known access and refresh token values from child-process output before logging or emitting it to the WebView.
+- [x] Remove full JVM command-line debug logging because game arguments contain authentication tokens.
+- [x] Wait for the process exit status, emit structured exit information, and show the exit code/log path in the UI.
+- [x] Honor Minimize on Launch by hiding the main window to the tray after the JVM starts.
+- Validation: source-level review completed. Windows process, log rotation/cap, and crash UI tests have not been executed.
