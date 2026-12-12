@@ -118,7 +118,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] Fix HTML injection surfaces and set a restrictive CSP
 - [ ] Fix `tauri.conf.json` duplicate key; sync versions to one source
 - [ ] Make mod build fail hard; remove zero-byte placeholder behavior
-- [ ] Fix missing release script and machine-specific paths
+- [ ] Harden the existing release copy script and remove machine-specific paths
 - [ ] Add PR CI: `tsc`, `vite build`, `cargo check`/`clippy`, Gradle build of mod
 - [ ] Remove committed generated JAR/classes and stray `mod/src-tauri/resources`, `mod/bin` after confirming no build dependency
 - [ ] README + `CLAUDE.md` pointer (`CLAUDE.md` done)
@@ -175,6 +175,12 @@ Immediate fix order:
 3. [ ] Make build:mod propagate a non-zero Gradle exit code. Remove the catch-and-continue behavior.
 4. [ ] Make build:ensure-jar fail if the expected JAR is missing or invalid. Never package a stale JAR silently.
 5. [ ] Rebuild and verify the produced JAR timestamp/hash against the expected Gradle output before Tauri packaging.
+
+
+### Open pull requests reviewed
+- [ ] PR #2 (phase0-ci-auth) is open and changes auth polling/error handling plus removes one duplicate Tauri bundle key. It is not part of master and must not be treated as shipped. The PR's auth changes still do not implement cancellation, do not move tokens into the OS credential store, and still need compile/runtime verification. Review it separately before merging.
+- [ ] PR #1 is also open and contains a separate, large alternative implementation under a different mod directory plus auth/launcher/UI changes. It is not part of master. Avoid merging it wholesale without a file-by-file conflict and compatibility review against the current mod tree.
+- [ ] The current master audit applies to master only. Review and test each PR head independently before deciding whether to merge, close, or cherry-pick selected fixes.
 
 ### Additional source findings
 
