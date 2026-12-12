@@ -3,7 +3,9 @@ package com.blossom.client.config;
 import com.google.gson.Gson;
 import net.fabricmc.loader.api.FabricLoader;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.time.Instant;
 
 /**
  * Reads the blossom.json config written by the Rust launcher
@@ -32,7 +34,20 @@ public class BlossomConfig {
                 BlossomConfig cfg = GSON.fromJson(r, BlossomConfig.class);
                 if (cfg != null) return cfg;
             } catch (Exception e) {
-                BlossomClient.LOGGER.warn("[Blossom] Failed to read config, using defaults: {}", e.getMessage());
+                BlossomClient.LOGGER.warn("[Blossom] Failed to read config: {}", e.getMessage());
+                Path backup = configFile.resolveSibling(
+                    "blossom.json.corrupt-" + Instant.now().toEpochMilli()
+                );
+                try {
+                    Files.move(configFile, backup, StandardCopyOption.REPLACE_EXISTING);
+                    BlossomClient.LOGGER.warn("[Blossom] Preserved invalid config at {}", backup);
+                } catch (IOException backupError) {
+                    BlossomClient.LOGGER.error(
+                        "[Blossom] Could not preserve invalid config. Defaults will be used without overwriting it: {}",
+                        backupError.getMessage()
+                    );
+                    return new BlossomConfig();
+                }
             }
         }
 
@@ -51,12 +66,38 @@ public class BlossomConfig {
     }
 
     private void save(Path path) {
+        Path parent = path.getParent();
+        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
         try {
-            Files.createDirectories(path.getParent());
-            try (Writer w = Files.newBufferedWriter(path)) {
-                GSON.toJson(this, w);
+            if (parent == null) throw new IOException("Config path has no parent directory");
+            Files.createDirectories(parent);
+            try (Writer writer = Files.newBufferedWriter(
+                temporary,
+                StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE
+            )) {
+                GSON.toJson(this, writer);
             }
-        } catch (Exception ignored) {}
+            try {
+                Files.move(
+                    temporary,
+                    path,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                );
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception error) {
+            BlossomClient.LOGGER.error("[Blossom] Failed to save config: {}", error.getMessage());
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException cleanupError) {
+                BlossomClient.LOGGER.warn("[Blossom] Could not clean temporary config file: {}", cleanupError.getMessage());
+            }
+        }
     }
 
     // Shadow logger to avoid circular dependency with main entrypoint
