@@ -417,3 +417,11 @@ This section maps security guidance to the current master source. It records con
 - [x] Return explicit errors when updating or deleting an unknown instance.
 - [x] Return explicit errors when reading or saving mod configuration for an unknown instance.
 - Validation: source-level review completed. Rust tests and frontend integration tests have not been run.
+
+### Remediation progress — fix/modrinth-dom-rendering
+
+- [x] Modrinth project titles, descriptions, categories, and error messages are now rendered with `textContent` or DOM nodes rather than HTML interpolation.
+- [x] Remote project icons are loaded only from HTTPS `cdn.modrinth.com` URLs and assigned through the image element's `src` property.
+- [x] Removed the inline `onclick` handler and global window callback used to remove installed mods. Removal now uses a closure-bound event listener.
+- [ ] The broader frontend injection finding remains open. Instance names/IDs, keybind values, cape preview rendering, and other page templates still need a full pass.
+- Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
