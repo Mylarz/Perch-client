@@ -34,7 +34,9 @@ fn auth_cancel_sender() -> &'static watch::Sender<bool> {
 pub struct AuthAccount {
     pub uuid: String,
     pub username: String,
+    #[serde(default, skip_serializing)]
     pub access_token: String,
+    #[serde(default, skip_serializing)]
     pub refresh_token: String,
     pub expires_at: u64,
     pub xuid: String,
@@ -113,6 +115,65 @@ struct MinecraftAuthResponse {
 struct MinecraftProfile {
     id: String,
     name: String,
+}
+
+const KEYRING_SERVICE: &str = "perch-client";
+
+fn credential_entry(uuid: &str, kind: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("{uuid}:{kind}"))
+        .map_err(|error| anyhow!("Credential store unavailable: {error}"))
+}
+
+pub(crate) fn store_account_credentials(account: &AuthAccount) -> Result<()> {
+    if !account.access_token.is_empty() {
+        credential_entry(&account.uuid, "access")?
+            .set_password(&account.access_token)
+            .map_err(|error| anyhow!("Could not store Minecraft access token: {error}"))?;
+    }
+    if !account.refresh_token.is_empty() {
+        credential_entry(&account.uuid, "refresh")?
+            .set_password(&account.refresh_token)
+            .map_err(|error| anyhow!("Could not store Microsoft refresh token: {error}"))?;
+    }
+    Ok(())
+}
+
+fn read_credential(uuid: &str, kind: &str) -> Result<String> {
+    match credential_entry(uuid, kind)?.get_password() {
+        Ok(secret) => Ok(secret),
+        Err(keyring::Error::NoEntry) => Ok(String::new()),
+        Err(error) => Err(anyhow!("Could not read {kind} token from credential store: {error}")),
+    }
+}
+
+pub(crate) fn hydrate_account_credentials(account: &mut AuthAccount) -> Result<bool> {
+    let had_legacy_credentials =
+        !account.access_token.is_empty() || !account.refresh_token.is_empty();
+
+    if had_legacy_credentials {
+        store_account_credentials(account)?;
+        if account.access_token.is_empty() {
+            account.access_token = read_credential(&account.uuid, "access")?;
+        }
+        if account.refresh_token.is_empty() {
+            account.refresh_token = read_credential(&account.uuid, "refresh")?;
+        }
+        return Ok(true);
+    }
+
+    account.access_token = read_credential(&account.uuid, "access")?;
+    account.refresh_token = read_credential(&account.uuid, "refresh")?;
+    Ok(false)
+}
+
+pub(crate) fn delete_account_credentials(uuid: &str) -> Result<()> {
+    for kind in ["access", "refresh"] {
+        match credential_entry(uuid, kind)?.delete_password() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(anyhow!("Could not delete account credential: {error}")),
+        }
+    }
+    Ok(())
 }
 
 pub struct AuthManager;
@@ -424,7 +485,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                             return;
                         }
                         let _guard = config::lock_config_mutations().await;
-                        let mut stored = match config::load_config(&app_clone).await {
+                        let mut stored = match config::load_config_unlocked(&app_clone).await {
                             Ok(config) => config,
                             Err(error) => {
                                 tracing::error!("Could not load config for auth save: {}", error);
@@ -482,11 +543,12 @@ pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>,
 pub async fn cmd_remove_account(app: AppHandle, uuid: String) -> Result<(), String> {
     uuid::Uuid::parse_str(&uuid).map_err(|_| "Invalid account ID".to_string())?;
     let _guard = config::lock_config_mutations().await;
-    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let mut config = config::load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
     if !remove_account_from_config(&mut config, &uuid) {
         return Err("Account not found".to_string());
     }
-    config::save_config(&app, &config).await.map_err(|e| e.to_string())
+    config::save_config(&app, &config).await.map_err(|e| e.to_string())?;
+    delete_account_credentials(&uuid).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -494,7 +556,7 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
     uuid::Uuid::parse_str(&uuid).map_err(|_| "Invalid account ID".to_string())?;
     let account = {
         let _guard = config::lock_config_mutations().await;
-        let stored = config::load_config(&app).await.map_err(|e| e.to_string())?;
+        let stored = config::load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
         stored.accounts.iter().find(|account| account.uuid == uuid)
             .cloned()
             .ok_or("Account not found")?
@@ -512,7 +574,7 @@ pub async fn cmd_refresh_account(app: AppHandle, uuid: String) -> Result<AuthAcc
         .map_err(|e| e.to_string())?;
 
     let _guard = config::lock_config_mutations().await;
-    let mut config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let mut config = config::load_config_unlocked(&app).await.map_err(|e| e.to_string())?;
     let stored_account = config.accounts.iter_mut()
         .find(|account| account.uuid == uuid)
         .ok_or("Account was removed while refresh was in progress")?;
