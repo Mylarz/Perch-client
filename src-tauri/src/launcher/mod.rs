@@ -1,7 +1,7 @@
 // Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
 // Supports Vanilla, Fabric, and Forge with Aikar's JVM flags
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -9,14 +9,16 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::assets::{self, download_file_with_hash, AssetIndex};
+use crate::assets::{self, AssetIndex, download_file_with_hash};
 use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
 use crate::java;
 
 // ─── Mojang API Types ────────────────────────────────────────────────────────
 
-const VERSION_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
-const FABRIC_LOADER_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
+const VERSION_MANIFEST: &str =
+    "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+const FABRIC_LOADER_META: &str =
+    "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_PROFILE_URL: &str =
     "https://meta.fabricmc.net/v2/versions/loader/{MC}/{LOADER}/profile/json";
 
@@ -138,23 +140,37 @@ pub struct GameLauncher;
 impl GameLauncher {
     pub async fn launch(app: &AppHandle, opts: LaunchOptions) -> Result<()> {
         let config = crate::config::load_config(app).await?;
-
-        let instance = config
-            .instances
-            .iter()
+        
+        let instance = config.instances.iter()
             .find(|i| i.id == opts.instance_id)
             .cloned()
             .ok_or_else(|| anyhow!("Instance not found: {}", opts.instance_id))?;
+        validate_instance_id(&instance.id)?;
+        validate_path_component(&instance.version, "Minecraft version")?;
 
         let http = Client::builder()
             .user_agent("BlossomClient/1.0")
             .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(60))
+            .timeout(std::time::Duration::from_secs(120))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 5 {
+                    return attempt.error("too many redirects");
+                }
+                let target = attempt.url();
+                if crate::assets::is_allowed_download_host(target)
+                    && target.scheme() == "https"
+                    && target.port_or_known_default() == Some(443)
+                    && target.username().is_empty()
+                    && target.password().is_none()
+                {
+                    attempt.follow()
+                } else {
+                    attempt.error("only HTTPS redirects are permitted")
+                }
+            }))
             .build()?;
 
-        let base_account = config
-            .accounts
-            .iter()
+        let base_account = config.accounts.iter()
             .find(|a| a.uuid == opts.account_uuid)
             .cloned()
             .ok_or_else(|| anyhow!("Account not found: {}", opts.account_uuid))?;
@@ -167,27 +183,20 @@ impl GameLauncher {
                 .as_secs();
             if base_account.expires_at.saturating_sub(now) < 300 {
                 let _ = app.emit("launch_status", "Refreshing account token...");
-                let refreshed = crate::auth::AuthManager::refresh_account(&http, &base_account)
-                    .await
-                    .map_err(|error| {
-                        anyhow!(
-                            "Microsoft sign-in expired. Sign in again before launching: {error}"
-                        )
-                    })?;
-                let _guard = crate::config::acquire_config_lock().await;
-                let mut cfg = crate::config::load_config(app).await?;
-                let Some(stored_account) = cfg
-                    .accounts
-                    .iter_mut()
-                    .find(|account| account.uuid == refreshed.uuid)
-                else {
-                    return Err(anyhow!(
-                        "Account was removed while its token was refreshing"
-                    ));
-                };
-                *stored_account = refreshed.clone();
-                crate::config::save_config(app, &cfg).await?;
-                refreshed
+                match crate::auth::AuthManager::refresh_account(&http, &base_account).await {
+                    Ok(refreshed) => {
+                        let mut cfg = config.clone();
+                        for a in &mut cfg.accounts {
+                            if a.uuid == refreshed.uuid { *a = refreshed.clone(); }
+                        }
+                        let _ = crate::config::save_config(app, &cfg).await;
+                        refreshed
+                    }
+                    Err(e) => {
+                        tracing::warn!("Token refresh failed ({}), proceeding with cached token", e);
+                        base_account
+                    }
+                }
             } else {
                 base_account
             }
@@ -205,26 +214,28 @@ impl GameLauncher {
         let _ = app.emit("launch_status", "Resolving version manifest...");
 
         // ── 1. Resolve version profile ────────────────────────────────────────
-        let mut version_profile =
-            Self::resolve_version_profile(&http, &app, &data_dir, &instance).await?;
+        let mut version_profile = Self::resolve_version_profile(
+            &http, &app, &data_dir, &instance
+        ).await?;
 
         // ── 2. Download libraries ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading libraries...");
         let libs_dir = data_dir.join("libraries");
-        let classpath =
-            Self::download_libraries(&http, &libs_dir, &version_profile.libraries).await?;
+        let classpath = Self::download_libraries(
+            &http, &libs_dir, &version_profile.libraries
+        ).await?;
 
         // ── 3. Download game JAR ──────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading game JAR...");
         let versions_dir = data_dir.join("versions");
-        let client_jar = Self::download_client_jar(&http, &versions_dir, &version_profile).await?;
+        let client_jar = Self::download_client_jar(
+            &http, &versions_dir, &version_profile
+        ).await?;
 
         // ── 4. Download & verify assets ──────────────────────────────────────
         let _ = app.emit("launch_status", "Checking assets...");
         let assets_dir = data_dir.join("assets");
-        let asset_index = version_profile
-            .asset_index
-            .as_ref()
+        let asset_index = version_profile.asset_index.as_ref()
             .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
         Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
 
@@ -233,23 +244,12 @@ impl GameLauncher {
         // injections that don't match the running MC version are silently
         // skipped rather than crashing. Non-Fabric instances get any stale
         // blossom JAR removed so it can't be picked up by a vanilla/Forge run.
-        let cape_url = config
-            .cosmetics
-            .capes
-            .get(&opts.account_uuid)
-            .cloned()
-            .unwrap_or_default();
+        let cape_url = config.cosmetics.capes.get(&opts.account_uuid).cloned().unwrap_or_default();
         if instance.loader == LoaderType::Fabric {
             let _ = app.emit("launch_status", "Injecting Blossom mods...");
             if let Err(e) = Self::inject_blossom_mods(
-                app,
-                &game_dir,
-                &instance.mods,
-                &instance.loader,
-                cape_url,
-            )
-            .await
-            {
+                app, &game_dir, &instance.mods, &instance.loader, cape_url,
+            ).await {
                 // Non-fatal — log and continue; game still launches without blossom features
                 tracing::warn!("Blossom injection failed (continuing): {}", e);
             }
@@ -285,9 +285,7 @@ impl GameLauncher {
 
         // ── 6. Resolve Java ───────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Resolving Java runtime...");
-        let java_ver = version_profile
-            .java_version
-            .as_ref()
+        let java_ver = version_profile.java_version.as_ref()
             .map(|j| j.major_version)
             .unwrap_or(21);
         let java_exe = Self::resolve_java(app, &config, java_ver).await?;
@@ -302,11 +300,7 @@ impl GameLauncher {
         // loading to the parent (system) classloader, which makes the entrypoint class
         // invisible to Knot → ClassNotFoundException at launch.
 
-        let cp_sep = if cfg!(target_os = "windows") {
-            ";"
-        } else {
-            ":"
-        };
+        let cp_sep = if cfg!(target_os = "windows") { ";" } else { ":" };
         let classpath_str = full_classpath.join(cp_sep);
 
         // ── 8. Build JVM args (Aikar's flags + profile-specified) ────────────
@@ -344,8 +338,7 @@ impl GameLauncher {
         let mut cmd = tokio::process::Command::new(&java_exe);
         cmd.args(&jvm_args)
             .arg(format!("-Djava.library.path={}", natives_dir.display()))
-            .arg("-cp")
-            .arg(&classpath_str)
+            .arg("-cp").arg(&classpath_str)
             .arg(&version_profile.main_class)
             .args(&game_args)
             .current_dir(&game_dir)
@@ -419,13 +412,7 @@ impl GameLauncher {
                 Self::fetch_vanilla_profile(http, data_dir, &instance.version).await
             }
             LoaderType::Fabric => {
-                Self::fetch_fabric_profile(
-                    http,
-                    data_dir,
-                    &instance.version,
-                    &instance.loader_version,
-                )
-                .await
+                Self::fetch_fabric_profile(http, data_dir, &instance.version, &instance.loader_version).await
             }
             LoaderType::Forge => {
                 // For Forge, fall back to vanilla for now (full Forge install is complex)
@@ -439,11 +426,12 @@ impl GameLauncher {
         data_dir: &Path,
         version: &str,
     ) -> Result<VersionProfile> {
-        let manifest: VersionManifest = http.get(VERSION_MANIFEST).send().await?.json().await?;
+        validate_path_component(version, "Minecraft version")?;
+        let manifest: VersionManifest = http
+            .get(VERSION_MANIFEST)
+            .send().await?.json().await?;
 
-        let entry = manifest
-            .versions
-            .iter()
+        let entry = manifest.versions.iter()
             .find(|v| v.id == version)
             .ok_or_else(|| anyhow!("Version not found: {}", version))?;
 
@@ -472,24 +460,20 @@ impl GameLauncher {
         mc_version: &str,
         loader_version: &Option<String>,
     ) -> Result<VersionProfile> {
+        validate_path_component(mc_version, "Minecraft version")?;
         // Get latest Fabric loader version if not specified
         let loader_ver = if let Some(v) = loader_version {
             v.clone()
         } else {
             let loaders: Vec<FabricLoaderVersion> = http
                 .get(format!("{}/{}", FABRIC_LOADER_META, mc_version))
-                .send()
-                .await?
-                .json()
-                .await?;
-            loaders
-                .first()
+                .send().await?.json().await?;
+            loaders.first()
                 .ok_or_else(|| anyhow!("No Fabric loaders for {}", mc_version))?
-                .loader
-                .version
-                .clone()
+                .loader.version.clone()
         };
 
+        validate_path_component(&loader_ver, "Fabric loader version")?;
         let profile_url = FABRIC_PROFILE_URL
             .replace("{MC}", mc_version)
             .replace("{LOADER}", &loader_ver);
@@ -562,11 +546,14 @@ impl GameLauncher {
 
             if let Some(dl) = &lib.downloads {
                 if let Some(artifact) = &dl.artifact {
-                    let path_str = artifact.path.as_deref().unwrap_or("").to_string();
+                    let path_str = artifact.path.as_deref()
+                        .unwrap_or("")
+                        .to_string();
                     if path_str.is_empty() {
                         continue;
                     }
-                    let lib_path = libs_dir.join(&path_str);
+                    let relative_path = safe_relative_path(&path_str)?;
+                    let lib_path = libs_dir.join(relative_path);
                     classpath.push(lib_path.to_string_lossy().to_string());
 
                     let http = http.clone();
@@ -581,8 +568,9 @@ impl GameLauncher {
                 }
             } else if let Some(url) = &lib.url {
                 // Maven-style lib with url base
-                let maven_path = Self::maven_path(&lib.name);
-                let lib_path = libs_dir.join(&maven_path);
+                let maven_path = Self::maven_path(&lib.name)?;
+                let relative_path = safe_relative_path(&maven_path)?;
+                let lib_path = libs_dir.join(relative_path);
                 let full_url = format!("{}{}", url, maven_path);
                 classpath.push(lib_path.to_string_lossy().to_string());
 
@@ -610,13 +598,9 @@ impl GameLauncher {
             None => return true,
         };
 
-        let current_os = if cfg!(target_os = "windows") {
-            "windows"
-        } else if cfg!(target_os = "macos") {
-            "osx"
-        } else {
-            "linux"
-        };
+        let current_os = if cfg!(target_os = "windows") { "windows" }
+            else if cfg!(target_os = "macos") { "osx" }
+            else { "linux" };
 
         let mut allow = false;
         for rule in rules {
@@ -643,19 +627,43 @@ impl GameLauncher {
         allow
     }
 
-    fn maven_path(name: &str) -> String {
-        // "net.fabricmc:fabric-loader:0.15.0" → "net/fabricmc/fabric-loader/0.15.0/fabric-loader-0.15.0.jar"
-        let parts: Vec<&str> = name.splitn(3, ':').collect();
-        if parts.len() < 3 {
-            return String::new();
+    fn maven_path(name: &str) -> Result<String> {
+        // Supports group:artifact:version[:classifier][@extension].
+        let (coordinates, extension) = name.split_once('@').unwrap_or((name, "jar"));
+        let parts: Vec<&str> = coordinates.split(':').collect();
+        if !(3..=4).contains(&parts.len()) {
+            bail!("Invalid Maven coordinate");
         }
-        let group = parts[0].replace('.', "/");
+
+        let group_segments: Vec<&str> = parts[0].split('.').collect();
+        if group_segments.is_empty()
+            || group_segments.iter().any(|segment| {
+                segment.is_empty()
+                    || !segment.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+            })
+        {
+            bail!("Invalid Maven group");
+        }
+
         let artifact = parts[1];
         let version = parts[2];
-        format!(
-            "{}/{}/{}/{}-{}.jar",
-            group, artifact, version, artifact, version
-        )
+        validate_path_component(artifact, "Maven artifact")?;
+        validate_path_component(version, "Maven version")?;
+        validate_path_component(extension, "Maven extension")?;
+
+        let classifier = if parts.len() == 4 {
+            validate_path_component(parts[3], "Maven classifier")?;
+            Some(parts[3])
+        } else {
+            None
+        };
+
+        let group_path = group_segments.join("/");
+        let file_name = match classifier {
+            Some(classifier) => format!("{artifact}-{version}-{classifier}.{extension}"),
+            None => format!("{artifact}-{version}.{extension}"),
+        };
+        Ok(format!("{group_path}/{artifact}/{version}/{file_name}"))
     }
 
     async fn download_client_jar(
@@ -663,14 +671,20 @@ impl GameLauncher {
         versions_dir: &Path,
         profile: &VersionProfile,
     ) -> Result<PathBuf> {
+        validate_path_component(&profile.id, "Version profile ID")?;
         let jar_path = versions_dir
             .join(&profile.id)
             .join(format!("{}.jar", profile.id));
 
         if let Some(downloads) = &profile.downloads {
             if let Some(client) = downloads.get("client") {
-                download_file_with_hash(http, &client.url, &jar_path, client.sha1.as_deref())
-                    .await?;
+                download_file_with_hash(
+                    http,
+                    &client.url,
+                    &jar_path,
+                    client.sha1.as_deref(),
+                )
+                .await?;
             }
         }
 
@@ -729,7 +743,7 @@ impl GameLauncher {
         if let Some(parent) = mod_config_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-
+        
         #[derive(Serialize)]
         struct InstanceBlossomConfig<'a> {
             #[serde(rename = "freeCamera")]
@@ -767,8 +781,7 @@ impl GameLauncher {
     }
 
     fn blossom_jar_path(app: &AppHandle) -> PathBuf {
-        app.path()
-            .resource_dir()
+        app.path().resource_dir()
             .unwrap_or_default()
             .join("resources")
             .join("blossom-client-mod.jar")
@@ -777,20 +790,12 @@ impl GameLauncher {
     fn blossom_jar_valid(path: &Path) -> bool {
         // A real ZIP/JAR starts with the PK magic bytes (0x50 0x4B) and must
         // be at least 1 KB — placeholder files are always < 1 KB.
-        let Ok(mut f) = std::fs::File::open(path) else {
-            return false;
-        };
+        let Ok(mut f) = std::fs::File::open(path) else { return false };
         use std::io::Read;
         let mut header = [0u8; 4];
-        if f.read_exact(&mut header).is_err() {
-            return false;
-        }
-        if header[0] != 0x50 || header[1] != 0x4B {
-            return false;
-        }
-        let Ok(meta) = std::fs::metadata(path) else {
-            return false;
-        };
+        if f.read_exact(&mut header).is_err() { return false }
+        if header[0] != 0x50 || header[1] != 0x4B { return false }
+        let Ok(meta) = std::fs::metadata(path) else { return false };
         meta.len() >= 1024
     }
 
@@ -799,34 +804,35 @@ impl GameLauncher {
         config: &AppConfig,
         required_version: u8,
     ) -> Result<String> {
-        // 1. Use explicitly configured path
+        // 1. Validate the explicitly configured executable and its actual version.
         if let Some(path) = &config.java_path {
-            if !path.is_empty() && tokio::fs::metadata(path).await.is_ok() {
-                return Ok(path.clone());
+            if !path.is_empty() {
+                if let Some(major) = java_major_for_path(path).await {
+                    if major >= required_version {
+                        return Ok(path.clone());
+                    }
+                    tracing::warn!(
+                        "Configured Java is version {}, but Minecraft requires at least {}",
+                        major,
+                        required_version
+                    );
+                } else {
+                    tracing::warn!("Configured Java executable is invalid or could not be queried");
+                }
             }
         }
 
-        // 2. Detect from system
+        // 2. Detect a suitable runtime from PATH and known install locations.
         let installs = java::detect_java().await;
         for install in &installs {
-            let major: u8 = install
-                .version
-                .split('.')
-                .next()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            if major >= required_version {
+            if java_major(&install.version).is_some_and(|major| major >= required_version) {
                 return Ok(install.path.clone());
             }
         }
 
-        // 3. Auto-download
-        tracing::info!(
-            "No suitable Java found, downloading Java {}",
-            required_version
-        );
-        let path = java::download_java(app, required_version).await?;
-        Ok(path)
+        // 3. Auto-download the required feature version.
+        tracing::info!("No suitable Java found, downloading Java {}", required_version);
+        java::download_java(app, required_version).await
     }
 
     fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
@@ -894,10 +900,7 @@ impl GameLauncher {
             ("${auth_access_token}", account.access_token.clone()),
             ("${user_type}", "msa".to_string()),
             ("${version_type}", "release".to_string()),
-            (
-                "${natives_directory}",
-                natives_dir.to_string_lossy().to_string(),
-            ),
+            ("${natives_directory}", natives_dir.to_string_lossy().to_string()),
             ("${launcher_name}", "BlossomClient".to_string()),
             ("${launcher_version}", "1.0.0".to_string()),
         ]
@@ -939,80 +942,175 @@ impl GameLauncher {
 
 #[tauri::command]
 pub async fn cmd_launch_game(app: AppHandle, opts: LaunchOptions) -> Result<(), String> {
-    GameLauncher::launch(&app, opts)
-        .await
-        .map_err(|e| e.to_string())
+    GameLauncher::launch(&app, opts).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cmd_get_versions() -> Result<VersionManifest, String> {
-    let http = Client::builder()
-        .user_agent("BlossomClient/1.0")
-        .build()
+    let http = Client::builder().user_agent("BlossomClient/1.0").build()
         .map_err(|e| e.to_string())?;
     http.get(VERSION_MANIFEST)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json::<VersionManifest>()
-        .await
-        .map_err(|e| e.to_string())
+        .send().await.map_err(|e| e.to_string())?
+        .json::<VersionManifest>().await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> {
-    let config = crate::config::load_config(&app)
-        .await
-        .map_err(|e| e.to_string())?;
+    let config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
     Ok(config.instances)
 }
 
 #[tauri::command]
 pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
-    let _guard = crate::config::acquire_config_lock().await;
-    let mut config = crate::config::load_config(&app)
-        .await
-        .map_err(|e| e.to_string())?;
-    if config
-        .instances
-        .iter()
-        .any(|existing| existing.id == instance.id)
-    {
+    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    if config.instances.iter().any(|existing| existing.id == instance.id) {
         return Err("An instance with this ID already exists".to_string());
     }
     config.instances.push(instance);
-    crate::config::save_config(&app, &config)
-        .await
-        .map_err(|e| e.to_string())
+    crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
-    let _guard = crate::config::acquire_config_lock().await;
-    let mut config = crate::config::load_config(&app)
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
     let original_len = config.instances.len();
     config.instances.retain(|instance| instance.id != id);
     if config.instances.len() == original_len {
         return Err("Instance not found".to_string());
     }
-    crate::config::save_config(&app, &config)
-        .await
-        .map_err(|e| e.to_string())
+    crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
-    let _guard = crate::config::acquire_config_lock().await;
-    let mut config = crate::config::load_config(&app)
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
     };
     *existing = instance;
-    crate::config::save_config(&app, &config)
-        .await
-        .map_err(|e| e.to_string())
+    crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
+}
+
+fn validate_instance_id(value: &str) -> Result<()> {
+    uuid::Uuid::parse_str(value)
+        .map(|_| ())
+        .map_err(|_| anyhow!("Invalid instance ID"))
+}
+
+fn validate_path_component(value: &str, label: &str) -> Result<()> {
+    if value.is_empty()
+        || value.len() > 128
+        || value == "."
+        || value == ".."
+        || !value.chars().all(|ch| {
+            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+')
+        })
+    {
+        bail!("Invalid {} path component", label);
+    }
+    Ok(())
+}
+
+fn safe_relative_path(value: &str) -> Result<PathBuf> {
+    if value.is_empty()
+        || value.starts_with('/')
+        || value.contains('\\')
+        || value.contains(':')
+        || value.chars().any(char::is_control)
+    {
+        bail!("Unsafe relative library path");
+    }
+
+    let segments: Vec<&str> = value.split('/').collect();
+    if segments.iter().any(|segment| {
+        segment.is_empty()
+            || *segment == "."
+            || *segment == ".."
+            || !segment.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'))
+    }) {
+        bail!("Unsafe relative library path");
+    }
+
+    Ok(segments.into_iter().collect())
+}
+
+#[cfg(test)]
+mod library_path_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_instance_ids_that_are_not_uuids() {
+        assert!(validate_instance_id("b8ff9330-ccfb-40b6-81b0-1800cd25395e").is_ok());
+        assert!(validate_instance_id("../../outside").is_err());
+    }
+
+    #[test]
+    fn validates_relative_library_paths() {
+        assert!(safe_relative_path("net/fabricmc/fabric-loader/1.0/file.jar").is_ok());
+        assert!(safe_relative_path("../outside.jar").is_err());
+        assert!(safe_relative_path("net/../../outside.jar").is_err());
+        assert!(safe_relative_path("C:/outside.jar").is_err());
+        assert!(safe_relative_path("net\\\\outside.jar").is_err());
+    }
+
+    #[test]
+    fn parses_maven_coordinates_without_path_traversal() {
+        assert_eq!(
+            GameLauncher::maven_path("net.fabricmc:fabric-loader:0.15.0").unwrap(),
+            "net/fabricmc/fabric-loader/0.15.0/fabric-loader-0.15.0.jar"
+        );
+        assert!(GameLauncher::maven_path("../../evil:artifact:1.0").is_err());
+        assert!(GameLauncher::maven_path("group:../evil:1.0").is_err());
+        assert!(GameLauncher::maven_path("group:artifact:../outside").is_err());
+    }
+}
+
+fn java_major(version: &str) -> Option<u8> {
+    let mut parts = version.split('.');
+    let first = parts.next()?.parse::<u8>().ok()?;
+    if first == 1 {
+        parts.next()?.parse::<u8>().ok()
+    } else {
+        Some(first)
+    }
+}
+
+async fn java_major_for_path(path: &str) -> Option<u8> {
+    if !tokio::fs::metadata(path).await.ok()?.is_file() {
+        return None;
+    }
+
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(path).arg("-version").output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+
+    if !output.status.success() {
+        return None;
+    }
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let version = crate::java::parse_java_version(&text)?;
+    java_major(&version)
+}
+
+#[cfg(test)]
+mod java_runtime_selection_tests {
+    use super::*;
+
+    #[test]
+    fn parses_legacy_and_modern_java_major_versions() {
+        assert_eq!(java_major("1.8.0_402"), Some(8));
+        assert_eq!(java_major("17.0.12"), Some(17));
+        assert_eq!(java_major("21.0.2"), Some(21));
+        assert_eq!(java_major("25.0.1"), Some(25));
+        assert_eq!(java_major("unknown"), None);
+    }
 }
