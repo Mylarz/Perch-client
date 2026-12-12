@@ -456,3 +456,37 @@ mod instance_validation_tests {
         assert!(validate_instances(&[first, second]).is_err());
     }
 }
+
+#[cfg(test)]
+mod app_config_validation_tests {
+    use super::*;
+
+    fn valid_update() -> AppConfigUpdate {
+        AppConfigUpdate {
+            active_account: None,
+            instances: Vec::new(),
+            java_path: None,
+            cosmetics: CosmeticsConfig::default(),
+            settings: LauncherSettings::default(),
+        }
+    }
+
+    #[test]
+    fn rejects_http_cape_sources_and_relative_java_paths() {
+        let mut config = valid_update();
+        config.cosmetics.capes.insert(
+            "b8ff9330-ccfb-40b6-81b0-1800cd25395e".to_string(),
+            "http://example.com/cape.png".to_string(),
+        );
+        assert!(validate_app_config_update(&config).is_err());
+
+        let mut config = valid_update();
+        config.java_path = Some("java.exe".to_string());
+        assert!(validate_app_config_update(&config).is_err());
+    }
+
+    #[test]
+    fn accepts_default_frontend_settings() {
+        assert!(validate_app_config_update(&valid_update()).is_ok());
+    }
+}
