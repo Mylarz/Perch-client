@@ -435,3 +435,11 @@ This section maps security guidance to the current master source. It records con
 - [ ] The broader injection audit remains open for settings and home page templates, Modrinth selector values, keybind values, and any remaining dynamic HTML sinks.
 - [ ] Local cape preview protocol configuration remains unverified. `tauri.conf.json` does not yet enable/configure the asset protocol.
 - Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
+
+### Remediation progress — security/settings-home-dom
+
+- [x] Settings Java paths, detected Java install paths, account usernames, and account UUIDs now populate DOM properties and `textContent`.
+- [x] Removed the inline Java-result `onclick` handler. Selecting a detected Java runtime now uses a closure-bound event listener.
+- [x] Home page instance names/IDs, account names/UUIDs, Minecraft version metadata, loader labels, memory values, and server showcase rows now use DOM properties and `textContent`.
+- [ ] The remaining Mods page selector and keybind values still need review, along with a repository-wide scan for any other dynamic HTML sinks.
+- Validation: source-level review completed. TypeScript build and WebView payload tests have not been run.
