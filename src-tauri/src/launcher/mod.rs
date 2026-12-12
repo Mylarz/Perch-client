@@ -13,11 +13,12 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use regex::Regex;
 
-use crate::assets::{self, AssetIndex, download_file_with_hash};
+use crate::assets::{self, AssetIndex, download_file_with_hash, download_file_with_metadata};
 use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
 use crate::java;
 
 const MAX_LAUNCH_LOG_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_LIBRARY_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
 struct LaunchLogState {
     file: tokio::fs::File,
@@ -742,6 +743,7 @@ impl GameLauncher {
                 let http = http.clone();
                 let url = artifact.url.clone();
                 let hash = artifact.sha1.clone();
+                let artifact_size = artifact.size;
                 let semaphore = semaphore.clone();
                 handles.push(tokio::spawn(async move {
                     let _permit = semaphore.acquire().await
@@ -788,6 +790,7 @@ impl GameLauncher {
                     let http = http.clone();
                     let url = native_download.url.clone();
                     let hash = native_download.sha1.clone();
+                    let native_size = native_download.size;
                     let semaphore = semaphore.clone();
                     let task_path = archive_path.clone();
                     handles.push(tokio::spawn(async move {
@@ -922,17 +925,20 @@ impl GameLauncher {
             .join(&profile.id)
             .join(format!("{}.jar", profile.id));
 
-        if let Some(downloads) = &profile.downloads {
-            if let Some(client) = downloads.get("client") {
-                download_file_with_hash(
-                    http,
-                    &client.url,
-                    &jar_path,
-                    client.sha1.as_deref(),
-                )
-                .await?;
-            }
-        }
+        let client = profile
+            .downloads
+            .as_ref()
+            .and_then(|downloads| downloads.get("client"))
+            .ok_or_else(|| anyhow!("Version profile has no client JAR download metadata"))?;
+        download_file_with_metadata(
+            http,
+            &client.url,
+            &jar_path,
+            client.size,
+            client.sha1.as_deref(),
+            MAX_LIBRARY_DOWNLOAD_BYTES,
+        )
+        .await?;
 
         Ok(jar_path)
     }
