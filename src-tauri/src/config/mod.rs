@@ -3,6 +3,8 @@ use crate::auth::{AuthAccount, AuthAccountSummary};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use tokio::sync::OwnedMutexGuard;
 use tauri::{AppHandle, Manager};
 use tokio::io::AsyncWriteExt;
 
@@ -33,7 +35,6 @@ pub struct FrontendAppConfig {
 #[serde(deny_unknown_fields)]
 pub struct AppConfigUpdate {
     pub active_account: Option<String>,
-    pub instances: Vec<Instance>,
     pub java_path: Option<String>,
     pub cosmetics: CosmeticsConfig,
     pub settings: LauncherSettings,
@@ -151,6 +152,16 @@ impl Default for LauncherSettings {
             discord_app_id: String::new(),
         }
     }
+}
+
+static CONFIG_MUTATION_LOCK: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
+
+pub async fn acquire_config_lock() -> OwnedMutexGuard<()> {
+    CONFIG_MUTATION_LOCK
+        .get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+        .lock_owned()
+        .await
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf> {
@@ -276,13 +287,13 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
 
 #[tauri::command]
 pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
+    let _guard = acquire_config_lock().await;
     let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
 
     // Never accept account records or credentials from the WebView.
     stored.active_account = config
         .active_account
         .filter(|uuid| stored.accounts.iter().any(|account| &account.uuid == uuid));
-    stored.instances = config.instances;
     stored.java_path = config.java_path;
     stored.cosmetics = config.cosmetics;
     stored.settings = config.settings;
@@ -307,6 +318,7 @@ pub async fn cmd_save_mod_config(
     instance_id: String,
     mods: ModConfig,
 ) -> Result<(), String> {
+    let _guard = acquire_config_lock().await;
     let mut config = load_config(&app).await.map_err(|e| e.to_string())?;
     let Some(instance) = config
         .instances
