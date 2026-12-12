@@ -525,3 +525,9 @@ This section maps security guidance to the current master source. It records con
 - [~] Removed unused shell, filesystem, and notification plugin registration from the runtime builder. The frontend only declares and uses the dialog plugin.
 - [~] Disabled the global `window.__TAURI__` injection. The frontend uses imported Tauri APIs.
 - [ ] Generated ACL schema, production WebView invocation behavior, and plugin permission behavior still require a Windows build and adversarial tests.
+
+
+### Release provenance — 2026-12-12
+
+- [~] The protected release workflow now creates a GitHub artifact attestation for the exact Windows installer, verifies the attestation before publishing, and includes the attestation bundle with the installer and SHA-256 file.
+- [ ] Attestation generation and verification have not run yet. Availability depends on repository visibility/plan support and the required GitHub Actions permissions.
