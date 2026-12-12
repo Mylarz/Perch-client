@@ -2,6 +2,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use tokio::io::AsyncWriteExt;
 use tauri::{AppHandle, Manager};
 use crate::auth::{AuthAccount, AuthAccountSummary};
 
@@ -152,10 +153,8 @@ impl Default for LauncherSettings {
     }
 }
 
-fn config_path(app: &AppHandle) -> PathBuf {
-    app.path().app_config_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("config.json")
+fn config_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("config.json"))
 }
 
 pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
@@ -165,7 +164,7 @@ pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
 }
 
 pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
-    let path = config_path(app);
+    let path = config_path(app)?;
     if !path.exists() {
         return Ok(AppConfig::default());
     }
@@ -187,7 +186,7 @@ pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
 }
 
 pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
-    let path = config_path(app);
+    let path = config_path(app)?;
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
@@ -198,7 +197,22 @@ pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
     }
 
     let data = serde_json::to_string_pretty(config)?;
-    tokio::fs::write(&path, data).await?;
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Config path has no parent directory"))?;
+    let temp_path = parent.join(format!(".config-{}.tmp", uuid::Uuid::new_v4()));
+
+    let mut temp_file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp_path)
+        .await?;
+    temp_file.write_all(data.as_bytes()).await?;
+    temp_file.sync_all().await?;
+    drop(temp_file);
+
+    if let Err(error) = tokio::fs::rename(&temp_path, &path).await {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(error.into());
+    }
     Ok(())
 }
 
