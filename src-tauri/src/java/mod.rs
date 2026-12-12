@@ -13,6 +13,7 @@ use tokio::io::AsyncWriteExt;
 const ADOPTIUM_API: &str = "https://api.adoptium.net/v3/assets/latest";
 const MAX_JAVA_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_ADOPTIUM_METADATA_BYTES: u64 = 8 * 1024 * 1024;
+const JAVA_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JavaInstall {
@@ -48,27 +49,32 @@ struct AdoptiumVersion {
 pub async fn detect_java() -> Vec<JavaInstall> {
     let mut installs = Vec::new();
 
-    // Check PATH
+    // Check PATH. A broken or malicious java shim must not hang the launcher.
     for candidate in &["java", "javaw"] {
-        if let Ok(output) = tokio::process::Command::new(candidate)
+        let probe = tokio::process::Command::new(candidate)
             .arg("-version")
-            .output()
-            .await
-        {
-            let text = String::from_utf8_lossy(&output.stderr);
-            if let Some(version) = parse_java_version(&text) {
-                if let Ok(path) = which_java(candidate).await {
-                    installs.push(JavaInstall {
-                        path,
-                        version,
-                        vendor: "System".to_string(),
-                    });
+            .output();
+        if let Ok(Ok(output)) = tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe).await {
+            if output.status.success() {
+                let text = format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&output.stderr),
+                    String::from_utf8_lossy(&output.stdout)
+                );
+                if let Some(version) = parse_java_version(&text) {
+                    if let Ok(path) = which_java(candidate).await {
+                        installs.push(JavaInstall {
+                            path,
+                            version,
+                            vendor: "System".to_string(),
+                        });
+                    }
                 }
             }
         }
     }
 
-    // Check common install locations on Windows
+    // Check common install locations on Windows.
     #[cfg(target_os = "windows")]
     {
         let locations = [
@@ -77,23 +83,30 @@ pub async fn detect_java() -> Vec<JavaInstall> {
             r"C:\Program Files\Microsoft",
             r"C:\Program Files\BellSoft",
         ];
-        for loc in &locations {
-            if let Ok(mut entries) = tokio::fs::read_dir(loc).await {
+        for location in &locations {
+            if let Ok(mut entries) = tokio::fs::read_dir(location).await {
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let java_exe = entry.path().join("bin").join("java.exe");
-                    if java_exe.exists() {
-                        if let Ok(output) = tokio::process::Command::new(&java_exe)
+                    if java_exe.is_file() {
+                        let probe = tokio::process::Command::new(&java_exe)
                             .arg("-version")
-                            .output()
-                            .await
+                            .output();
+                        if let Ok(Ok(output)) =
+                            tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe).await
                         {
-                            let text = String::from_utf8_lossy(&output.stderr);
-                            if let Some(version) = parse_java_version(&text) {
-                                installs.push(JavaInstall {
-                                    path: java_exe.to_string_lossy().to_string(),
-                                    version,
-                                    vendor: "Installed".to_string(),
-                                });
+                            if output.status.success() {
+                                let text = format!(
+                                    "{}\n{}",
+                                    String::from_utf8_lossy(&output.stderr),
+                                    String::from_utf8_lossy(&output.stdout)
+                                );
+                                if let Some(version) = parse_java_version(&text) {
+                                    installs.push(JavaInstall {
+                                        path: java_exe.to_string_lossy().to_string(),
+                                        version,
+                                        vendor: "Installed".to_string(),
+                                    });
+                                }
                             }
                         }
                     }
@@ -102,8 +115,7 @@ pub async fn detect_java() -> Vec<JavaInstall> {
         }
     }
 
-    // Dedup by path
-    installs.dedup_by_key(|i| i.path.clone());
+    installs.dedup_by_key(|install| install.path.clone());
     installs
 }
 
@@ -121,15 +133,16 @@ pub(crate) fn parse_java_version(text: &str) -> Option<String> {
 
 async fn which_java(cmd: &str) -> Result<String> {
     #[cfg(target_os = "windows")]
-    let output = tokio::process::Command::new("where")
-        .arg(cmd)
-        .output()
-        .await?;
+    let mut command = tokio::process::Command::new("where");
     #[cfg(not(target_os = "windows"))]
-    let output = tokio::process::Command::new("which")
-        .arg(cmd)
-        .output()
-        .await?;
+    let mut command = tokio::process::Command::new("which");
+
+    let output = tokio::time::timeout(JAVA_PROBE_TIMEOUT, command.arg(cmd).output())
+        .await
+        .map_err(|_| anyhow!("Timed out while locating Java"))??;
+    if !output.status.success() {
+        return Err(anyhow!("Java executable was not found"));
+    }
 
     let path = String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -137,6 +150,9 @@ async fn which_java(cmd: &str) -> Result<String> {
         .unwrap_or("")
         .trim()
         .to_string();
+    if path.is_empty() {
+        return Err(anyhow!("Java executable path is empty"));
+    }
     Ok(path)
 }
 
