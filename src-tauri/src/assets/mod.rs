@@ -248,7 +248,7 @@ async fn cached_file_matches(
     Ok(hex::encode(hasher.finalize()) == expected_hash)
 }
 
-pub(crate) pub(crate) fn is_allowed_download_host(url: &url::Url) -> bool {
+pub(crate) fn is_allowed_download_host(url: &url::Url) -> bool {
     const ALLOWED_HOSTS: &[&str] = &[
         "libraries.minecraft.net",
         "launcher.mojang.com",
