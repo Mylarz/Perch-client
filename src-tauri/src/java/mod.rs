@@ -184,6 +184,14 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
         let metadata = read_bounded_response(metadata_response, MAX_ADOPTIUM_METADATA_BYTES).await?;
         let releases: Vec<AdoptiumRelease> = serde_json::from_slice(&metadata)?;
         let release = releases.first().ok_or_else(|| anyhow!("No Java releases found"))?;
+        let release_major = release.version.semver
+            .split('.')
+            .next()
+            .ok_or_else(|| anyhow!("Adoptium returned an invalid Java version"))?
+            .parse::<u8>()?;
+        if release_major != version {
+            return Err(anyhow!("Adoptium returned Java {}, expected Java {}", release_major, version));
+        }
         let package = &release.binary.package;
 
         validate_archive_name(&package.name)?;
