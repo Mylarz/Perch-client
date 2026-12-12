@@ -20,6 +20,93 @@ use crate::java;
 const MAX_LAUNCH_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_LIBRARY_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JavaModConfig {
+    free_camera: bool,
+    cps_counter: bool,
+    combo_counter: bool,
+    reach_display: bool,
+    fullbright: bool,
+    keystrokes_hud: bool,
+    fps_tps_display: bool,
+}
+
+impl From<&crate::config::ModConfig> for JavaModConfig {
+    fn from(config: &crate::config::ModConfig) -> Self {
+        Self {
+            free_camera: config.free_camera,
+            cps_counter: config.cps_counter,
+            combo_counter: config.combo_counter,
+            reach_display: config.reach_display,
+            fullbright: config.fullbright,
+            keystrokes_hud: config.keystrokes_hud,
+            fps_tps_display: config.fps_tps_display,
+        }
+    }
+}
+
+impl From<JavaModConfig> for crate::config::ModConfig {
+    fn from(config: JavaModConfig) -> Self {
+        Self {
+            free_camera: config.free_camera,
+            cps_counter: config.cps_counter,
+            combo_counter: config.combo_counter,
+            reach_display: config.reach_display,
+            fullbright: config.fullbright,
+            keystrokes_hud: config.keystrokes_hud,
+            fps_tps_display: config.fps_tps_display,
+        }
+    }
+}
+
+async fn write_mod_config_to_game_dir(
+    game_dir: &Path,
+    config: &crate::config::ModConfig,
+) -> Result<()> {
+    let config_dir = game_dir.join("config");
+    tokio::fs::create_dir_all(&config_dir).await?;
+    let path = config_dir.join("blossom.json");
+    let temporary = config_dir.join(format!(".blossom-{}.tmp", uuid::Uuid::new_v4()));
+    let data = serde_json::to_vec_pretty(&JavaModConfig::from(config))?;
+
+    let result = async {
+        let mut file = tokio::fs::File::create(&temporary).await?;
+        tokio::io::AsyncWriteExt::write_all(&mut file, &data).await?;
+        file.sync_all().await?;
+        tokio::fs::rename(&temporary, &path).await?;
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&temporary).await;
+    }
+    result
+}
+
+async fn sync_mod_config_from_game(
+    app: &AppHandle,
+    game_dir: &Path,
+    instance_id: &str,
+) -> Result<()> {
+    let path = game_dir.join("config").join("blossom.json");
+    let metadata = tokio::fs::metadata(&path).await?;
+    if metadata.len() > 64 * 1024 {
+        bail!("Mod config file exceeds the 64 KiB limit");
+    }
+    let data = tokio::fs::read(&path).await?;
+    let java_config: JavaModConfig = serde_json::from_slice(&data)?;
+    let _guard = crate::config::lock_config_mutations().await;
+    let mut config = crate::config::load_config_unlocked(app).await?;
+    let instance = config.instances.iter_mut()
+        .find(|instance| instance.id == instance_id)
+        .ok_or_else(|| anyhow!("Instance was removed before mod config sync"))?;
+    instance.mods = java_config.into();
+    crate::config::save_config(app, &config).await?;
+    Ok(())
+}
+
 struct LaunchLogState {
     file: tokio::fs::File,
     bytes_written: u64,
@@ -411,6 +498,8 @@ impl GameLauncher {
             &features,
         )?;
 
+        write_mod_config_to_game_dir(&game_dir, &instance.mods).await?;
+
         // ── 10. Spawn JVM process ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Launching Minecraft...");
 
@@ -538,6 +627,8 @@ impl GameLauncher {
 
         let app_clone = app.clone();
         let natives_dir_for_cleanup = natives_dir.clone();
+        let game_dir_for_sync = game_dir.clone();
+        let instance_id_for_sync = instance.id.clone();
         tokio::spawn(async move {
             let status = child.wait().await;
             if let Err(error) = stdout_task.await {
@@ -550,6 +641,16 @@ impl GameLauncher {
             {
                 let mut log = shared_log.lock().await;
                 let _ = log.file.sync_all().await;
+            }
+
+            if let Err(error) = sync_mod_config_from_game(
+                &app_clone,
+                &game_dir_for_sync,
+                &instance_id_for_sync,
+            )
+            .await
+            {
+                tracing::warn!("Could not sync mod settings back to launcher: {}", error);
             }
 
             if let Err(error) = tokio::fs::remove_dir_all(&natives_dir_for_cleanup).await {
