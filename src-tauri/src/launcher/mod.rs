@@ -905,6 +905,9 @@ pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> 
 #[tauri::command]
 pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
     let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
+    if config.instances.iter().any(|existing| existing.id == instance.id) {
+        return Err("An instance with this ID already exists".to_string());
+    }
     config.instances.push(instance);
     crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
@@ -912,15 +915,20 @@ pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(
 #[tauri::command]
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
     let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
-    config.instances.retain(|i| i.id != id);
+    let original_len = config.instances.len();
+    config.instances.retain(|instance| instance.id != id);
+    if config.instances.len() == original_len {
+        return Err("Instance not found".to_string());
+    }
     crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
     let mut config = crate::config::load_config(&app).await.map_err(|e| e.to_string())?;
-    if let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) {
-        *existing = instance;
-    }
+    let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
+        return Err("Instance not found".to_string());
+    };
+    *existing = instance;
     crate::config::save_config(&app, &config).await.map_err(|e| e.to_string())
 }
