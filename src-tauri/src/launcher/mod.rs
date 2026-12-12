@@ -1632,6 +1632,31 @@ mod mojang_argument_tests {
     }
 
     #[test]
+    fn operating_system_rules_match_name_and_architecture() {
+        let rule = LibraryRule {
+            action: "allow".to_string(),
+            os: Some(OsRule {
+                name: Some(current_os_name().to_string()),
+                arch: Some(format!("^{}$", current_os_arch())),
+                version: None,
+            }),
+            features: None,
+        };
+        assert!(GameLauncher::rule_matches(&rule, &HashMap::new()));
+
+        let wrong_os = LibraryRule {
+            action: "allow".to_string(),
+            os: Some(OsRule {
+                name: Some("not-this-os".to_string()),
+                arch: None,
+                version: None,
+            }),
+            features: None,
+        };
+        assert!(!GameLauncher::rule_matches(&wrong_os, &HashMap::new()));
+    }
+
+    #[test]
     fn feature_rules_match_the_requested_feature_state() {
         let mut required = HashMap::new();
         required.insert("has_custom_resolution".to_string(), true);
