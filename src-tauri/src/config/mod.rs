@@ -3,8 +3,18 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
 use crate::auth::{AuthAccount, AuthAccountSummary};
+
+static CONFIG_MUTATION_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+pub async fn lock_config_mutations() -> tokio::sync::MutexGuard<'static, ()> {
+    CONFIG_MUTATION_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await
+}
 
 const MAX_INSTANCES: usize = 64;
 const MAX_CUSTOM_MODS_PER_INSTANCE: usize = 128;
@@ -349,6 +359,7 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
 #[tauri::command]
 pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
     validate_app_config_update(&config).map_err(|error| error.to_string())?;
+    let _guard = lock_config_mutations().await;
     let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
 
     // Never accept account records or credentials from the WebView.
@@ -378,6 +389,7 @@ pub async fn cmd_save_mod_config(
     instance_id: String,
     mods: ModConfig,
 ) -> Result<(), String> {
+    let _guard = lock_config_mutations().await;
     let mut config = load_config(&app).await.map_err(|e| e.to_string())?;
     let Some(instance) = config.instances.iter_mut().find(|instance| instance.id == instance_id) else {
         return Err("Instance not found".to_string());
