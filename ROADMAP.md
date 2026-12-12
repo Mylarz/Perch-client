@@ -55,7 +55,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 
 ### Critical — security and account protection
 - [x] **Stop exposing tokens to the frontend.** Implemented on `security/auth-secrets-webview`: account/config commands now return redacted DTOs, refresh results are redacted, and frontend config updates cannot submit account records.
-- [ ] **Move tokens out of plaintext config.** `keyring` is already a dependency but is not used. Store refresh tokens in the OS credential store; keep only non-secret account metadata in `config.json`.
+- [~] **Move tokens out of plaintext config.** Implemented on `security/keyring-token-storage`: access and refresh tokens now use the OS credential store, legacy plaintext entries migrate on load, and JSON serialization omits token fields. Windows credential-store and migration tests remain outstanding.
 - [ ] **Fix HTML injection surfaces.** Multiple pages build HTML with `innerHTML` and interpolate user-controlled values or remote Modrinth data (project title, description, categories, icon URL, instance names, file paths, Java paths, and error strings). Render untrusted values with `textContent`/DOM APIs and validate URL attributes. `showToast` also inserts messages through `innerHTML`.
 - [ ] **Set a restrictive Tauri CSP.** `src-tauri/tauri.conf.json` currently sets `security.csp: null`. Define a policy compatible with the required assets and remote resources, then test it against every page.
 - [ ] **Validate Modrinth downloads in Rust.** `cmd_download_mod_file` accepts arbitrary URL and filename values and joins the filename to the cache path. Restrict hosts to trusted Modrinth CDN domains, reject path separators/traversal and absolute paths, enforce a size limit, check HTTP status, and verify hashes before writing atomically.
@@ -401,3 +401,13 @@ This section maps security guidance to the current master source. It records con
 - RustSec advisory database: https://rustsec.org/advisories/
 - GitHub Actions secure use guidance: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
 
+
+### Remediation progress — security/keyring-token-storage
+
+- [x] Store both Minecraft access tokens and Microsoft refresh tokens in the existing OS credential-store dependency, keyed by account UUID and token type.
+- [x] Exclude token fields from config serialization. New config writes contain account metadata only.
+- [x] Migrate legacy config files on load: existing plaintext credentials are written to the credential store first, then the config is rewritten without token fields. If credential storage fails, migration returns an error before overwriting the original file.
+- [x] Hydrate credentials inside Rust when loading accounts. The frontend continues to receive only redacted account summaries.
+- [x] Delete stored credentials when an account is removed.
+- [x] Added a serialization test asserting that config JSON contains neither token field names nor token values.
+- Validation: source-level review completed. Rust tests have not been executed. Windows Credential Manager behavior, upgrade migration from a real existing config, and recovery from missing/locked credentials require runtime testing before marking this item complete.
