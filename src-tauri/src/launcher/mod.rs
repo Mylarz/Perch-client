@@ -361,30 +361,32 @@ impl GameLauncher {
         let cp_sep = if cfg!(target_os = "windows") { ";" } else { ":" };
         let classpath_str = full_classpath.join(cp_sep);
 
-        // ── 8. Build JVM args (Aikar's flags + profile-specified) ────────────
-        let memory_mb = instance.memory_mb;
-        let mut jvm_args = Self::build_jvm_args(memory_mb, &instance.java_args);
-
-        // Append unconditional JVM args from the version profile (e.g. Fabric's -DFabricMcEmu)
-        if let Some(ref arguments) = version_profile.arguments {
-            if let Some(ref jvm) = arguments.jvm {
-                for arg in jvm {
-                    if let serde_json::Value::String(s) = arg {
-                        jvm_args.push(s.clone());
-                    }
-                }
-            }
-        }
-
-        // ── 9. Build game args ────────────────────────────────────────────────
+        // ── 8. Build JVM and game arguments using Mojang's rule evaluation ────
         let natives_dir = data_dir.join("natives").join(&instance.version);
-        let game_args = Self::build_game_args(
+        let replacements = Self::build_argument_replacements(
             &version_profile,
             &account,
             &game_dir,
             &assets_dir,
             &natives_dir,
             asset_index.id.as_str(),
+            &libraries_dir,
+            &classpath_str,
+            cp_sep,
+        );
+        let features = HashMap::new();
+        let memory_mb = instance.memory_mb;
+        let jvm_args = Self::build_jvm_args(
+            &version_profile,
+            memory_mb,
+            &instance.java_args,
+            &replacements,
+            &features,
+        )?;
+        let game_args = Self::build_game_args(
+            &version_profile,
+            &replacements,
+            &features,
         );
 
         // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
