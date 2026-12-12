@@ -81,7 +81,7 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 - [ ] **Honor `close_launcher`.** The launch option is passed from the UI but never used by the Rust launcher. Implement the setting or remove the misleading option.
 
 ### High — authentication and configuration
-- [~] **Handle OAuth expiry and cancellation.** Device-code polling now respects `expires_in`, validates the polling interval, increases the interval after `slow_down`, bounds responses, and validates the Microsoft verification URL. Explicit cancellation and modal-close wiring remain.
+- [x] **Handle OAuth expiry and cancellation.** Device-code polling respects `expires_in`, increases the interval after `slow_down`, supports explicit cancellation during polling and token exchange, and the auth modal cancels the background flow when closed.
 - [ ] **Handle HTTP/API errors explicitly.** Auth calls parse response JSON without checking status or decoding provider error bodies. Add typed handling for Microsoft, Xbox, XSTS, and Minecraft errors and show actionable user-facing messages.
 - [x] **Do not send `device_code` to the WebView.** The response now contains only `user_code`, `verification_url`, and `interval`. Showing the verification URL and expiry controls remains a separate UI improvement.
 - [x] **Keep account state consistent when logging in or removing accounts.** Backend now synchronizes the active UUID with each account's `active` flag, selects a remaining account after active-account removal, clears selection when the last account is removed, and errors when the requested account does not exist.
@@ -570,3 +570,7 @@ This section maps security guidance to the current master source. It records con
 - [x] Validate the device verification URL against HTTPS Microsoft domains before opening it.
 - [ ] Add an explicit cancellation command and connect it to the auth modal close/cancel action.
 - Validation: source-level review completed. Rust tests and Microsoft sign-in flow tests have not been executed.
+
+- [x] Added a single-flight auth guard and a cancellation signal that can be reset safely for subsequent sign-ins.
+- [x] Registered cmd_cancel_auth and wired the auth modal Cancel button and backdrop close action to stop the background flow.
+- [x] Cancellation is observed during device-code polling and the Microsoft/Xbox/Minecraft token exchange. The flow checks cancellation again before saving the account.
