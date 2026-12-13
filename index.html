@@ -3,22 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Blossom Client</title>
+  <title>Perch Client</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles/index.css" />
+  <link rel="stylesheet" href="/src/styles/theme.css" />
 </head>
 <body>
   <div id="app">
 
-    <!-- ─── Top navigation bar ─────────────────────────────────── -->
+    <!-- Top navigation bar -->
     <div id="topbar" data-tauri-drag-region>
 
       <!-- Brand (left) -->
       <div class="topbar-brand" data-tauri-drag-region>
-        <span class="brand-mark">✿</span>
-        <span class="brand-name">Blossom</span>
+        <img class="brand-logo" src="/logo-light.svg" alt="" />
+        <span class="brand-name">Perch</span>
       </div>
 
       <!-- Center tabs -->
@@ -62,7 +64,7 @@
       </div>
     </div>
 
-    <!-- ─── Main layout ────────────────────────────────────────── -->
+    <!-- Main layout -->
     <div id="layout">
 
       <!-- Page content -->
@@ -74,13 +76,13 @@
         <div id="page-settings"  class="page"></div>
       </main>
 
-      <!-- Right sidebar -->
+      <!-- Right sidebar (hidden by theme.css; kept so main.ts references still resolve) -->
       <aside id="sidebar-right">
-        <div class="sidebar-watermark">✿</div>
+        <div class="sidebar-watermark"></div>
         <div class="promo-card">
-          <div class="promo-icon">🌸</div>
-          <div class="promo-title">Blossom Client</div>
-          <div class="promo-sub">You're on the latest version. Enjoy the game!</div>
+          <div class="promo-icon"></div>
+          <div class="promo-title">Perch Client</div>
+          <div class="promo-sub">You're on the latest version.</div>
         </div>
       </aside>
 
