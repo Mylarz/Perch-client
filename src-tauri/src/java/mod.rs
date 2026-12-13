@@ -171,6 +171,23 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
             return Err(anyhow!("Unsupported Java feature version: {}", version));
         }
 
+        // Already downloaded on an earlier launch? Reuse it instead of fetching ~200 MB again.
+        // (detect_java() only looks at PATH and system install folders, so without this check a
+        // machine without system Java would re-download on every single launch.)
+        let existing_java = app
+            .path()
+            .app_data_dir()?
+            .join("java")
+            .join(format!("jdk-{}", version))
+            .join("bin")
+            .join("java.exe");
+        if tokio::fs::metadata(&existing_java)
+            .await
+            .is_ok_and(|metadata| metadata.is_file())
+        {
+            return Ok(existing_java.to_string_lossy().to_string());
+        }
+
         let api_url = format!(
             "{}/{}/hotspot?os=windows&architecture=x64&image_type=jdk&jvm_impl=hotspot&vendor=eclipse",
             ADOPTIUM_API,
