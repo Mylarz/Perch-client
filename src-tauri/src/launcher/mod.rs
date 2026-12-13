@@ -1,5 +1,5 @@
 // Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
-// Supports Vanilla, Fabric, and Forge with Aikar's JVM flags
+// Supports Vanilla and Fabric with Aikar's JVM flags (Forge is rejected with a clear error)
 
 use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
@@ -13,13 +13,18 @@ use crate::assets::{self, download_file_with_hash, AssetIndex};
 use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
 use crate::java;
 
-// ─── Mojang API Types ────────────────────────────────────────────────────────
+// ─── Mojang API Types ────────────────────────────────────────────────────────────────────────────
 
 const VERSION_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const MAX_VERSION_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 const FABRIC_LOADER_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_PROFILE_URL: &str =
     "https://meta.fabricmc.net/v2/versions/loader/{MC}/{LOADER}/profile/json";
+
+/// Minecraft versions the bundled Perch mod is built for (keep in sync with mod/gradle.properties).
+/// The mod is only injected into Fabric instances on these versions; elsewhere it would crash
+/// or misbehave, so it is skipped and any stale copy is removed.
+const MOD_SUPPORTED_MC: &[&str] = &["26.1.2"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VersionManifest {
@@ -121,7 +126,7 @@ struct FabricLoader {
     version: String,
 }
 
-// ─── Launch Options ───────────────────────────────────────────────────────────
+// ─── Launch Options ───────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchOptions {
@@ -130,7 +135,7 @@ pub struct LaunchOptions {
     pub close_launcher: bool,
 }
 
-// ─── Game Launcher ────────────────────────────────────────────────────────────
+// ─── Game Launcher ──────────────────────────────────────────────────────────────────────────
 
 pub struct GameLauncher;
 
@@ -222,22 +227,22 @@ impl GameLauncher {
 
         let _ = app.emit("launch_status", "Resolving version manifest...");
 
-        // ── 1. Resolve version profile ────────────────────────────────────────
+        // ── 1. Resolve version profile ──────────────────────────────────────────────
         let version_profile =
             Self::resolve_version_profile(&http, app, &data_dir, &instance).await?;
 
-        // ── 2. Download libraries ─────────────────────────────────────────────
+        // ── 2. Download libraries ─────────────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading libraries...");
         let libs_dir = data_dir.join("libraries");
         let classpath =
             Self::download_libraries(&http, &libs_dir, &version_profile.libraries).await?;
 
-        // ── 3. Download game JAR ──────────────────────────────────────────────
+        // ── 3. Download game JAR ──────────────────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Downloading game JAR...");
         let versions_dir = data_dir.join("versions");
         let client_jar = Self::download_client_jar(&http, &versions_dir, &version_profile).await?;
 
-        // ── 4. Download & verify assets ──────────────────────────────────────
+        // ── 4. Download & verify assets ──────────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Checking assets...");
         let assets_dir = data_dir.join("assets");
         let asset_index = version_profile
@@ -246,19 +251,18 @@ impl GameLauncher {
             .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
         Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
 
-        // ── 5. Inject bundled Blossom mods (all Fabric versions) ─────────────
-        // The mixin config ships with required:false / defaultRequire:0 so
-        // injections that don't match the running MC version are silently
-        // skipped rather than crashing. Non-Fabric instances get any stale
-        // blossom JAR removed so it can't be picked up by a vanilla/Forge run.
+        // ── 5. Inject the bundled Perch mod (supported Fabric versions only) ───────────
+        // Other instances get any stale copy of the mod removed so it can't be picked up there.
         let cape_url = config
             .cosmetics
             .capes
             .get(&opts.account_uuid)
             .cloned()
             .unwrap_or_default();
-        if instance.loader == LoaderType::Fabric {
-            let _ = app.emit("launch_status", "Injecting Blossom mods...");
+        let mod_supported = instance.loader == LoaderType::Fabric
+            && MOD_SUPPORTED_MC.contains(&instance.version.as_str());
+        if mod_supported {
+            let _ = app.emit("launch_status", "Injecting Perch mod...");
             if let Err(e) = Self::inject_blossom_mods(
                 app,
                 &game_dir,
@@ -268,19 +272,28 @@ impl GameLauncher {
             )
             .await
             {
-                // Non-fatal — log and continue; game still launches without blossom features
-                tracing::warn!("Blossom injection failed (continuing): {}", e);
+                // Non-fatal — log and continue; game still launches without Perch features
+                tracing::warn!("Perch mod injection failed (continuing): {}", e);
             }
         } else {
-            // Clean up any stale blossom JAR left from a previous Fabric launch
+            // Clean up any stale mod JAR left from a previous launch
             let stale = game_dir.join("mods").join("blossom-client-mod.jar");
             if stale.exists() {
                 let _ = tokio::fs::remove_file(&stale).await;
-                tracing::info!("Removed stale blossom JAR from non-Fabric instance");
+                tracing::info!("Removed stale Perch mod jar");
+            }
+            if instance.loader == LoaderType::Fabric {
+                let _ = app.emit(
+                    "launch_status",
+                    format!(
+                        "Perch mod skipped: it only supports Minecraft {} for now",
+                        MOD_SUPPORTED_MC.join(", ")
+                    ),
+                );
             }
         }
 
-        // ── 5b. Copy user custom mods ─────────────────────────────────────────
+        // ── 5b. Copy user custom mods ─────────────────────────────────────────────────────────
         if !instance.custom_mods.is_empty() {
             let _ = app.emit("launch_status", "Copying custom mods...");
             let mods_dir = game_dir.join("mods");
@@ -301,7 +314,7 @@ impl GameLauncher {
             }
         }
 
-        // ── 6. Resolve Java ───────────────────────────────────────────────────
+        // ── 6. Resolve Java ───────────────────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Resolving Java runtime...");
         let java_ver = version_profile
             .java_version
@@ -310,7 +323,7 @@ impl GameLauncher {
             .unwrap_or(21);
         let java_exe = Self::resolve_java(app, &config, java_ver).await?;
 
-        // ── 7. Build classpath ────────────────────────────────────────────────
+        // ── 7. Build classpath ───────────────────────────────────────────────────────────────
         let mut full_classpath = classpath;
         full_classpath.push(client_jar.to_string_lossy().to_string());
 
@@ -342,7 +355,7 @@ impl GameLauncher {
             }
         }
 
-        // ── 9. Build game args ────────────────────────────────────────────────
+        // ── 9. Build game args ───────────────────────────────────────────────────────
         let natives_dir = data_dir.join("natives").join(&instance.version);
         let game_args = Self::build_game_args(
             &version_profile,
@@ -356,7 +369,7 @@ impl GameLauncher {
         // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
         tokio::fs::create_dir_all(&natives_dir).await?;
 
-        // ── 11. Spawn JVM process ─────────────────────────────────────────────
+        // ── 11. Spawn JVM process ─────────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Launching Minecraft...");
 
         let mut cmd = tokio::process::Command::new(&java_exe);
@@ -373,7 +386,13 @@ impl GameLauncher {
             .stderr(Stdio::null())
             .stdin(Stdio::null());
 
-        tracing::info!("Spawning JVM: {} {:?}", java_exe, cmd);
+        // The command line contains --accessToken, so it must never be logged.
+        tracing::info!(
+            "Spawning JVM: {} ({} JVM args, {} game args; access token not logged)",
+            java_exe,
+            jvm_args.len(),
+            game_args.len()
+        );
         let mut child = cmd.spawn()?;
 
         if opts.close_launcher {
@@ -384,9 +403,10 @@ impl GameLauncher {
 
         let _ = app.emit("launch_status", "Game started!");
 
-        // ── Start Discord Rich Presence (if enabled) ──────────────────────────
+        // ── Start Discord Rich Presence (if enabled) ───────────────────────────────────────
         // Uses the Minecraft Discord app ID by default — no registration needed.
         // Users can override with their own app ID in settings.
+        // TODO(roadmap): create Perch's own Discord application instead of Mojang's id.
         const MINECRAFT_DISCORD_APP_ID: &str = "438122941302046720";
         let discord_app_id = if config.settings.discord_app_id.is_empty() {
             MINECRAFT_DISCORD_APP_ID
@@ -452,8 +472,8 @@ impl GameLauncher {
                 .await
             }
             LoaderType::Forge => {
-                // For Forge, fall back to vanilla for now (full Forge install is complex)
-                Self::fetch_vanilla_profile(http, data_dir, &instance.version).await
+                // Forge is not implemented. Silently launching vanilla would be misleading.
+                bail!("Forge instances are not supported yet. Please use Fabric or Vanilla.")
             }
         }
     }
@@ -904,7 +924,7 @@ impl GameLauncher {
             }
         }
 
-        // 3. Auto-download the required feature version.
+        // 3. Auto-download the required feature version (download_java reuses an existing copy).
         tracing::info!(
             "No suitable Java found, downloading Java {}",
             required_version
@@ -914,15 +934,16 @@ impl GameLauncher {
 
     fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
         let mut args = vec![
-            format!("-Xms{}M", memory_mb / 2),
+            format!("-Xms{}M", (memory_mb / 2).max(256)),
             format!("-Xmx{}M", memory_mb),
-            // ── Aikar's JVM Flags ──────────────────────────────────────────────
+            // ── Aikar's JVM Flags ──────────────────────────────────────────────────────────────
+            // (AlwaysPreTouch is deliberately left out: it is a server flag that slows client
+            //  startup and commits all RAM up front.)
             "-XX:+UseG1GC".to_string(),
             "-XX:+ParallelRefProcEnabled".to_string(),
             "-XX:MaxGCPauseMillis=200".to_string(),
             "-XX:+UnlockExperimentalVMOptions".to_string(),
             "-XX:+DisableExplicitGC".to_string(),
-            "-XX:+AlwaysPreTouch".to_string(),
             "-XX:G1NewSizePercent=30".to_string(),
             "-XX:G1MaxNewSizePercent=40".to_string(),
             "-XX:G1HeapRegionSize=8M".to_string(),
@@ -937,7 +958,7 @@ impl GameLauncher {
             "-XX:MaxTenuringThreshold=1".to_string(),
             "-Dusing.aikars.flags=https://mcflags.emc.gs".to_string(),
             "-Daikars.new.flags=true".to_string(),
-            // ── Java 21 / Blossom performance extras ──────────────────────────
+            // ── Java 21 / Perch performance extras ─────────────────────────────────────────
             // G1GC string deduplication — saves RAM on servers with lots of chat
             "-XX:+UseStringDeduplication".to_string(),
             // Increase thread stack size — prevents stack overflows with deep mod chains
@@ -1015,7 +1036,7 @@ impl GameLauncher {
     }
 }
 
-// ─── Tauri Commands ───────────────────────────────────────────────────────────
+// ─── Tauri Commands ────────────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
 pub async fn cmd_launch_game(app: AppHandle, opts: LaunchOptions) -> Result<(), String> {
