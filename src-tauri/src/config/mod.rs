@@ -203,6 +203,7 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
     if instance.custom_mods.len() > MAX_CUSTOM_MODS_PER_INSTANCE {
         bail!("Too many custom mod files");
     }
+    let mut names = HashSet::new();
     for path in &instance.custom_mods {
         let path_ref = Path::new(path);
         if path.len() > 2048
@@ -214,6 +215,13 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
         {
             bail!("Custom mod paths must be absolute JAR file paths");
+        }
+        let name = path_ref.file_name().unwrap_or_default().to_string_lossy();
+        if name.eq_ignore_ascii_case("blossom-client-mod.jar") {
+            bail!("The bundled Perch mod name is reserved");
+        }
+        if !names.insert(name.to_ascii_lowercase()) {
+            bail!("Two custom mods have the same file name: {name}");
         }
     }
 

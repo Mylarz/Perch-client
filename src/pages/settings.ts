@@ -161,7 +161,7 @@ export async function renderSettingsPage() {
       if (installs.length === 0) {
         const message = document.createElement('p');
         message.style.cssText = 'font-family:var(--font-mono);font-size:11px;color:var(--error);margin-top:8px';
-        message.textContent = 'No Java found. Perch will auto-download Java 21 on launch.';
+        message.textContent = 'No Java found. Perch will download the runtime required by your version.';
         results.appendChild(message);
       } else {
         const list = document.createElement('div');
