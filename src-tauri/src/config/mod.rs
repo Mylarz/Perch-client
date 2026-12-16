@@ -653,10 +653,24 @@ mod app_config_validation_tests {
     }
 
     #[test]
+    fn cape_patch_rejects_unrelated_fields_and_removed_accounts() {
+        let mut patch = serde_json::json!({
+            "kind": "cape",
+            "uuid": "b8ff9330-ccfb-40b6-81b0-1800cd25395e",
+            "source": null
+        });
+        let update = serde_json::from_value(patch.clone()).unwrap();
+        assert!(apply_update(&mut AppConfig::default(), update).is_err());
+        patch["active_account"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<AppConfigUpdate>(patch).is_err());
+    }
+
+    #[test]
     fn legacy_bindings_keep_custom_keys_and_gain_menu() {
-        let k: KeybindConfig = serde_json::from_str(r#"{"fullbright":"key.keyboard.g"}"#).unwrap();
-        assert_eq!(k.fullbright, "key.keyboard.g");
-        assert_eq!(k.menu, "key.keyboard.right.shift");
+        let legacy = r#"{"fullbright":"key.keyboard.g"}"#;
+        let keys: KeybindConfig = serde_json::from_str(legacy).unwrap();
+        assert_eq!(keys.fullbright, "key.keyboard.g");
+        assert_eq!(keys.menu, "key.keyboard.right.shift");
     }
 
     #[test]
@@ -668,8 +682,10 @@ mod app_config_validation_tests {
         );
         assert!(validate_preferences(&config).is_err());
 
-        let mut config = AppConfig::default();
-        config.java_path = Some("java.exe".to_string());
+        let config = AppConfig {
+            java_path: Some("java.exe".to_string()),
+            ..Default::default()
+        };
         assert!(validate_preferences(&config).is_err());
     }
 
