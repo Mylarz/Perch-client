@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { appConfig, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
-import type { Instance, ModConfig, KeybindConfig } from '../types';
+import type { AppConfig, Instance, ModConfig, KeybindConfig } from '../types';
 
 // ── Module metadata ────────────────────────────────────────────────────────────
 
@@ -29,7 +29,24 @@ const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
 let selectedInstanceId: string | null = null;
 let activeTab: 'modules' | 'browse' | 'installed' = 'modules';
 let searchQuery  = '';
-let installingMods = new Set<string>();
+const installingMods = new Set<string>();
+const installedFiles = new Map<string, string>();
+let pendingWrite = Promise.resolve();
+
+// Serialize changes from this page and target the instance the user started with.
+function editMods(original: Instance, change: (latest: Instance) => Instance) {
+  const write = pendingWrite.then(async () => {
+    const config = await invoke<AppConfig>('cmd_get_config');
+    const latest = config.instances.find(i => i.id === original.id);
+    if (!latest || latest.loader !== original.loader || latest.version !== original.version) {
+      throw new Error('Instance removed or changed. Reopen Mods and try again.');
+    }
+    await invoke('cmd_update_instance', { instance: change(latest) });
+    await reloadConfig();
+  });
+  pendingWrite = write.catch(() => {});
+  return write;
+}
 
 // ── Entry point ────────────────────────────────────────────────────────────────
 
@@ -275,8 +292,7 @@ async function saveBlossomMods() {
   }
 
   try {
-    await invoke('cmd_update_instance', { instance: { ...inst, mods, keybinds } });
-    await reloadConfig();
+    await editMods(inst, latest => ({ ...latest, mods, keybinds }));
     showToast('Saved', 'success');
   } catch (e: any) { showToast('Save failed: ' + e, 'error'); }
 }
@@ -407,8 +423,11 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
   const projectId = String(hit.project_id ?? '');
   const title = String(hit.title ?? 'Untitled mod');
   const slug = String(hit.slug ?? '');
-  const isInstalling = installingMods.has(projectId);
+  const key = inst.id + ':' + projectId;
+  const isInstalling = installingMods.has(key);
+  const knownFile = installedFiles.get(key);
   const isInstalled = !isInstalling && installedPaths.size > 0 && (
+    (knownFile !== undefined && inst.custom_mods.includes(knownFile)) ||
     [...installedPaths].some(path => path && path.toLowerCase().startsWith(slug.toLowerCase() || '__'))
   );
 
@@ -472,7 +491,7 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
   }
 
   const button = document.createElement('button');
-  button.id = `install-btn-${projectId}`;
+  button.id = `install-btn-${key}`;
   button.className = isInstalled ? 'mod-install-btn installed' : 'mod-install-btn';
   button.disabled = isInstalling || isInstalled;
   button.textContent = isInstalling ? '⏳ Installing…' : isInstalled ? '✓ Installed' : '↓ Install';
@@ -484,10 +503,11 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
 }
 
 async function installMod(hit: any, inst: Instance) {
-  if (installingMods.has(hit.project_id)) return;
-  installingMods.add(hit.project_id);
-
-  const btn = document.getElementById(`install-btn-${hit.project_id}`) as HTMLButtonElement | null;
+  const key = inst.id + ':' + hit.project_id;
+  if (installingMods.has(key)) return;
+  installingMods.add(key);
+  let installed = false;
+  const btn = document.getElementById(`install-btn-${key}`) as HTMLButtonElement | null;
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Fetching…'; }
 
   try {
@@ -519,29 +539,23 @@ async function installMod(hit: any, inst: Instance) {
       sha1:     file.hashes?.sha1 ?? '',
     });
 
-    // Always reload before mutating so concurrent installs don't clobber each other
-    await reloadConfig();
-    const freshInst = getSelectedInstance() ?? inst;
-    const alreadyInstalled = (freshInst.custom_mods ?? []).includes(savedPath);
-    if (!alreadyInstalled) {
-      const updated: Instance = {
-        ...freshInst,
-        custom_mods: [...(freshInst.custom_mods ?? []), savedPath],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
-    }
-
-    showToast(`${hit.title} installed!`, 'success');
-    if (btn) {
-      btn.classList.add('installed');
-      btn.textContent = '✓ Installed';
-    }
+    await editMods(inst, latest => ({
+      ...latest,
+      custom_mods: [...new Set([...latest.custom_mods, savedPath])],
+    }));
+    installedFiles.set(key, savedPath);
+    installed = true;
+    showToast(`${hit.title} installed in ${inst.name}`, 'success');
   } catch (e: any) {
     showToast(`Failed to install ${hit.title}: ${e}`, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = '↓ Install'; }
   } finally {
-    installingMods.delete(hit.project_id);
+    installingMods.delete(key);
+    const current = document.getElementById(`install-btn-${key}`) as HTMLButtonElement | null;
+    if (current) {
+      current.disabled = installed;
+      current.classList.toggle('installed', installed);
+      current.textContent = installed ? '✓ Installed' : '↓ Install';
+    }
   }
 }
 
@@ -592,15 +606,11 @@ function renderInstalledTab(inst: Instance) {
       remove.style.flexShrink = '0';
       remove.textContent = 'Remove';
       remove.addEventListener('click', async () => {
-        const current = getSelectedInstance();
-        if (!current) return;
-        const updated: Instance = {
-          ...current,
-          custom_mods: (current.custom_mods ?? []).filter(existing => existing !== path),
-        };
         try {
-          await invoke('cmd_update_instance', { instance: updated });
-          await reloadConfig();
+          await editMods(inst, latest => ({
+            ...latest,
+            custom_mods: latest.custom_mods.filter(existing => existing !== path),
+          }));
           renderModsPage();
           showToast('Mod removed', 'info');
         } catch (error) {
@@ -622,13 +632,10 @@ function renderInstalledTab(inst: Instance) {
       });
       if (!result) return;
       const paths   = Array.isArray(result) ? result : [result];
-      const current = inst.custom_mods ?? [];
-      const updated: Instance = {
-        ...inst,
-        custom_mods: [...current, ...paths.filter(p => !current.includes(p))],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
+      await editMods(inst, latest => ({
+        ...latest,
+        custom_mods: [...new Set([...latest.custom_mods, ...paths])],
+      }));
       renderModsPage();
       showToast(`Added ${paths.length} mod(s)`, 'success');
     } catch (e: any) {

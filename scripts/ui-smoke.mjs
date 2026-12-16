@@ -4,10 +4,28 @@ import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 function desktopFixture() {
-const mods={free_camera:false,cps_counter:true,combo_counter:true,reach_display:true,fullbright:false,keystrokes_hud:true,fps_tps_display:true};
-const keybinds={free_camera:'key.keyboard.f5',menu:'key.keyboard.right.shift',fullbright:'key.keyboard.f6',combo_counter_reset:'key.keyboard.r'};
-const sample={mods,keybinds,custom_mods:[],java_args:null,loader_version:null,game_dir:null};
-const data={accounts:[{username:'Skyward',uuid:'demo'}],active_account:'demo',instances:[{...sample,id:'a',name:'Survival',loader:'Fabric',version:'26.1.2',memory_mb:4096},{...sample,id:'b',name:'Creative',loader:'Vanilla',version:'1.21.11',memory_mb:2048}],settings:{close_on_launch:true,auto_update:false,discord_rpc:false},cosmetics:{capes:{}},java_path:null};
+  const sample = {
+    mods: {
+      free_camera: false, cps_counter: true, combo_counter: true, reach_display: true,
+      fullbright: false, keystrokes_hud: true, fps_tps_display: true,
+    },
+    keybinds: {
+      free_camera: 'key.keyboard.f5', menu: 'key.keyboard.right.shift',
+      fullbright: 'key.keyboard.f6', combo_counter_reset: 'key.keyboard.r',
+    },
+    custom_mods: [], java_args: null, loader_version: null, game_dir: null,
+  };
+  const data = {
+    accounts: [{ username: 'Skyward', uuid: 'demo' }],
+    active_account: 'demo',
+    instances: [
+      { ...sample, id: 'a', name: 'Survival', loader: 'Fabric', version: '26.1.2', memory_mb: 4096 },
+      { ...sample, id: 'b', name: 'Creative', loader: 'Vanilla', version: '1.21.11', memory_mb: 2048 },
+    ],
+    settings: { close_on_launch: true, auto_update: false, discord_rpc: false },
+    cosmetics: { capes: {} },
+    java_path: null,
+  };
   if (location.hash === '#empty') data.instances = [];
   if (location.hash === '#signedout') data.accounts = [];
   let id = 0;
@@ -23,7 +41,15 @@ const data={accounts:[{username:'Skyward',uuid:'demo'}],active_account:'demo',in
         case 'cmd_launch_game':
           window.launchOptions = args.opts;
           throw new Error('Simulated launch failure');
-        case 'cmd_search_modrinth': return { hits: [], total_hits: 0 };
+        case 'cmd_search_modrinth':
+          return { hits: [{ project_id: 'sample', title: 'Sample mod' }], total_hits: 1 };
+        case 'cmd_get_mod_versions':
+          return [{ files: [{ primary: true, filename: 'sample.jar' }] }];
+        case 'cmd_download_mod_file':
+          return new Promise(resolve => { window.completeDownload = () => resolve('sample.jar'); });
+        case 'cmd_update_instance':
+          window.savedInstance = args.instance;
+          return;
         default: throw new Error('Unexpected desktop command: ' + command);
       }
     },
@@ -70,6 +96,16 @@ try {
     await page.click('#btn-inst-cancel');
     console.log('Passed navigation, layout, instance editing and launch recovery at', width, height);
   }
+  await page.goto(url + '?mods');
+  await page.click('[data-page="mods"]');
+  await page.click('[data-tab="browse"]');
+  await page.click('.mod-install-btn');
+  await page.waitForFunction(() => !!window.completeDownload);
+  await page.selectOption('#mod-instance-select', 'b');
+  await page.evaluate(() => window.completeDownload());
+  await page.waitForFunction(() => !!window.savedInstance);
+  assert.equal(await page.evaluate(() => window.savedInstance.id), 'a');
+  assert.deepEqual(await page.evaluate(() => window.savedInstance.custom_mods), ['sample.jar']);
   // Different query strings force a page load before the bridge reads the hash.
   await page.goto(url + '?empty#empty');
   await page.click('#btn-launch');
