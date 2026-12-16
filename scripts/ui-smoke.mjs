@@ -128,6 +128,9 @@ try {
     await page.waitForSelector('#auth-modal-overlay', { state: 'detached' });
     console.log('Passed navigation, layout, instance editing and launch recovery at', width, height);
   }
+  // Start the theme preview without the prior simulated failure notification.
+  await page.goto(url + '?appearance');
+  await page.click('#btn-settings');
   await page.click('[aria-label="Iris"]');
   assert.equal(await page.inputValue('#accent-color'), '#c4afff');
   await page.click('[data-page="home"]');
