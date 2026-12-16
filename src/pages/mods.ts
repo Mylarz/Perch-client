@@ -110,7 +110,14 @@ export async function renderModsPage() {
   const inst = getSelectedInstance();
   if (!inst) return;
 
-  if (activeTab === 'modules')   renderModulesTab(inst);
+  const save = document.getElementById('btn-save-mods')!;
+  const supported = inst.loader === 'Fabric' && inst.version === '26.1.2';
+  save.hidden = activeTab !== 'modules' || !supported;
+  if (activeTab === 'modules') {
+    if (supported) renderModulesTab(inst);
+    else document.getElementById('tab-modules')!.textContent =
+      'Perch modules and keybinds require a Fabric 26.1.2 instance.';
+  }
   if (activeTab === 'browse')    renderBrowseTab(inst);
   if (activeTab === 'installed') renderInstalledTab(inst);
 
@@ -156,7 +163,7 @@ function renderToggles(mods: ModConfig) {
             </div>
           </div>
           <label class="toggle-switch">
-            <input type="checkbox" id="mod-toggle-${key}" ${mods[key] ? 'checked' : ''}>
+            <input type="checkbox" aria-label="${meta.name}" id="mod-toggle-${key}" ${mods[key] ? 'checked' : ''}>
             <span class="toggle-slider"></span>
           </label>
         </div>`;
@@ -178,6 +185,7 @@ function renderKeybinds(keybinds: KeybindConfig) {
     const button = document.createElement('button');
     button.className = 'keybind-key';
     button.id = `keybind-${key}`;
+    button.setAttribute('aria-label', 'Change key for ' + KEYBIND_META[key].name);
     button.dataset.binding = key;
     button.dataset.value = keybinds[key];
     button.textContent = fmtKey(keybinds[key]);

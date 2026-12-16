@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Perch Client</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles/index.css" />
 </head>
 <body>
@@ -17,26 +14,29 @@
 
       <!-- Brand (left) -->
       <div class="topbar-brand" data-tauri-drag-region>
-        <span class="brand-mark">✿</span>
+        <svg aria-hidden="true" width="32" height="32" viewBox="0 0 36 36" fill="var(--pink)">
+          <path d="M1 7h14l6 7 4-5h6l4 4-5 1-7 12H12l6-7H9z"/>
+          <path d="M6 22h7l-6 7H1z" opacity=".65"/>
+        </svg>
         <span class="brand-name">Perch</span>
       </div>
 
       <!-- Center tabs -->
-      <div class="top-tabs">
-        <button class="top-tab active" data-page="home">Play</button>
-        <button class="top-tab" data-page="mods">Mods</button>
-        <button class="top-tab" data-page="cosmetics">Skins</button>
-        <button class="top-tab" data-page="instances">Instances</button>
-      </div>
+      <nav class="top-tabs" aria-label="Launcher">
+        <button class="top-tab active" data-page="home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l14-8z"/></svg>Play</button>
+        <button class="top-tab" data-page="instances"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7.5 12 13l10-5.5zM2 7.5v10L12 23l10-5.5v-10M12 13v10"/></svg>Instances</button>
+        <button class="top-tab" data-page="mods"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Mods</button>
+        <button class="top-tab" data-page="cosmetics"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10l4 17-9-3-9 3zM7 3q5 7 10 0"/></svg>Capes</button>
+      </nav>
 
       <!-- Right controls -->
       <div class="topbar-right">
 
         <!-- Account badge -->
-        <div id="account-badge">
-          <div class="account-avatar" id="account-avatar">?</div>
-          <span id="account-name">Not logged in</span>
-        </div>
+        <button id="account-badge" title="Sign in or add another account">
+          <span class="account-avatar" id="account-avatar">?</span>
+          <span id="account-name">Sign in</span>
+        </button>
 
         <!-- Settings gear -->
         <button class="topbar-icon-btn" id="btn-settings" data-page="settings" title="Settings">
@@ -74,15 +74,7 @@
         <div id="page-settings"  class="page"></div>
       </main>
 
-      <!-- Right sidebar -->
-      <aside id="sidebar-right">
-        <div class="sidebar-watermark">✿</div>
-        <div class="promo-card">
-          <div class="promo-icon">🌸</div>
-          <div class="promo-title">Perch Client</div>
-          <div class="promo-sub">You're on the latest version. Enjoy the game!</div>
-        </div>
-      </aside>
+
 
     </div>
   </div>

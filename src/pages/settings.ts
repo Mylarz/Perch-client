@@ -53,18 +53,7 @@ export async function renderSettingsPage() {
               <div class="settings-row-sub">Hide launcher to tray when the game starts</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="setting-close">
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-
-          <div class="settings-row">
-            <div class="settings-row-info">
-              <div class="settings-row-label">Auto Updates</div>
-              <div class="settings-row-sub">Automatically download launcher and mod updates</div>
-            </div>
-            <label class="toggle-switch">
-              <input type="checkbox" id="setting-autoupdate">
+              <input type="checkbox" id="setting-close" aria-label="Minimize on launch">
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -72,10 +61,10 @@ export async function renderSettingsPage() {
           <div class="settings-row">
             <div class="settings-row-info">
               <div class="settings-row-label">Discord Rich Presence</div>
-              <div class="settings-row-sub">Show current Minecraft session in your Discord status, works instantly, no setup needed</div>
+              <div class="settings-row-sub">Show your Minecraft session on Discord</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="setting-discord">
+              <input type="checkbox" id="setting-discord" aria-label="Discord Rich Presence">
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -101,7 +90,6 @@ export async function renderSettingsPage() {
   const javaPathInput = document.getElementById('java-path') as HTMLInputElement;
   javaPathInput.value = javaPath;
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;
-  (document.getElementById('setting-autoupdate') as HTMLInputElement).checked = settings.auto_update;
   (document.getElementById('setting-discord') as HTMLInputElement).checked = settings.discord_rpc;
 
   const accountList = document.getElementById('account-list')!;
@@ -204,7 +192,7 @@ export async function renderSettingsPage() {
     const config: AppConfigUpdate = {
       kind: 'settings',
       close_on_launch: (document.getElementById('setting-close') as HTMLInputElement).checked,
-      auto_update: (document.getElementById('setting-autoupdate') as HTMLInputElement).checked,
+      auto_update: settings.auto_update,
       discord_rpc: (document.getElementById('setting-discord') as HTMLInputElement).checked,
       java_path: javaPathInput.value.trim() || null,
     };

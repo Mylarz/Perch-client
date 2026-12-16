@@ -31,10 +31,10 @@ export async function renderInstancesPage() {
       <div class="page-subtitle">Manage your Minecraft instances</div>
     </div>
     <div class="instance-grid" id="instance-grid">
-      <div class="btn-new-instance" id="btn-new-instance">
+      <button class="btn-new-instance" id="btn-new-instance">
         <span class="plus-icon">+</span>
         <span>New Instance</span>
-      </div>
+      </button>
     </div>
   `;
 
@@ -69,7 +69,8 @@ export async function renderInstancesPage() {
 
 function renderInstanceCard(instance: Instance): HTMLElement {
   const loaderClass = instance.loader.toLowerCase();
-  const modCount = Object.values(instance.mods).filter(Boolean).length;
+  const modCount = instance.loader === 'Fabric' && instance.version === '26.1.2'
+    ? Object.values(instance.mods).filter(Boolean).length : 0;
 
   const card = document.createElement('div');
   card.className = 'instance-card';
