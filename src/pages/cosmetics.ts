@@ -72,8 +72,8 @@ export async function renderCosmeticsPage() {
               Choose local PNG
             </button>
 
-            <div style="margin-top:14px;padding:12px 14px;background:rgba(255,157,129,0.04);
-              border:1px solid rgba(255,157,129,0.14);border-radius:var(--radius-md)">
+            <div style="margin-top:14px;padding:12px 14px;background:rgba(var(--tone),0.04);
+              border:1px solid rgba(var(--tone),0.14);border-radius:var(--radius-md)">
               <div style="font-size:12px;color:var(--text-secondary);line-height:1.55">
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>

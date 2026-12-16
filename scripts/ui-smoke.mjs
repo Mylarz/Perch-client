@@ -70,11 +70,11 @@ try {
     await page.setViewportSize({ width, height });
     await page.goto(url);
     await page.waitForSelector('#game-title');
-    await page.evaluate(async () => {
-      const image = new Image();
-      image.src = '/sunset.webp';
-      await image.decode();
-    });
+    await page.waitForSelector('.sky-art canvas');
+    await page.click('#servers');
+    await page.waitForSelector('#server-menu');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#server-menu', { state:'hidden' });
     for (const tab of ['home', 'instances', 'mods', 'cosmetics', 'settings']) {
       await page.click('[data-page="' + tab + '"]');
       await page.waitForSelector('#page-' + tab + ' > :first-child');
@@ -123,6 +123,23 @@ try {
     await page.waitForSelector('#auth-modal-overlay', { state: 'detached' });
     console.log('Passed navigation, layout, instance editing and launch recovery at', width, height);
   }
+  await page.click('[aria-label="Iris"]');
+  assert.equal(await page.inputValue('#accent-color'), '#c4afff');
+  await page.click('[data-page="home"]');
+  await page.screenshot({path:'screenshots/iris.png'});
+  await page.click('#btn-settings');
+  await page.fill('#accent-color', '#001122');
+  await page.fill('#sky-color', '#153627');
+  await page.uncheck('#glass');
+  await page.reload();
+  await page.waitForSelector('#game-title');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.shelf')).backdropFilter), 'none');
+  await page.click('#btn-settings');
+  assert.equal(await page.inputValue('#accent-color'), '#001122');
+  assert.equal(await page.inputValue('#sky-color'), '#153627');
+  await page.click('#reset-theme');
+  assert.equal(await page.isChecked('#glass'), true);
+  assert.equal(await page.inputValue('#accent-color'), '#8ad9ff');
   await page.goto(url + '?mods');
   await page.click('[data-page="mods"]');
   await page.click('[data-tab="browse"]');

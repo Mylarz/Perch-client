@@ -1,3 +1,4 @@
+import { appearancePanel } from '../appearance';
 // Settings Page
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
@@ -19,9 +20,9 @@ export async function renderSettingsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Settings</h1>
-      <div class="page-subtitle">Launcher configuration</div>
     </div>
 
+    <section class="appearance" aria-label="Appearance"></section>
     <div class="preferences">
       <div class="settings-card">
         <div class="settings-card-head">
@@ -88,6 +89,7 @@ export async function renderSettingsPage() {
     </div>
   `;
 
+  appearancePanel(container.querySelector<HTMLElement>('.appearance')!);
   const javaPathInput = document.getElementById('java-path') as HTMLInputElement;
   javaPathInput.value = javaPath;
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;

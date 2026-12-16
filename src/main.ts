@@ -1,3 +1,4 @@
+import { loadAppearance } from './appearance';
 // Perch Client — Main TypeScript SPA Entry Point
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -34,6 +35,8 @@ export function navigateTo(page: string) {
     document.getElementById('btn-settings')?.classList.remove('active');
   }
 
+  document.querySelector('[data-page][aria-current]')?.removeAttribute('aria-current');
+  document.querySelector(`[data-page="${page}"]`)?.setAttribute('aria-current', 'page');
   currentPage = page;
   document.getElementById('content')?.scrollTo(0, 0);
 
@@ -245,6 +248,7 @@ async function setupEventListeners() {
 
 // ── Bootstrap ─────────────────────────────────────────────────────
 async function init() {
+  loadAppearance();
   setupWindowControls();
   setupNavigation();
   await reloadConfig();
