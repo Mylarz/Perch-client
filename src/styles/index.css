@@ -2083,36 +2083,173 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
 #app .launch-group .setup[hidden]{display:none}
 @media(max-width:470px){#app .setup label{padding-left:4px;padding-right:24px}#app .setup small{white-space:normal;font-size:12px}#app .setup label:after{right:6px}#app .launch-group .choice-bar.setup{gap:4px}}
 @media(forced-colors:active){#app .setup label:focus-within{outline-color:Highlight}}
-#app main.start.land,#app #page-home .perch-home.land{width:min(1040px,86vw);padding:24px 0 5vh}
-#app .land .launch-group{display:grid;grid-template-columns:52% 48%;align-items:center;text-align:left;row-gap:clamp(20px,4vh,50px)}
-.land .controls{min-width:0;padding-left:1vw}
-.land .signature{display:flex;align-items:center;gap:9px;font:600 16px system-ui;letter-spacing:-.03em;color:#ddd;margin-bottom:32px}
-.land .signature img{width:26px;height:26px;object-fit:contain}
-#app .land .identityPick{position:relative;display:block;width:fit-content;max-width:100%;margin:0;padding:0;background:none;color:white;border:0;text-align:left;cursor:pointer}
-#app .land .identityPick strong{display:flex;align-items:center;gap:.28em;font:650 clamp(42px,5.7vw,80px)/1.12 system-ui;letter-spacing:-.065em;overflow-wrap:anywhere}
-.land .identityPick strong:after{content:'';width:.18em;height:.18em;border:solid #aaa;border-width:0 3px 3px 0;transform:translateY(-.04em) rotate(45deg);flex:none;margin-right:.12em}
-#app .land .identityPick:hover strong:after{border-color:white}
-#app .land .identityPick small{display:block;color:#bdbdbd;font:450 clamp(14px,1.35vw,18px)/1.5 system-ui;letter-spacing:-.015em;margin:12px 0 0}
-#app .land .identityPick select,#app .land .identityPick #perch-profiles{position:absolute;inset:0;opacity:0;width:100%;height:100%;max-width:100%;cursor:pointer}
-.land option{background:#151515;color:white}
-.land .identityPick:focus-within{outline:2px solid white;outline-offset:6px;border-radius:6px}
-.land .runrow{display:flex;gap:10px;margin:36px 0 0;max-width:405px}
-#app .land .runrow .launch,#app .land .runrow #btn-launch{min-height:66px;flex:1;font-size:19px;width:auto}
-#app .land .runrow .tune{width:66px;min-height:66px;display:grid;place-items:center;border:1px solid #343434;border-radius:12px;background:#171717;color:white;cursor:pointer}
-#app .land .runrow .tune:hover{background:#262626}
-#app .land .runrow .tune[hidden]{display:none}
-#app .land .controls .ready,#app .land .controls #perch-state,#app .land .controls .play-as{margin:15px 0 0;justify-content:flex-start;text-align:left}
-#app .land .isle{object-fit:contain;width:100%;height:auto;max-height:56vh;display:block;pointer-events:none}
-#app .land .launch-group .profile-mods{grid-column:1/-1;background:transparent;border:0;border-top:1px solid #292929;border-radius:0;margin:0;padding:22px 1vw}
-#app .land .launch-group .profile-mods:hover{background:#111}
-@media(max-width:700px){
- #app .land .launch-group{grid-template-columns:100%;row-gap:16px}
- #app .land .isle{grid-row:1;height:clamp(125px,25vh,220px)}
- #app .land .controls{grid-row:2;padding:0}
- .land .signature{display:none}
- #app .land .runrow{margin-top:22px;max-width:none}
- #app .land .runrow .launch,#app .land .runrow #btn-launch,#app .land .runrow .tune{min-height:58px}
- #app .land .launch-group .profile-mods{padding:16px 0}
-}
 
-#app .land .empty strong:after,#app .land .empty select{display:none}
+/* Isle launch screen */
+#app #page-home .perch-home.land {
+  width: 100%;
+  padding: clamp(24px, 5vh, 68px) 7vw 8vh;
+  background:
+    linear-gradient(#090909, transparent 22%, transparent 78%, #090909),
+    linear-gradient(90deg, #090909 4%, #090909ec 24%, #0909098a 43%, transparent 65%),
+    url('/launch-night.svg') center / 100% 100% no-repeat;
+}
+#page-home .launch-group {
+  display: grid;
+  grid-template-columns: 46% 54%;
+  align-items: center;
+  text-align: left;
+}
+#page-home .controls, #app #page-home .profile-mods {
+  width: min(100%, 390px);
+  min-width: 0;
+  margin-left: min(4vw, 72px);
+}
+#page-home .controls { align-self: end; }
+#page-home .signature {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 650 20px system-ui;
+  letter-spacing: -.04em;
+  margin-bottom: clamp(20px, 4vh, 44px);
+}
+#page-home .signature img { width: 34px; filter: brightness(0) invert(1); }
+#app #page-home .identityPick {
+  display: block;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  color: white;
+  text-align: left;
+}
+#page-home .identityPick strong {
+  display: flex;
+  align-items: center;
+  gap: .28em;
+  font: 650 clamp(42px, 5.3vw, 76px)/1.08 system-ui;
+  letter-spacing: -.065em;
+  overflow-wrap: anywhere;
+}
+#page-home .identityPick strong span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-bottom: .07em; }
+#page-home .identityPick:not(.empty) strong::after {
+  content: '';
+  flex: none;
+  width: .18em;
+  height: .18em;
+  margin-right: .12em;
+  border: solid #aaa;
+  border-width: 0 3px 3px 0;
+  transform: translateY(-.04em) rotate(45deg);
+}
+#page-home .identityPick:hover strong::after { border-color: white; }
+#page-home .identityPick small {
+  display: block;
+  color: #ccc;
+  font: 450 16px/1.5 system-ui;
+  margin-top: 12px;
+}
+#app #page-home .identityPick #perch-profiles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#page-home .identityPick:focus-within { outline: 2px solid white; outline-offset: 6px; border-radius: 6px; }
+#page-home .empty select, #app #page-home [hidden] { display: none; }
+#page-home .runrow { display: flex; gap: 10px; margin-top: clamp(22px, 4vh, 38px); }
+#app #page-home #btn-launch {
+  flex: 1;
+  width: auto;
+  min-height: 60px;
+  border-radius: 15px;
+  font-size: 18px;
+  box-shadow: 0 4px 28px #ffffff12;
+}
+#page-home #btn-launch::before {
+  content: '';
+  width: 15px;
+  height: 17px;
+  background: currentColor;
+  clip-path: polygon(0 0,100% 50%,0 100%);
+}
+#page-home .tune {
+  width: 60px;
+  border-radius: 15px;
+  border: 1px solid #ffffff36;
+  background: #ffffff10;
+}
+#page-home .tune svg { vertical-align: middle; }
+#page-home .tune:hover { background: #ffffff22; }
+#app #page-home #perch-state, #app #page-home .play-as {
+  margin: 13px 0 0;
+  justify-content: flex-start;
+  text-align: left;
+  color: #ccc;
+  overflow-wrap: anywhere;
+}
+#page-home #perch-state::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin: 0 9px 2px 3px;
+  background: #ddd;
+  box-shadow: 0 0 9px #fff8;
+}
+#page-home #select-account { min-width: 0; max-width: 70%; }
+#page-home #progress-section { font-size: 13px; }
+#page-home #progress-pct { float: right; }
+#page-home #progress-label { margin: 6px 0; color: #bbb; }
+#app #page-home .profile-mods {
+  grid-column: 1;
+  align-self: start;
+  margin-top: clamp(20px, 4vh, 40px);
+  padding: 16px 0;
+  background: none;
+  border: none;
+  border-top: 1px solid #ffffff26;
+  border-radius: 0;
+}
+#page-home .profile-mods:hover .stack-mark { background: #333; }
+#page-home .profile-mods:hover .open-list { color: white; }
+#page-home .moonrise {
+  grid-area: 1 / 2 / 3 / 3;
+  position: relative;
+  justify-self: center;
+  width: min(96%, 60vh, 630px);
+  pointer-events: none;
+}
+#page-home .moonrise::before {
+  content: '';
+  position: absolute;
+  inset: 2% 13% auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(160deg, white, #d2d2d2 40%, #ffffff12 90%);
+  box-shadow: 0 -12px 64px #ffffff38;
+}
+#page-home .isle { display: block; position: relative; width: 100%; filter: drop-shadow(0 16px 20px #0006); }
+@media (prefers-reduced-motion: no-preference) {
+  #page-home .isle { animation: isle-drift 8s ease-in-out infinite alternate; }
+  @keyframes isle-drift { to { transform: translateY(-9px); } }
+}
+@media (max-width: 900px) {
+  #page-home .controls, #app #page-home .profile-mods { margin-left: 0; }
+}
+@media (max-width: 700px) {
+  #app #page-home .perch-home.land {
+    padding: 16px 6vw 24px;
+    background: linear-gradient(#090909, transparent 18%, #090909 54%), url('/launch-night.svg') 85% top / auto 60% no-repeat;
+  }
+  #page-home .launch-group { grid-template-columns: 100%; justify-items: center; }
+  #page-home .moonrise { grid-area: 1 / 1; width: min(65vw, 30vh); }
+  #page-home .signature { display: none; }
+}

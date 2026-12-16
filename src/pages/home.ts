@@ -30,7 +30,7 @@ export async function renderHomePage() {
   root.innerHTML = `
     <section class="perch-home land"><div class="launch-group">
  <div class="controls"><div class="signature"><img src="/perch.png" alt="">Perch</div>
- <label class="identityPick perch-options"><strong></strong><small></small><select id="perch-profiles" aria-label="Switch profile"></select></label><div class="runrow"><button id="btn-launch"></button><button class="tune" title="Edit profile" aria-label="Edit profile" id="perch-edit"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button></div>
+ <label class="identityPick perch-options"><strong><span></span></strong><small></small><select id="perch-profiles" aria-label="Switch profile"></select></label><div class="runrow"><button id="btn-launch"></button><button class="tune" title="Edit profile" aria-label="Edit profile" id="perch-edit"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button></div>
  <label class="play-as">Play as<select id="select-account"></select></label>
         <p id="perch-state" role="status"></p>
       <div id="progress-section" class="launch-progress" role="status">
@@ -39,7 +39,7 @@ export async function renderHomePage() {
         <div class="lp-bar"><div class="lp-fill" id="progress-fill"></div></div>
       </div>
       </div>
- <img class="isle" src="/perch-isle.svg" alt="">
+ <div class="moonrise" aria-hidden="true"><img class="isle" src="/perch-isle.svg" alt=""></div>
  <button id="profile-mods" class="profile-mods">
           <span class="stack-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg></span>
           <span class="summary"><strong></strong><small></small></span>
@@ -61,7 +61,8 @@ export async function renderHomePage() {
   }
   selectModsProfile(selected);
   root.querySelector<HTMLElement>('.play-as')!.hidden = users.length < 2;
-  options.querySelector('strong')!.textContent = current?.name ?? 'Welcome';
+  options.querySelector('strong span')!.textContent = current?.name ?? 'Welcome';
+  picker.title = current?.name ?? "";
   options.querySelector('small')!.textContent = current ? 'Minecraft ' + current.version + ' · ' + current.loader : '';
   profiles.forEach(p => picker.add(new Option([p.name, p.version, p.loader].join(' · '), p.id)));
   if (!profiles.length) picker.add(new Option('Your first profile', ''));
