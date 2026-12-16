@@ -71,6 +71,11 @@ try {
     await page.goto(url);
     await page.waitForSelector('#game-title');
     await page.waitForSelector('.sky-art canvas');
+    const scene = await page.locator('.sky-art canvas').boundingBox();
+    const header = await page.locator('#topbar').boundingBox();
+    assert.ok(scene.y >= header.y + header.height, 'Lighthouse extends behind title bar');
+    assert.equal(await page.locator('.instance-choice small').evaluateAll(nodes =>
+      nodes.every(el => el.scrollWidth <= el.clientWidth + 1)), true, 'Instance details clipped');
     await page.click('#servers');
     await page.waitForSelector('#server-menu');
     await page.keyboard.press('Escape');
