@@ -1,6 +1,7 @@
 import { showToast } from './utils/toast';
 
 const palettes = [
+  ['Meadow', '#c4f57a', '#447b79'],
   ['Glacier', '#8ad9ff', '#274b71'],
   ['Grove', '#90efc3', '#16564d'],
   ['Iris', '#c4afff', '#503783'],

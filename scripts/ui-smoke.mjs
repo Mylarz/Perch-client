@@ -73,16 +73,11 @@ try {
     await page.waitForSelector('.sky-art canvas');
     const scene = await page.locator('.sky-art canvas').boundingBox();
     const header = await page.locator('#topbar').boundingBox();
-    assert.ok(scene.y >= header.y + header.height, 'Lighthouse extends behind title bar');
-    await page.click('#switch-instance');
-    await page.waitForSelector('#picker:popover-open');
+    assert.ok(scene.y >= header.y + header.height, 'Artwork extends behind title bar');
     assert.equal(await page.locator('.instance-choice small').evaluateAll(nodes =>
       nodes.every(el => el.scrollWidth <= el.clientWidth + 1)), true, 'Instance details clipped');
-    await page.keyboard.press('Escape');
-    await page.click('#servers');
-    await page.waitForSelector('#server-menu');
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('#server-menu', { state:'hidden' });
+    assert.equal(await page.locator('#server-list .copy-ip:visible').count(), 2);
+    assert.ok(await page.locator('#btn-launch').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
     for (const tab of ['home', 'instances', 'mods', 'cosmetics', 'settings']) {
       await page.click('[data-page="' + tab + '"]');
       await page.waitForSelector('#page-' + tab + ' > :first-child');
@@ -92,14 +87,12 @@ try {
       assert.deepEqual(overflow, [], tab + ' horizontal overflow at ' + width);
     }
     await page.click('[data-page="home"]');
-    await page.click('#switch-instance');
     await page.click('[data-id="b"]');
     assert.equal(await page.textContent('#game-title'), 'Creative');
     await page.click('#btn-launch');
     await page.waitForSelector('.toast.error');
     assert.equal(await page.evaluate(() => window.launchOptions.instance_id), 'b');
     assert.equal(await page.isEnabled('#btn-launch'), true);
-    await page.click('#switch-instance');
     await page.click('#manage-instances');
     await page.click('#inst-edit-b');
     assert.equal(await page.inputValue('#inst-version'), '1.21.11');
@@ -135,6 +128,7 @@ try {
   }
   // Start the theme preview without the prior simulated failure notification.
   await page.goto(url + '?appearance');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.launch-panel'), '::before').backdropFilter.includes('blur(20px)'));
   await page.click('#btn-settings');
   await page.click('[aria-label="Iris"]');
   assert.equal(await page.inputValue('#accent-color'), '#c4afff');
@@ -149,7 +143,7 @@ try {
   assert.equal(await page.isDisabled('#frost-radius'), true);
   await page.reload();
   await page.waitForSelector('#game-title');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.shelf')).backdropFilter), 'none');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.launch-panel'), '::before').backdropFilter), 'none');
   await page.click('#btn-settings');
   assert.equal(await page.inputValue('#accent-color'), '#001122');
   assert.equal(await page.inputValue('#sky-color'), '#153627');
@@ -159,7 +153,7 @@ try {
   await page.click('#reset-theme');
   assert.equal(await page.inputValue('#frost-radius'), '20');
   assert.equal(await page.isChecked('#glass'), true);
-  assert.equal(await page.inputValue('#accent-color'), '#8ad9ff');
+  assert.equal(await page.inputValue('#accent-color'), '#c4f57a');
   await page.goto(url + '?mods');
   await page.click('[data-page="mods"]');
   await page.click('[data-tab="browse"]');

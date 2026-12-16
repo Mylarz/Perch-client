@@ -1,4 +1,4 @@
-import { drawIsland } from '../island';
+import { drawValley } from '../island';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, navigateTo } from '../main';
 import { showToast } from '../utils/toast';
@@ -23,8 +23,6 @@ function syncLaunchControls() {
   const signedOut = !appConfig?.accounts.length;
   const forge = appConfig?.instances.find(i => i.id === selectedInstanceId)?.loader === 'Forge';
   button.disabled = busy || !appConfig;
-  const switcher = document.querySelector<HTMLButtonElement>('#switch-instance');
-  if (switcher) switcher.disabled = busy;
   button.textContent = launchState === 'starting' ? 'Launching…'
     : launchState === 'running' ? 'Running'
     : !appConfig ? 'Unavailable' : empty ? 'Create instance' : forge ? 'Change loader'
@@ -56,26 +54,15 @@ export async function renderHomePage() {
 
   container.innerHTML = `
     <section class="play-hero" aria-label="Game launch">
-        <button id="servers" popovertarget="server-menu">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>
-          Server addresses
-        </button>
-      <div class="sky-art" aria-hidden="true">
-        <div class="orbit"></div>
-        <canvas width="900" height="960"></canvas>
-      </div>
+      <div class="sky-art" aria-hidden="true"><canvas width="480" height="400"></canvas></div>
+      <div class="launch-panel">
       <div class="game-kicker"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2 2 7.5 12 13l10-5.5zM2 7.5v10L12 23l10-5.5v-10M12 13v10"/></svg>Minecraft Java Edition</div>
       <h1 id="game-title"></h1>
       <div id="game-info"></div>
       <div class="launch-actions">
         <button id="btn-launch"></button>
-        <button id="switch-instance" popovertarget="picker">
-          Switch instance
-          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
-        </button>
         <select id="select-account" aria-label="Launch account"></select>
       </div>
-    </section>
     <div class="launch-progress" id="progress-section" role="status">
       <div class="lp-header">
         <span class="lp-status" id="launch-status">Initializing…</span>
@@ -84,19 +71,20 @@ export async function renderHomePage() {
       <div class="lp-file" id="progress-label"></div>
       <div class="lp-bar"><div class="lp-fill" id="progress-fill"></div></div>
     </div>
-    <section popover class="shelf" id="picker" aria-label="Switch instance">
+      </div>
+    </section>
+    <aside class="shelf" aria-label="Library">
       <div class="list-heading">
-        <h2>Instances</h2>
+        <h2>My instances</h2>
         <button id="manage-instances">Manage <span aria-hidden="true">↗</span></button>
 
       </div>
       <div id="instance-list" aria-label="Choose instance"></div>
-    </section>
-    <section popover id="server-menu" aria-label="Server addresses">
+      <h2 class="server-heading">Server addresses</h2>
       <div id="server-list"></div>
-    </section>`;
+    </aside>`;
 
-  drawIsland(container.querySelector('canvas')!);
+  drawValley(container.querySelector('canvas')!);
   const select = document.getElementById('select-account') as HTMLSelectElement;
   for (const a of accounts) select.add(new Option(a.username, a.uuid, false, a.uuid === selectedAccountId));
   select.hidden = accounts.length < 2;
@@ -104,15 +92,6 @@ export async function renderHomePage() {
   const title = document.getElementById('game-title')!;
   const info = document.getElementById('game-info')!;
   const list = document.getElementById('instance-list')!;
-
-  const picker = document.getElementById('picker')!;
-  const trigger = document.getElementById('switch-instance')!;
-  trigger.hidden = !instances.length;
-  picker.addEventListener('toggle', () => {
-    if (picker.matches(':popover-open')) {
-      list.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
-    }
-  });
 
   function updateSelection() {
     const current = instances.find(i => i.id === selectedInstanceId);
@@ -144,15 +123,13 @@ export async function renderHomePage() {
     row.addEventListener('click', () => {
       selectedInstanceId = instance.id;
       updateSelection();
-      picker.hidePopover();
-      trigger.focus();
     });
     list.appendChild(row);
   }
   if (!instances.length) list.textContent = 'Your saved instances will appear here.';
   updateSelection();
+  list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
   document.getElementById('manage-instances')!.onclick = () => {
-    picker.hidePopover();
     navigateTo('instances');
   };
   document.getElementById('btn-launch')!.onclick = () => {

@@ -9,7 +9,7 @@
 <body>
   <div id="app">
 
-    <canvas id="horizon" width="640" height="360" aria-hidden="true"></canvas>
+
     <div id="topbar" data-tauri-drag-region>
 
       <!-- Brand (left) -->
@@ -23,25 +23,6 @@
 
 
     
-      <div class="topbar-right">
-
-        <!-- Account badge -->
-        <button id="account-badge" title="Sign in or add another account">
-          <span class="account-avatar" id="account-avatar">?</span>
-          <span id="account-name">Sign in</span>
-        </button>
-
-        <!-- Window controls -->
-        <div class="window-controls">
-          <button id="btn-minimize" class="win-btn" title="Minimize">─</button>
-          <button id="btn-maximize" class="win-btn" title="Maximize">□</button>
-          <button id="btn-close"    class="win-btn close-btn" title="Close">×</button>
-        </div>
-
-      </div>
-    </div>
-
-    <!-- ─── Main layout ────────────────────────────────────────── -->
       <nav class="top-tabs" aria-label="Launcher">
         <button class="top-tab active" aria-current="page" data-page="home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l14-8z"/></svg>Play</button>
         <button class="top-tab" data-page="instances"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7.5 12 13l10-5.5zM2 7.5v10L12 23l10-5.5v-10M12 13v10"/></svg>Instances</button>
@@ -62,6 +43,26 @@
           </svg>
         Settings</button>
       </nav>
+      <div class="topbar-right">
+
+        <!-- Account badge -->
+        <button id="account-badge" title="Sign in or add another account">
+          <span class="account-avatar" id="account-avatar">?</span>
+          <span id="account-name">Sign in</span>
+        </button>
+
+        <!-- Window controls -->
+        <div class="window-controls">
+          <button id="btn-minimize" class="win-btn" title="Minimize">─</button>
+          <button id="btn-maximize" class="win-btn" title="Maximize">□</button>
+          <button id="btn-close"    class="win-btn close-btn" title="Close">×</button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ─── Main layout ────────────────────────────────────────── -->
+
     <div id="layout">
 
       <!-- Page content -->
