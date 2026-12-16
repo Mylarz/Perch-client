@@ -29,9 +29,6 @@ let selectedInstanceId: string | null = null;
 let listeningFor:       string | null = null;
 let activeTab: 'modules' | 'browse' | 'installed' = 'modules';
 let searchQuery  = '';
-let searchOffset = 0;
-let searchTotal  = 0;
-let searchLoading = false;
 let installingMods = new Set<string>();
 
 // ── Entry point ────────────────────────────────────────────────────────────────
@@ -105,7 +102,6 @@ export async function renderModsPage() {
   }
   sel.addEventListener('change', () => {
     selectedInstanceId = sel.value;
-    searchOffset = 0;
     renderModsPage();
   });
 
@@ -261,94 +257,101 @@ function renderBrowseTab(inst: Instance) {
   searchInput.value = searchQuery;
   const versionLabel = document.getElementById('modrinth-version-label');
   if (versionLabel) versionLabel.textContent = `${inst.version} · ${inst.loader}`;
-  let debounce: ReturnType<typeof setTimeout>;
-  searchInput.addEventListener('input', () => {
-    clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      searchQuery  = searchInput.value.trim();
-      searchOffset = 0;
-      doSearch(inst, true);
-    }, 350);
-  });
-  searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      clearTimeout(debounce);
-      searchQuery  = searchInput.value.trim();
-      searchOffset = 0;
-      doSearch(inst, true);
-    }
-  });
-
-  document.getElementById('btn-load-more')?.addEventListener('click', () => doSearch(inst, false));
-
-  doSearch(inst, true);
-}
-
-async function doSearch(inst: Instance, reset: boolean) {
-  if (searchLoading) return;
-  searchLoading = true;
-
-  const grid       = document.getElementById('mod-grid');
+  const grid = document.getElementById('mod-grid');
   const loadMoreRow = document.getElementById('load-more-row');
-  if (!grid) return;
+  const loadMore = document.getElementById('btn-load-more') as HTMLButtonElement | null;
+  if (!grid || !loadMoreRow || !loadMore) return;
 
-  if (reset) {
-    searchOffset = 0;
-    grid.innerHTML = `
-      <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)">
-        Searching…
-      </div>`;
-    if (loadMoreRow) loadMoreRow.style.display = 'none';
-  }
+  let searchOffset = 0;
+  let generation = 0;
+  let debounce: ReturnType<typeof setTimeout>;
 
-  const loader = inst.loader === 'Fabric' ? 'fabric' : inst.loader === 'Forge' ? 'forge' : 'vanilla';
+  const startSearch = (delay: number) => {
+    clearTimeout(debounce);
+    // Invalidate pending results immediately, including during the debounce.
+    generation++;
+    searchQuery = searchInput.value.trim();
+    loadMore.disabled = true;
+    loadMoreRow.style.display = 'none';
+    if (delay) debounce = setTimeout(() => doSearch(true), delay);
+    else void doSearch(true);
+  };
 
-  try {
-    const result = await invoke<{
-      hits: any[];
-      total_hits: number;
-      offset: number;
-      limit: number;
-    }>('cmd_search_modrinth', {
-      query:       searchQuery,
-      gameVersion: inst.version,
-      loader,
-      offset:      searchOffset,
-    });
+  searchInput.addEventListener('input', () => startSearch(350));
+  searchInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) startSearch(0);
+  });
+  loadMore.addEventListener('click', () => {
+    if (!loadMore.disabled) void doSearch(false);
+  });
 
-    searchTotal = result.total_hits;
+  const doSearch = async (reset: boolean) => {
+    if (!grid.isConnected) return;
+    const request = generation;
+    const query = searchQuery;
+    const isCurrent = () => grid.isConnected && request === generation;
+    loadMore.disabled = true;
 
-    if (reset) grid.innerHTML = '';
+    if (reset) {
+      searchOffset = 0;
+      grid.innerHTML = `
+        <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)">
+          Searching…
+        </div>`;
+    }
 
-    if (result.hits.length === 0 && searchOffset === 0) {
-      const empty = document.createElement('div');
-      empty.style.cssText = 'grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)';
-      empty.textContent = `No mods found for "${searchQuery}" on ${inst.version} ${loader}`;
-      grid.replaceChildren(empty);
-    } else {
-      const installedPaths = new Set((inst.custom_mods ?? []).map(p => p.split(/[\\/]/).pop()));
+    const loader = inst.loader === 'Fabric' ? 'fabric' : inst.loader === 'Forge' ? 'forge' : 'vanilla';
 
-      result.hits.forEach(hit => {
-        grid.appendChild(buildModCard(hit, inst, installedPaths));
+    try {
+      const result = await invoke<{
+        hits: any[];
+        total_hits: number;
+        offset: number;
+        limit: number;
+      }>('cmd_search_modrinth', {
+        query,
+        gameVersion: inst.version,
+        loader,
+        offset: searchOffset,
       });
 
-      searchOffset += result.hits.length;
-    }
+      if (!isCurrent()) return;
 
-    if (loadMoreRow) {
-      loadMoreRow.style.display = searchOffset < searchTotal ? '' : 'none';
+      if (reset) grid.innerHTML = '';
+
+      if (result.hits.length === 0 && searchOffset === 0) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)';
+        empty.textContent = `No mods found for "${query}" on ${inst.version} ${loader}`;
+        grid.replaceChildren(empty);
+      } else {
+        const installedPaths = new Set((inst.custom_mods ?? []).map(p => p.split(/[\\/]/).pop()));
+
+        result.hits.forEach(hit => {
+          grid.appendChild(buildModCard(hit, inst, installedPaths));
+        });
+
+        searchOffset += result.hits.length;
+      }
+
+      loadMoreRow.style.display = result.hits.length > 0 && searchOffset < result.total_hits ? '' : 'none';
+    } catch (e: any) {
+      if (!isCurrent()) return;
+      if (reset) {
+        const error = document.createElement('div');
+        error.style.cssText = 'grid-column:1/-1;text-align:center;padding:48px 0;color:var(--error);font-family:var(--font-mono)';
+        error.textContent = String(e);
+        grid.replaceChildren(error);
+      } else {
+        showToast('Could not load more mods. Try again.', 'error');
+      }
+      console.error('Modrinth search error:', e);
+    } finally {
+      if (isCurrent()) loadMore.disabled = false;
     }
-  } catch (e: any) {
-    if (reset) {
-      const error = document.createElement('div');
-      error.style.cssText = 'grid-column:1/-1;text-align:center;padding:48px 0;color:var(--error);font-family:var(--font-mono)';
-      error.textContent = String(e);
-      grid.replaceChildren(error);
-    }
-    console.error('Modrinth search error:', e);
-  } finally {
-    searchLoading = false;
-  }
+  };
+
+  startSearch(0);
 }
 
 function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | undefined>): HTMLElement {
