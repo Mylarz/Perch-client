@@ -74,8 +74,11 @@ try {
     const scene = await page.locator('.sky-art canvas').boundingBox();
     const header = await page.locator('#topbar').boundingBox();
     assert.ok(scene.y >= header.y + header.height, 'Lighthouse extends behind title bar');
+    await page.click('#switch-instance');
+    await page.waitForSelector('#picker:popover-open');
     assert.equal(await page.locator('.instance-choice small').evaluateAll(nodes =>
       nodes.every(el => el.scrollWidth <= el.clientWidth + 1)), true, 'Instance details clipped');
+    await page.keyboard.press('Escape');
     await page.click('#servers');
     await page.waitForSelector('#server-menu');
     await page.keyboard.press('Escape');
@@ -89,12 +92,14 @@ try {
       assert.deepEqual(overflow, [], tab + ' horizontal overflow at ' + width);
     }
     await page.click('[data-page="home"]');
+    await page.click('#switch-instance');
     await page.click('[data-id="b"]');
     assert.equal(await page.textContent('#game-title'), 'Creative');
     await page.click('#btn-launch');
     await page.waitForSelector('.toast.error');
     assert.equal(await page.evaluate(() => window.launchOptions.instance_id), 'b');
     assert.equal(await page.isEnabled('#btn-launch'), true);
+    await page.click('#switch-instance');
     await page.click('#manage-instances');
     await page.click('#inst-edit-b');
     assert.equal(await page.inputValue('#inst-version'), '1.21.11');
