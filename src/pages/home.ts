@@ -7,10 +7,9 @@ import type { VersionManifest, LaunchOptions } from '../types';
 let selectedInstanceId: string | null = null;
 let versions: VersionManifest | null = null;
 
-const PARTNER_SERVERS = [
-  { icon: '⚔', name: 'Hypixel', addr: 'mc.hypixel.net', players: '32k' },
-  { icon: '🏝', name: 'Mineplex', addr: 'us.mineplex.com', players: '4k' },
-  { icon: '🌸', name: 'CubeCraft', addr: 'play.cubecraft.net', players: '8k' },
+const SERVER_EXAMPLES = [
+  { icon: '⚔', name: 'Hypixel', addr: 'mc.hypixel.net' },
+  { icon: '🌸', name: 'CubeCraft', addr: 'play.cubecraft.net' },
 ];
 
 export async function renderHomePage() {
@@ -105,15 +104,15 @@ export async function renderHomePage() {
 
     <div class="play-bottom-grid">
       <div class="news-card">
-        <div class="news-img-art"><span class="news-badge">Update</span></div>
+        <div class="news-img-art"><span class="news-badge">Tip</span></div>
         <div class="news-body">
-          <div class="news-title">Blossom v2 — Major UI redesign & performance improvements</div>
-          <div class="news-date">April 2025</div>
+          <div class="news-title">Open the Perch menu in game with Right Shift</div>
+          <div class="news-date">Default shortcut · Customize in Mods on Fabric</div>
         </div>
       </div>
 
       <div class="servers-card">
-        <div class="servers-card-head">Partner Servers</div>
+        <div class="servers-card-head">Example servers</div>
         <div id="partner-server-list"></div>
       </div>
     </div>
@@ -191,7 +190,7 @@ export async function renderHomePage() {
   }
 
   const serverList = document.getElementById('partner-server-list')!;
-  for (const server of PARTNER_SERVERS) {
+  for (const server of SERVER_EXAMPLES) {
     const row = document.createElement('div');
     row.className = 'server-row';
     const icon = document.createElement('div');
@@ -206,12 +205,20 @@ export async function renderHomePage() {
     address.className = 'server-addr';
     address.textContent = server.addr;
     info.append(name, address);
-    const players = document.createElement('div');
-    players.className = 'server-players';
-    const dot = document.createElement('div');
-    dot.className = 'player-dot';
-    players.append(dot, document.createTextNode(server.players));
-    row.append(icon, info, players);
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'btn btn-secondary';
+    copy.textContent = 'Copy IP';
+    copy.setAttribute('aria-label', 'Copy address for ' + server.name);
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(server.addr);
+        showToast('Copied ' + server.addr, 'success');
+      } catch {
+        showToast('Copy this address: ' + server.addr, 'error');
+      }
+    });
+    row.append(icon, info, copy);
     serverList.appendChild(row);
   }
 

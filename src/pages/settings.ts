@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
-import type { AppConfigUpdate, LauncherSettings } from '../types';
+import type { AppConfigUpdate } from '../types';
 
 export async function renderSettingsPage() {
   const container = document.getElementById('page-settings')!;
@@ -161,7 +161,7 @@ export async function renderSettingsPage() {
       if (installs.length === 0) {
         const message = document.createElement('p');
         message.style.cssText = 'font-family:var(--font-mono);font-size:11px;color:var(--error);margin-top:8px';
-        message.textContent = 'No Java found. Blossom will auto-download Java 21 on launch.';
+        message.textContent = 'No Java found. Perch will auto-download Java 21 on launch.';
         results.appendChild(message);
       } else {
         const list = document.createElement('div');
@@ -201,18 +201,11 @@ export async function renderSettingsPage() {
   });
 
   document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
-    const updatedSettings: LauncherSettings = {
+    const config: AppConfigUpdate = {
+      kind: 'settings',
       close_on_launch: (document.getElementById('setting-close') as HTMLInputElement).checked,
       auto_update: (document.getElementById('setting-autoupdate') as HTMLInputElement).checked,
       discord_rpc: (document.getElementById('setting-discord') as HTMLInputElement).checked,
-      theme: 'default',
-      discord_app_id: '',
-    };
-
-    const config: AppConfigUpdate = {
-      active_account: appConfig!.active_account,
-      cosmetics: appConfig!.cosmetics,
-      settings: updatedSettings,
       java_path: javaPathInput.value.trim() || null,
     };
 

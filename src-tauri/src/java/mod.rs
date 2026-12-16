@@ -178,7 +178,7 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
         );
 
         let http = Client::builder()
-            .user_agent("BlossomClient/1.0")
+            .user_agent("PerchClient/1.0")
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(180))
             .redirect(reqwest::redirect::Policy::custom(|attempt| {

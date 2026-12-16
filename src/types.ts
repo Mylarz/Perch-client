@@ -21,6 +21,7 @@ export interface ModConfig {
 }
 
 export interface KeybindConfig {
+  menu: string;
   free_camera: string;
   fullbright: string;
   combo_counter_reset: string;
@@ -62,7 +63,10 @@ export interface AppConfig {
   settings: LauncherSettings;
 }
 
-export type AppConfigUpdate = Omit<AppConfig, 'accounts' | 'instances'>;
+export type AppConfigUpdate =
+  | ({ kind: 'settings'; java_path: string | null } &
+      Pick<LauncherSettings, 'close_on_launch' | 'auto_update' | 'discord_rpc'>)
+  | { kind: 'cape'; uuid: string; source: string | null };
 
 export interface VersionEntry {
   id: string;

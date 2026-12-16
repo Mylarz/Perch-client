@@ -1,4 +1,4 @@
-// Blossom Client — Tauri Backend Entry Point
+// Perch Client — Tauri Backend Entry Point
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
@@ -30,12 +30,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Build system tray
-            let quit = MenuItem::with_id(app, "quit", "Quit Blossom", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Perch", true, None::<&str>)?;
             let show = MenuItem::with_id(app, "show", "Show Launcher", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&show, &separator, &quit])?;
 
-            let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("Blossom Client");
+            let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("Perch Client");
 
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
@@ -43,7 +43,7 @@ pub fn run() {
 
             tray.on_menu_event(|app, event| match event.id.as_ref() {
                 "quit" => {
-                    tracing::info!("Quitting Blossom Client");
+                    tracing::info!("Quitting Perch Client");
                     app.exit(0);
                 }
                 "show" => {
@@ -123,7 +123,7 @@ pub fn run() {
             cmd_get_system_ram,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Blossom Client");
+        .expect("error while running Perch Client");
 }
 
 /// Returns total physical RAM in MB. Uses Windows GlobalMemoryStatusEx so no extra

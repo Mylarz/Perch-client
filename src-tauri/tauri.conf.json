@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Blossom Client",
+  "productName": "Perch Client",
   "version": "1.0.0",
   "identifier": "com.blossom.client",
   "build": {
@@ -13,7 +13,7 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "Blossom Client",
+        "title": "Perch Client",
         "width": 1100,
         "height": 700,
         "minWidth": 900,
@@ -62,8 +62,8 @@
     "externalBin": [],
     "copyright": "",
     "category": "Game",
-    "shortDescription": "Blossom — A high-performance Minecraft Client Launcher",
-    "longDescription": "Blossom Client is a feature-rich Minecraft launcher with built-in Fabric mods, cosmetics, and performance optimizations.",
+    "shortDescription": "Perch — A high-performance Minecraft Client Launcher",
+    "longDescription": "Perch Client is a feature-rich Minecraft launcher with built-in Fabric mods, cosmetics, and performance optimizations.",
     "windows": {
       "digestAlgorithm": "sha256",
       "certificateThumbprint": null,

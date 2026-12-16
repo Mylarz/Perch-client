@@ -30,15 +30,20 @@ pub struct FrontendAppConfig {
     pub settings: LauncherSettings,
 }
 
-/// Frontend-writable settings. Account credentials and account records are
-/// intentionally excluded and remain authoritative in the Rust backend.
+/// Only fields edited by the selected form may cross the write boundary.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AppConfigUpdate {
-    pub active_account: Option<String>,
-    pub java_path: Option<String>,
-    pub cosmetics: CosmeticsConfig,
-    pub settings: LauncherSettings,
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AppConfigUpdate {
+    Settings {
+        java_path: Option<String>,
+        close_on_launch: bool,
+        auto_update: bool,
+        discord_rpc: bool,
+    },
+    Cape {
+        uuid: String,
+        source: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,7 +115,9 @@ impl Default for ModConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct KeybindConfig {
+    pub menu: String,
     pub free_camera: String,
     pub fullbright: String,
     pub combo_counter_reset: String,
@@ -119,6 +126,7 @@ pub struct KeybindConfig {
 impl Default for KeybindConfig {
     fn default() -> Self {
         Self {
+            menu: "key.keyboard.right.shift".to_string(),
             free_camera: "key.keyboard.f5".to_string(),
             fullbright: "key.keyboard.f6".to_string(),
             combo_counter_reset: "key.keyboard.r".to_string(),
@@ -209,6 +217,7 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
         }
     }
 
+    validate_keybind(&instance.keybinds.menu)?;
     validate_keybind(&instance.keybinds.free_camera)?;
     validate_keybind(&instance.keybinds.fullbright)?;
     validate_keybind(&instance.keybinds.combo_counter_reset)?;
@@ -230,7 +239,34 @@ pub fn validate_instances(instances: &[Instance]) -> Result<()> {
     Ok(())
 }
 
-pub fn validate_app_config_update(config: &AppConfigUpdate) -> Result<()> {
+fn apply_update(config: &mut AppConfig, update: AppConfigUpdate) -> Result<()> {
+    match update {
+        AppConfigUpdate::Settings {
+            java_path,
+            close_on_launch,
+            auto_update,
+            discord_rpc,
+        } => {
+            config.java_path = java_path;
+            config.settings.close_on_launch = close_on_launch;
+            config.settings.auto_update = auto_update;
+            config.settings.discord_rpc = discord_rpc;
+        }
+        AppConfigUpdate::Cape { uuid, source } => {
+            if !config.accounts.iter().any(|account| account.uuid == uuid) {
+                bail!("Account no longer exists");
+            }
+            if let Some(source) = source {
+                config.cosmetics.capes.insert(uuid, source);
+            } else {
+                config.cosmetics.capes.remove(&uuid);
+            }
+        }
+    }
+    validate_preferences(config)
+}
+
+fn validate_preferences(config: &AppConfig) -> Result<()> {
     if let Some(java_path) = &config.java_path {
         if java_path.len() > 2048
             || java_path.chars().any(char::is_control)
@@ -443,17 +479,10 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
 
 #[tauri::command]
 pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<(), String> {
-    validate_app_config_update(&config).map_err(|error| error.to_string())?;
     let _guard = acquire_config_lock().await;
     let mut stored = load_config(&app).await.map_err(|e| e.to_string())?;
 
-    // Never accept account records or credentials from the WebView.
-    stored.active_account = config
-        .active_account
-        .filter(|uuid| stored.accounts.iter().any(|account| &account.uuid == uuid));
-    stored.java_path = config.java_path;
-    stored.cosmetics = config.cosmetics;
-    stored.settings = config.settings;
+    apply_update(&mut stored, config).map_err(|e| e.to_string())?;
 
     save_config(&app, &stored).await.map_err(|e| e.to_string())
 }
@@ -602,31 +631,50 @@ mod instance_validation_tests {
 mod app_config_validation_tests {
     use super::*;
 
-    fn valid_update() -> AppConfigUpdate {
-        AppConfigUpdate {
-            active_account: None,
+    #[test]
+    fn settings_preserve_other_preferences() {
+        let mut config = AppConfig::default();
+        config.settings.discord_app_id = "123".into();
+        let id = "b8ff9330-ccfb-40b6-81b0-1800cd25395e".to_string();
+        config.active_account = Some(id.clone());
+        let cape = "https://example.com/cape.png".to_string();
+        config.cosmetics.capes.insert(id.clone(), cape.clone());
+        let update = AppConfigUpdate::Settings {
             java_path: None,
-            cosmetics: CosmeticsConfig::default(),
-            settings: LauncherSettings::default(),
-        }
+            close_on_launch: true,
+            auto_update: false,
+            discord_rpc: true,
+        };
+        apply_update(&mut config, update).unwrap();
+        assert!(config.settings.close_on_launch);
+        assert_eq!(config.settings.discord_app_id, "123");
+        assert_eq!(config.cosmetics.capes[&id], cape);
+        assert_eq!(config.active_account, Some(id));
+    }
+
+    #[test]
+    fn legacy_bindings_keep_custom_keys_and_gain_menu() {
+        let k: KeybindConfig = serde_json::from_str(r#"{"fullbright":"key.keyboard.g"}"#).unwrap();
+        assert_eq!(k.fullbright, "key.keyboard.g");
+        assert_eq!(k.menu, "key.keyboard.right.shift");
     }
 
     #[test]
     fn rejects_http_cape_sources_and_relative_java_paths() {
-        let mut config = valid_update();
+        let mut config = AppConfig::default();
         config.cosmetics.capes.insert(
             "b8ff9330-ccfb-40b6-81b0-1800cd25395e".to_string(),
             "http://example.com/cape.png".to_string(),
         );
-        assert!(validate_app_config_update(&config).is_err());
+        assert!(validate_preferences(&config).is_err());
 
-        let mut config = valid_update();
+        let mut config = AppConfig::default();
         config.java_path = Some("java.exe".to_string());
-        assert!(validate_app_config_update(&config).is_err());
+        assert!(validate_preferences(&config).is_err());
     }
 
     #[test]
     fn accepts_default_frontend_settings() {
-        assert!(validate_app_config_update(&valid_update()).is_ok());
+        assert!(validate_preferences(&AppConfig::default()).is_ok());
     }
 }

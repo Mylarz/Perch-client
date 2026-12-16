@@ -78,7 +78,7 @@ export async function renderCosmeticsPage() {
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>
                 Size: 64×32 px (classic) or 64×64 px<br>
-                Visible locally + to other Blossom users.
+                Visible locally + to other Perch users.
               </div>
             </div>
           </div>
@@ -201,23 +201,16 @@ async function saveCape(remove: boolean) {
     : (document.getElementById('cape-url-input') as HTMLInputElement).value.trim();
 
   const config: AppConfigUpdate = {
-    active_account: appConfig.active_account,
-    java_path: appConfig.java_path,
-    cosmetics: { capes: { ...(appConfig.cosmetics?.capes ?? {}) } },
-    settings: appConfig.settings,
+    kind: 'cape',
+    uuid,
+    source: url || null,
   };
-
-  if (remove || !url) {
-    delete config.cosmetics.capes[uuid];
-  } else {
-    config.cosmetics.capes[uuid] = url;
-  }
 
   try {
     await invoke('cmd_save_config', { config });
     await reloadConfig();
-    showToast(remove ? 'Cape removed' : 'Cape saved!', 'success');
-    if (remove) updatePreview('');
+    showToast(!url ? 'Cape removed' : 'Cape saved!', 'success');
+    if (!url) updatePreview('');
   } catch (error) {
     showToast('Save failed: ' + error, 'error');
   }
