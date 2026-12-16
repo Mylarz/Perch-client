@@ -10,7 +10,7 @@ use std::process::Stdio;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::assets::{self, download_file_with_hash, AssetIndex};
-use crate::config::{AppConfig, Instance, LoaderType, ModConfig};
+use crate::config::{AppConfig, Instance, KeybindConfig, LoaderType, ModConfig};
 use crate::java;
 
 // ─── Mojang API Types ────────────────────────────────────────────────────────
@@ -150,7 +150,7 @@ impl GameLauncher {
         validate_path_component(&instance.version, "Minecraft version")?;
 
         let http = Client::builder()
-            .user_agent("BlossomClient/1.0")
+            .user_agent("PerchClient/1.0")
             .connect_timeout(std::time::Duration::from_secs(10))
             .timeout(std::time::Duration::from_secs(120))
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -246,7 +246,7 @@ impl GameLauncher {
             .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
         Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
 
-        // ── 5. Inject bundled Blossom mods (all Fabric versions) ─────────────
+        // ── 5. Inject bundled Perch mods (all Fabric versions) ─────────────
         // The mixin config ships with required:false / defaultRequire:0 so
         // injections that don't match the running MC version are silently
         // skipped rather than crashing. Non-Fabric instances get any stale
@@ -258,18 +258,19 @@ impl GameLauncher {
             .cloned()
             .unwrap_or_default();
         if instance.loader == LoaderType::Fabric {
-            let _ = app.emit("launch_status", "Injecting Blossom mods...");
+            let _ = app.emit("launch_status", "Injecting Perch mods...");
             if let Err(e) = Self::inject_blossom_mods(
                 app,
                 &game_dir,
                 &instance.mods,
+                &instance.keybinds,
                 &instance.loader,
                 cape_url,
             )
             .await
             {
                 // Non-fatal — log and continue; game still launches without blossom features
-                tracing::warn!("Blossom injection failed (continuing): {}", e);
+                tracing::warn!("Perch injection failed (continuing): {}", e);
             }
         } else {
             // Clean up any stale blossom JAR left from a previous Fabric launch
@@ -783,6 +784,7 @@ impl GameLauncher {
         app: &AppHandle,
         game_dir: &Path,
         mods_config: &ModConfig,
+        keybinds: &KeybindConfig,
         loader: &LoaderType,
         cape_url: String,
     ) -> Result<()> {
@@ -800,7 +802,7 @@ impl GameLauncher {
             let _ = tokio::fs::remove_file(&dest).await;
             tokio::fs::copy(&blossom_jar, &dest).await?;
         } else {
-            tracing::warn!("Blossom mod JAR missing or invalid at {:?}", blossom_jar);
+            tracing::warn!("Perch mod JAR missing or invalid at {:?}", blossom_jar);
         }
 
         // Write mod config JSON so the Fabric mod knows which modules to enable
@@ -811,6 +813,7 @@ impl GameLauncher {
 
         #[derive(Serialize)]
         struct InstanceBlossomConfig<'a> {
+            keybinds: &'a KeybindConfig,
             #[serde(rename = "freeCamera")]
             free_camera: bool,
             #[serde(rename = "cpsCounter")]
@@ -829,6 +832,7 @@ impl GameLauncher {
         }
 
         let instance_config = InstanceBlossomConfig {
+            keybinds,
             free_camera: mods_config.free_camera,
             cps_counter: mods_config.cps_counter,
             combo_counter: mods_config.combo_counter,
@@ -981,7 +985,7 @@ impl GameLauncher {
                 "${natives_directory}",
                 natives_dir.to_string_lossy().to_string(),
             ),
-            ("${launcher_name}", "BlossomClient".to_string()),
+            ("${launcher_name}", "PerchClient".to_string()),
             ("${launcher_version}", "1.0.0".to_string()),
         ]
         .into_iter()
@@ -1027,7 +1031,7 @@ pub async fn cmd_launch_game(app: AppHandle, opts: LaunchOptions) -> Result<(), 
 #[tauri::command]
 pub async fn cmd_get_versions() -> Result<VersionManifest, String> {
     let http = Client::builder()
-        .user_agent("BlossomClient/1.0")
+        .user_agent("PerchClient/1.0")
         .connect_timeout(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())

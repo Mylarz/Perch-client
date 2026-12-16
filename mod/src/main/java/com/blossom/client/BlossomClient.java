@@ -3,6 +3,8 @@ package com.blossom.client;
 import com.blossom.client.config.BlossomConfig;
 import com.blossom.client.cosmetics.CapeManager;
 import com.blossom.client.modules.*;
+import com.blossom.client.gui.BlossomMenuScreen;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -32,22 +34,36 @@ public class BlossomClient implements ClientModInitializer {
     public static FpsTpsDisplay  fpsTpsDisplay;
     public static CapeManager    capeManager;
 
+    public static KeyMapping kbMenu;
     public static KeyMapping kbFreeCamera;
     public static KeyMapping kbFullbright;
     public static KeyMapping kbComboReset;
 
     @Override
     public void onInitializeClient() {
-        LOGGER.info("[Blossom] Initializing...");
+        LOGGER.info("[Perch] Initializing...");
 
         config = BlossomConfig.load();
 
+        kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
         kbFreeCamera = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.freecamera", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F5, KeyMapping.Category.MISC));
         kbFullbright = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F6, KeyMapping.Category.MISC));
         kbComboReset = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.comboreset", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R,  KeyMapping.Category.MISC));
+
+        // Apply instance bindings after Minecraft has restored options.txt.
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            BlossomConfig.Keybinds keys = config.keybinds;
+            if (keys == null) return;
+            bind(kbMenu, keys.menu);
+            bind(kbFreeCamera, keys.free_camera);
+            bind(kbFullbright, keys.fullbright);
+            bind(kbComboReset, keys.combo_counter_reset);
+            KeyMapping.resetMapping();
+        });
 
         freeCamera    = new FreeCamera(config.freeCamera);
         cpsCounter    = new CpsCounter(config.cpsCounter);
@@ -59,6 +75,9 @@ public class BlossomClient implements ClientModInitializer {
         capeManager   = new CapeManager();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (kbMenu.consumeClick() && client.player != null && client.screen == null) {
+                client.setScreen(new BlossomMenuScreen());
+            }
             if (kbFreeCamera.consumeClick()) freeCamera.toggle();
             if (kbFullbright.consumeClick()) fullbright.toggle();
             if (kbComboReset.consumeClick()) comboCounter.reset();
@@ -84,6 +103,16 @@ public class BlossomClient implements ClientModInitializer {
             }
         );
 
-        LOGGER.info("[Blossom] Initialized.");
+        LOGGER.info("[Perch] Initialized.");
+    }
+
+    private static void bind(KeyMapping mapping, String id) {
+        if (id == null || id.isBlank()) return;
+        try {
+            InputConstants.Key key = InputConstants.getKey(id);
+            if (key != null && !key.equals(InputConstants.UNKNOWN)) mapping.setKey(key);
+        } catch (IllegalArgumentException ex) {
+            LOGGER.warn("Ignoring unsupported binding: {}", id);
+        }
     }
 }

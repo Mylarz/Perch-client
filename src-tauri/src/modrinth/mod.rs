@@ -12,7 +12,7 @@ use tokio::io::AsyncWriteExt;
 use url::Url;
 
 const API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str = "BlossomClient/1.0 (github.com/blossom-client)";
+const USER_AGENT: &str = "PerchClient/1.0 (github.com/Mylarz/Perch-client)";
 
 // ─── API types ────────────────────────────────────────────────────────────────
 

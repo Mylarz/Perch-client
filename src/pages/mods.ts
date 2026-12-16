@@ -1,4 +1,4 @@
-// Mods Page — Blossom modules, Modrinth browser, and installed custom mods
+// Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { appConfig, reloadConfig } from '../main';
@@ -18,6 +18,7 @@ const MOD_META: Record<keyof ModConfig, { name: string; desc: string; icon: stri
 };
 
 const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
+  menu:                { name: 'Perch menu' },
   free_camera:         { name: 'Toggle FreeCamera' },
   fullbright:          { name: 'Toggle Fullbright' },
   combo_counter_reset: { name: 'Reset Combo Counter' },
@@ -26,7 +27,6 @@ const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
 // ── State ──────────────────────────────────────────────────────────────────────
 
 let selectedInstanceId: string | null = null;
-let listeningFor:       string | null = null;
 let activeTab: 'modules' | 'browse' | 'installed' = 'modules';
 let searchQuery  = '';
 let installingMods = new Set<string>();
@@ -44,7 +44,7 @@ export async function renderModsPage() {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">Mods</h1>
-        <div class="page-subtitle">Blossom modules · Modrinth browser · installed mods</div>
+        <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
       </div>
       <div class="empty-state">
         <div class="empty-icon">◈</div>
@@ -58,7 +58,7 @@ export async function renderModsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Mods</h1>
-      <div class="page-subtitle">Blossom modules · Modrinth browser · installed mods</div>
+      <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
     </div>
 
     <!-- Top bar: instance picker + tabs + save -->
@@ -126,14 +126,14 @@ function renderModulesTab(inst: Instance) {
   document.getElementById('tab-modules')!.innerHTML = `
     <div class="grid-2" style="gap:20px;align-items:start">
       <div>
-        <div class="section-label">Blossom Modules</div>
+        <div class="section-label">Perch Modules</div>
         <div id="mod-toggles"></div>
       </div>
       <div>
         <div class="section-label">Keybinds</div>
         <div id="keybind-editor"></div>
         <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-top:6px">
-          Click a key to rebind, then press any key to assign.
+          Click a binding and press a key. Esc cancels. Saved bindings apply on each Fabric launch.
         </div>
       </div>
     </div>
@@ -181,32 +181,67 @@ function renderKeybinds(keybinds: KeybindConfig) {
     button.dataset.binding = key;
     button.dataset.value = keybinds[key];
     button.textContent = fmtKey(keybinds[key]);
-    button.addEventListener('click', () => startListening(key, button));
+    button.addEventListener('click', () => startListening(button));
 
     row.append(name, button);
     editor.appendChild(row);
   });
 }
 
-function startListening(key: string, btn: HTMLElement) {
-  if (listeningFor) return;
-  listeningFor    = key;
+const specialKeys: Record<string, string> = {
+  ShiftLeft: 'left.shift', ShiftRight: 'right.shift',
+  AltLeft: 'left.alt', AltRight: 'right.alt',
+  ControlLeft: 'left.control', ControlRight: 'right.control',
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  PageUp: 'page.up', PageDown: 'page.down', CapsLock: 'caps.lock',
+  BracketLeft: 'left.bracket', BracketRight: 'right.bracket',
+  Backquote: 'grave.accent', Quote: 'apostrophe', Equal: 'equal',
+  NumpadAdd: 'keypad.add', NumpadSubtract: 'keypad.subtract',
+  NumpadMultiply: 'keypad.multiply', NumpadDivide: 'keypad.divide',
+  NumpadDecimal: 'keypad.decimal', NumpadEnter: 'keypad.enter',
+};
+
+function keyId(code: string): string | null {
+  let key = specialKeys[code];
+  if (/^(Key[A-Z]|Digit[0-9])$/.test(code)) key = code.slice(-1).toLowerCase();
+  if (/^Numpad[0-9]$/.test(code)) key = 'keypad.' + code.slice(-1);
+  if (/^(F([1-9]|1[0-9]|2[0-4])|Space|Tab|Enter|Backspace|Insert|Delete|Home|End|Minus|Comma|Period|Slash|Semicolon|Backslash|Pause)$/.test(code)) {
+    key = code.toLowerCase();
+  }
+  return key ? 'key.keyboard.' + key : null;
+}
+
+function startListening(btn: HTMLButtonElement) {
+  if (btn.classList.contains('listening')) return;
+  btn.focus();
   btn.textContent = '[ press key ]';
   btn.classList.add('listening');
-  const handler = (e: KeyboardEvent) => {
-    e.preventDefault();
-    const id = `key.keyboard.${e.code.toLowerCase().replace('key', '').replace('digit', '')}`;
-    btn.dataset.value = id;
-    btn.textContent   = fmtKey(id);
+  const stop = () => {
+    btn.textContent = fmtKey(btn.dataset.value!);
     btn.classList.remove('listening');
-    listeningFor = null;
-    document.removeEventListener('keydown', handler);
+    btn.removeEventListener('keydown', capture);
+    btn.removeEventListener('blur', stop);
   };
-  document.addEventListener('keydown', handler);
+  const capture = (e: KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (e.code !== 'Escape') {
+      const id = keyId(e.code);
+      if (!id) {
+        showToast('Unsupported key. Choose another key.', 'error');
+        return;
+      }
+      btn.dataset.value = id;
+    }
+    stop();
+  };
+  btn.addEventListener('keydown', capture);
+  btn.addEventListener('blur', stop);
 }
 
 function fmtKey(id: string) {
-  return id.replace('key.keyboard.', '').toUpperCase().replace('LEFT', 'L-').replace('RIGHT', 'R-');
+  return id.replace('key.keyboard.', '').replaceAll('.', ' ').toUpperCase();
 }
 
 async function saveBlossomMods() {
@@ -224,6 +259,12 @@ async function saveBlossomMods() {
     const el = document.getElementById(`keybind-${key}`) as HTMLButtonElement | null;
     keybinds[key] = el?.dataset.value ?? inst.keybinds[key];
   });
+
+  const bindings = Object.values(keybinds);
+  if (new Set(bindings).size !== bindings.length) {
+    showToast('Choose a different key for each action.', 'error');
+    return;
+  }
 
   try {
     await invoke('cmd_update_instance', { instance: { ...inst, mods, keybinds } });

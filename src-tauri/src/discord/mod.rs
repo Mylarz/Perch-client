@@ -225,11 +225,11 @@ fn build_activity(mc_version: &str, start_ts: u64, nonce: &str) -> String {
             "pid": std::process::id(),
             "activity": {
                 "state": format!("Minecraft {}", mc_version),
-                "details": "Blossom Client",
+                "details": "Perch Client",
                 "timestamps": { "start": start_ts },
                 "assets": {
                     "large_image": "blossom_logo",
-                    "large_text": "Blossom Client — a high-performance Minecraft launcher"
+                    "large_text": "Perch Client — a high-performance Minecraft launcher"
                 },
                 "type": 0
             }

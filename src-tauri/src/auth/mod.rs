@@ -433,7 +433,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let cancel_receiver = cancel_sender.subscribe();
 
     let http = match Client::builder()
-        .user_agent("BlossomClient/1.0")
+        .user_agent("PerchClient/1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
@@ -590,7 +590,7 @@ pub async fn cmd_refresh_account(
     };
 
     let http = Client::builder()
-        .user_agent("BlossomClient/1.0")
+        .user_agent("PerchClient/1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .build()

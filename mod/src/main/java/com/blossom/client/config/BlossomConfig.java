@@ -20,6 +20,15 @@ public class BlossomConfig {
     public boolean fpsTpsDisplay  = true;
     public String  capeUrl        = "";
 
+    public Keybinds keybinds;
+
+    public static class Keybinds {
+        public String menu;
+        public String free_camera;
+        public String fullbright;
+        public String combo_counter_reset;
+    }
+
     private static final Gson GSON = new Gson();
 
     public static BlossomConfig load() {
@@ -32,7 +41,7 @@ public class BlossomConfig {
                 BlossomConfig cfg = GSON.fromJson(r, BlossomConfig.class);
                 if (cfg != null) return cfg;
             } catch (Exception e) {
-                BlossomClient.LOGGER.warn("[Blossom] Failed to read config, using defaults: {}", e.getMessage());
+                BlossomClient.LOGGER.warn("[Perch] Failed to read config, using defaults: {}", e.getMessage());
             }
         }
 

@@ -38,7 +38,7 @@ pub struct DownloadProgress {
 pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIndex) -> Result<()> {
     let http = Arc::new(
         Client::builder()
-            .user_agent("BlossomClient/1.0")
+            .user_agent("PerchClient/1.0")
             .connect_timeout(Duration::from_secs(10))
             .timeout(DOWNLOAD_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())

@@ -237,6 +237,7 @@ function openInstanceModal(existing: Instance | null) {
         fps_tps_display: true,
       },
       keybinds: existing?.keybinds ?? {
+        menu: 'key.keyboard.right.shift',
         free_camera: 'key.keyboard.f5',
         fullbright: 'key.keyboard.f6',
         combo_counter_reset: 'key.keyboard.r',
