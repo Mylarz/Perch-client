@@ -7,7 +7,7 @@ const palettes = [
   ['Ember', '#ffba82', '#753c38'],
   ['Rose', '#ffadd8', '#672e59'],
 ];
-const defaults = { accent: palettes[0][1], sky: palettes[0][2], glass: true };
+const defaults = { accent: palettes[0][1], sky: palettes[0][2], glass: true, blur: 20 };
 const storageKey = 'perch.appearance.v1';
 const theme = { ...defaults };
 const valid = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -21,6 +21,7 @@ function apply() {
   while (luminance() < .45) rgb.forEach((v,i) => rgb[i] = Math.min(255,v+5));
   root.style.setProperty('--tone', rgb.join(','));
   root.style.setProperty('--sky', theme.sky);
+  root.style.setProperty('--radius-frost', theme.blur + 'px');
   root.classList.toggle('solid', !theme.glass);
 }
 
@@ -28,6 +29,7 @@ export function loadAppearance() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
     if (valid(saved.accent)) theme.accent = saved.accent;
+    if (Number.isInteger(saved.blur) && saved.blur >= 2 && saved.blur <= 40) theme.blur = saved.blur;
     if (valid(saved.sky)) theme.sky = saved.sky;
     if (typeof saved.glass === 'boolean') theme.glass = saved.glass;
   } catch { /* Defaults also work in a storage-restricted webview. */ }
@@ -41,10 +43,14 @@ export function appearancePanel(host: HTMLElement) {
     <label>Accent <input type="color" id="accent-color"></label>
     <label>Sky <input type="color" id="sky-color"></label>
     <label><input id="glass" type="checkbox"> Frosted glass</label>
+    <label>Blur <input type="range" min="2" max="40" id="frost-radius"><output for="frost-radius"></output></label>
     <button class="btn btn-secondary" id="reset-theme">Reset</button>`;
   const accent = host.querySelector<HTMLInputElement>('#accent-color')!;
   const sky = host.querySelector<HTMLInputElement>('#sky-color')!;
   const glass = host.querySelector<HTMLInputElement>('#glass')!;
+  const radius = host.querySelector<HTMLInputElement>('#frost-radius')!;
+  const readout = host.querySelector<HTMLOutputElement>('output')!;
+  radius.oninput = () => { theme.blur=radius.valueAsNumber; update(); };
   const buttons = palettes.map(([name, color, background]) => {
     const button = document.createElement('button');
     button.title = name;
@@ -58,6 +64,9 @@ export function appearancePanel(host: HTMLElement) {
     accent.value=theme.accent;
     sky.value=theme.sky;
     glass.checked=theme.glass;
+    radius.disabled=!theme.glass;
+    radius.value=String(theme.blur);
+    readout.value=theme.glass ? theme.blur+'px' : 'Off';
     buttons.forEach((button,i) => button.setAttribute('aria-pressed',
       String(theme.accent===palettes[i][1] && theme.sky===palettes[i][2])));
     if (!save) return;

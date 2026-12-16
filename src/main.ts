@@ -1,3 +1,4 @@
+import { drawHorizon } from './horizon';
 import { loadAppearance } from './appearance';
 // Perch Client — Main TypeScript SPA Entry Point
 import { invoke } from '@tauri-apps/api/core';
@@ -249,6 +250,7 @@ async function setupEventListeners() {
 // ── Bootstrap ─────────────────────────────────────────────────────
 async function init() {
   loadAppearance();
+  drawHorizon(document.querySelector<HTMLCanvasElement>('#horizon')!);
   setupWindowControls();
   setupNavigation();
   await reloadConfig();
