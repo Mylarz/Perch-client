@@ -22,10 +22,10 @@ export async function renderSettingsPage() {
       <div class="page-subtitle">Launcher configuration</div>
     </div>
 
-    <div style="max-width:640px;display:flex;flex-direction:column;gap:0">
+    <div class="preferences">
       <div class="settings-card">
         <div class="settings-card-head">
-          <div class="settings-head-icon">☕</div>
+          <div class="settings-head-icon" aria-hidden="true">&gt;_</div>
           <div class="settings-head-title">Java Runtime</div>
         </div>
         <div class="settings-card-body">
@@ -75,11 +75,12 @@ export async function renderSettingsPage() {
         <div class="settings-card-head">
           <div class="settings-head-icon">◈</div>
           <div class="settings-head-title">Accounts</div>
+          <button class="btn btn-secondary" id="add-account">Add account</button>
         </div>
         <div class="settings-card-body" id="account-list"></div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end;padding-top:4px">
+      <div class="preferences-actions">
         <button class="btn btn-primary" id="btn-save-settings" style="padding:10px 32px">
           Save Settings
         </button>
@@ -92,11 +93,12 @@ export async function renderSettingsPage() {
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;
   (document.getElementById('setting-discord') as HTMLInputElement).checked = settings.discord_rpc;
 
+  document.getElementById('add-account')!.onclick = () => document.getElementById('account-badge')?.click();
   const accountList = document.getElementById('account-list')!;
   if (accounts.length === 0) {
     const empty = document.createElement('div');
     empty.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--text-muted);padding:8px 0';
-    empty.textContent = 'No accounts. Use the sidebar login button.';
+    empty.textContent = 'Sign in to add a Minecraft account.';
     accountList.appendChild(empty);
   } else {
     for (const account of accounts) {
@@ -121,12 +123,15 @@ export async function renderSettingsPage() {
       remove.className = 'btn btn-danger';
       remove.textContent = 'Remove';
       remove.addEventListener('click', async () => {
+        if (!confirm(`Remove ${account.username} from this launcher?`)) return;
+        remove.disabled = true;
         try {
           await invoke('cmd_remove_account', { uuid: account.uuid });
           await reloadConfig();
           renderSettingsPage();
           showToast('Account removed', 'info');
         } catch (error) {
+          remove.disabled = false;
           showToast('Remove failed: ' + error, 'error');
         }
       });

@@ -94,6 +94,18 @@ try {
     await page.click('#inst-edit-b');
     assert.equal(await page.inputValue('#inst-version'), '1.21.11');
     await page.click('#btn-inst-cancel');
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+    await page.click('[data-page="mods"]');
+    await page.click('#keybind-menu');
+    await page.keyboard.press('KeyG');
+    assert.equal(await page.textContent('#keybind-menu'), 'G');
+    await page.selectOption('#mod-instance-select', 'b');
+    assert.equal(await page.isVisible('#btn-save-mods'), false);
+    await page.click('#btn-settings');
+    await page.click('#add-account');
+    await page.waitForSelector('#auth-modal-overlay');
+    await page.click('#btn-auth-cancel');
+    await page.waitForSelector('#auth-modal-overlay', { state: 'detached' });
     console.log('Passed navigation, layout, instance editing and launch recovery at', width, height);
   }
   await page.goto(url + '?mods');

@@ -81,7 +81,7 @@ export async function renderModsPage() {
     <!-- Top bar: instance picker + tabs + save -->
     <div class="mods-topbar">
       <div class="select-wrapper" style="min-width:180px">
-        <select class="select-field" id="mod-instance-select"></select>
+        <select class="select-field" id="mod-instance-select" aria-label="Instance to configure"></select>
       </div>
 
       <div class="tab-bar">
@@ -153,10 +153,10 @@ function renderModulesTab(inst: Instance) {
         <div class="section-label">Perch Modules</div>
         <div id="mod-toggles"></div>
       </div>
-      <div>
+      <div class="bindings-panel">
         <div class="section-label">Keybinds</div>
         <div id="keybind-editor"></div>
-        <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-top:6px">
+        <div style="font-size:12px;color:var(--text-muted);margin-top:14px">
           Click a binding and press a key. Esc cancels. Saved bindings apply on each Fabric launch.
         </div>
       </div>
@@ -305,7 +305,7 @@ function renderBrowseTab(inst: Instance) {
     <div style="display:flex;gap:12px;margin-bottom:18px;align-items:center">
       <div class="search-bar" style="flex:1">
         <span class="search-icon">🔍</span>
-        <input class="search-input" id="modrinth-search" type="text"
+        <input class="search-input" aria-label="Find mods" id="modrinth-search" type="text"
           placeholder="Search Modrinth for mods…">
       </div>
       <div id="modrinth-version-label" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap"></div>

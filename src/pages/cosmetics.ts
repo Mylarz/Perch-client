@@ -33,7 +33,7 @@ export async function renderCosmeticsPage() {
     </div>
 
     <div class="cosmetics-grid">
-      <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="cape-controls">
         <div class="settings-card">
           <div class="settings-card-head">
             <div class="settings-head-icon">◈</div>
@@ -65,16 +65,16 @@ export async function renderCosmeticsPage() {
             </div>
 
             <div style="text-align:center;margin:10px 0;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">
-              — or —
+              or
             </div>
 
             <button class="btn btn-secondary" id="btn-upload-cape" style="width:100%;justify-content:center">
               Choose local PNG
             </button>
 
-            <div style="margin-top:14px;padding:12px 14px;background:rgba(168,85,247,0.04);
-              border:1px solid rgba(168,85,247,0.14);border-radius:var(--radius-md)">
-              <div style="font-size:10px;font-family:var(--font-mono);color:var(--text-muted);line-height:1.9">
+            <div style="margin-top:14px;padding:12px 14px;background:rgba(255,157,129,0.04);
+              border:1px solid rgba(255,157,129,0.14);border-radius:var(--radius-md)">
+              <div style="font-size:12px;color:var(--text-secondary);line-height:1.55">
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>
                 Size: 64×32 px (classic) or 64×64 px<br>
