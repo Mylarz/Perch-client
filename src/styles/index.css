@@ -352,7 +352,7 @@ input, textarea, [contenteditable] { user-select: text; }
 }
 
 /* ════════════════════════════════════════════════════════════════
-   INSTANCES (Servers tab)
+   INSTANCES
    ════════════════════════════════════════════════════════════════ */
 
 .instance-grid {
@@ -376,9 +376,11 @@ input, textarea, [contenteditable] { user-select: text; }
 }
 
 .instance-card-head {
-  padding: 14px 16px 11px;
+  padding: 40px 16px 16px;
   border-bottom: 1px solid var(--border);
-  background: rgba(255,255,255,0.018);
+  background: linear-gradient(0deg,#15141dfc, #15141db5 58%,transparent),
+              linear-gradient(95deg,var(--tint,#462336),transparent 90%),
+              url('/sunset.webp') center 55% / cover;
 }
 
 .instance-name {
@@ -401,37 +403,20 @@ input, textarea, [contenteditable] { user-select: text; }
 
 .instance-actions { display: flex; gap: 8px; }
 
-.btn-new-instance {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 120px;
-  border: 1.5px dashed rgba(255,157,129,0.25);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: 13px;
-  transition: border-color 0.2s, color 0.2s, background 0.2s;
-  background: rgba(255,157,129,0.018);
-}
-
-.btn-new-instance:hover {
-  border-color: rgba(255,157,129,0.52);
-  color: var(--pink);
-  background: rgba(255,157,129,0.05);
-}
-
-.plus-icon {
-  font-size: 28px;
-  line-height: 1;
-  font-weight: 300;
-  background: var(--gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
+.library-header { display:flex; align-items:center; gap:14px; flex-wrap:wrap }
+.library-header .page-title { margin-right:auto }
+.library-header .search-bar { width:clamp(210px,25vw,340px); height:38px; border-radius:10px }
+.library-header .search-input { min-width:0; font-size:13px }
+.library-header .search-input:focus-visible { outline:none }
+.library-header .search-bar:focus-within { border-color:var(--pink) }
+#btn-new-instance { height:38px; background:#ffad90; box-shadow:none; border-radius:10px; font-size:13px }
+#btn-new-instance span { font-size:20px; font-weight:400 }
+.instance-card-head.landscape-vanilla { --tint:#173d49; background-position:center 75% }
+.instance-card-head.landscape-forge { --tint:#602e16; background-position:center 30% }
+.instance-card-head .badge { background:#121119de; font-size:11px; max-width:100%; overflow-wrap:anywhere }
+.instance-actions .btn { padding:8px 12px }
+.instance-actions .btn-danger { margin-left:auto; background:transparent; border-color:transparent }
+.instance-actions .btn-danger:hover { background:#f871711a }
 
 /* ════════════════════════════════════════════════════════════════
    MODS PAGE
@@ -1327,7 +1312,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, .toggle-switch:
 .page-title, .modal-title { background:none; -webkit-text-fill-color:var(--text-primary); font-size:24px }
 .page-subtitle { font:13px var(--font-sans); color:var(--text-secondary) }
 .modal { max-height:calc(100vh - 40px); overflow:auto }
-.btn-new-instance { font-family:inherit }
+
 .instance-name, .toast, .mod-name { overflow-wrap:anywhere }
 .toggle-switch { flex-shrink:0 }
 .select-field, .input-field { min-width:0 }
@@ -1407,7 +1392,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, .toggle-switch:
 .account-list-avatar { color:#291512 }
 .settings-head-title { font-size:15px }
 .settings-row-sub, .instance-stat, .toggle-desc { font:12px/1.5 var(--font-sans); color:var(--text-secondary) }
-.instance-card-head .instance-name { font-size:16px }
+.instance-card-head .instance-name { font-size:20px; letter-spacing:-.03em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-bottom:10px }
 .cape-controls { display:grid; gap:14px; min-width:0 }
 .cape-controls .settings-card { margin:0 }
 .cosmetics-grid { grid-template-columns:minmax(0,1.65fr) minmax(230px,1fr) }
@@ -1415,4 +1400,19 @@ button:focus-visible, select:focus-visible, input:focus-visible, .toggle-switch:
 @media (max-width:760px) {
   .preferences { display:flex; flex-direction:column }
   .preferences .settings-card { width:100% }
+}
+
+#module-count { float:right; color:var(--text-secondary); font:500 12px var(--font-sans); letter-spacing:0; text-transform:none }
+#mod-toggles .toggle-icon-wrap { flex:none; color:var(--text-secondary) }
+#mod-toggles .toggle-row:has(input:checked) .toggle-icon-wrap { background:var(--pink-dim); color:var(--pink) }
+#mod-toggles .toggle-left { min-width:0; gap:12px }
+#mod-toggles .toggle-row { padding:12px 14px; border-radius:12px }
+.mods-topbar .select-wrapper { min-width:0; max-width:360px }
+#mod-instance-select { text-overflow:ellipsis }
+.mods-topbar .tab-bar { flex:0 0 auto; padding:4px; background:var(--bg-card); border-radius:10px }
+.mods-topbar .tab-btn { font:600 13px var(--font-sans); padding:7px 12px }
+.mods-topbar .tab-btn.active { color:var(--pink); background:var(--pink-dim) }
+@media (max-width:760px) {
+  .mods-topbar { flex-wrap:wrap }
+  #tab-modules .grid-2 { grid-template-columns:1fr }
 }

@@ -1,20 +1,20 @@
 // Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
-import { appConfig, reloadConfig } from '../main';
+import { appConfig, navigateTo, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
 import type { AppConfig, Instance, ModConfig, KeybindConfig } from '../types';
 
 // ── Module metadata ────────────────────────────────────────────────────────────
 
 const MOD_META: Record<keyof ModConfig, { name: string; desc: string; icon: string }> = {
-  free_camera:     { name: 'FreeCamera',      desc: 'Detach camera for free-look without moving your player', icon: '◎' },
-  cps_counter:     { name: 'CPS Counter',     desc: 'HUD overlay: clicks per second (L+R separate)',          icon: '⟳' },
-  combo_counter:   { name: 'Combo Counter',   desc: 'Tracks consecutive hits — displays your combo streak',    icon: '⚡' },
-  reach_display:   { name: 'Reach Display',   desc: 'Real-time exact reach distance to block / entity',        icon: '⬚' },
-  fullbright:      { name: 'Fullbright',       desc: 'Gamma override — see everything without torches',         icon: '☀' },
-  keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'WASD + LMB/RMB visualizer on-screen',                    icon: '⌨' },
-  fps_tps_display: { name: 'FPS/TPS Display', desc: 'Live FPS and server TPS shown in your HUD',              icon: '◈' },
+  free_camera:     { name: 'FreeCamera',      desc: 'Detach camera for free-look without moving your player', icon: 'M3 6h12v12H3zM15 10l6-3v10l-6-3z' },
+  cps_counter:     { name: 'CPS Counter',     desc: 'Show left and right clicks per second',          icon: 'M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7zM12 2v7M5 10h14' },
+  combo_counter:   { name: 'Combo Counter',   desc: 'Show your current hit streak',    icon: 'M14 2 4 14h7l-1 8 10-13h-7z' },
+  reach_display:   { name: 'Reach Display',   desc: 'Show distance to blocks and entities',        icon: 'M3 6v12M21 6v12M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3' },
+  fullbright:      { name: 'Fullbright',       desc: 'Brighten dark areas',         icon: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1' },
+  keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'Show movement keys and mouse clicks',                    icon: 'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10' },
+  fps_tps_display: { name: 'FPS/TPS Display', desc: 'Show frame rate and server ticks per second',              icon: 'M2 12h5l3-8 4 16 3-8h5' },
 };
 
 const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
@@ -50,6 +50,14 @@ function editMods(original: Instance, change: (latest: Instance) => Instance) {
 
 // ── Entry point ────────────────────────────────────────────────────────────────
 
+export function openInstanceMods(id: string) {
+  const instance = appConfig?.instances.find(i => i.id === id);
+  if (!instance) return;
+  selectedInstanceId = id;
+  activeTab = instance.loader === 'Fabric' && instance.version === '26.1.2' ? 'modules' : 'installed';
+  navigateTo('mods');
+}
+
 export async function renderModsPage() {
   const container = document.getElementById('page-mods')!;
   const instances = appConfig?.instances ?? [];
@@ -61,7 +69,7 @@ export async function renderModsPage() {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">Mods</h1>
-        <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
+        <div class="page-subtitle">Configure modules, browse Modrinth and manage installed mods.</div>
       </div>
       <div class="empty-state">
         <div class="empty-icon">◈</div>
@@ -75,7 +83,7 @@ export async function renderModsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Mods</h1>
-      <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
+      <div class="page-subtitle">Configure modules, browse Modrinth and manage installed mods.</div>
     </div>
 
     <!-- Top bar: instance picker + tabs + save -->
@@ -91,7 +99,7 @@ export async function renderModsPage() {
           </button>`).join('')}
       </div>
 
-      <button class="btn btn-primary" id="btn-save-mods" style="margin-left:auto">Save</button>
+      <button class="btn btn-primary" id="btn-save-mods" style="margin-left:auto">Save changes</button>
     </div>
 
     <!-- Tab panels -->
@@ -150,7 +158,7 @@ function renderModulesTab(inst: Instance) {
   document.getElementById('tab-modules')!.innerHTML = `
     <div class="grid-2" style="gap:20px;align-items:start">
       <div>
-        <div class="section-label">Perch Modules</div>
+        <div class="section-label">Perch modules <span id="module-count" role="status"></span></div>
         <div id="mod-toggles"></div>
       </div>
       <div class="bindings-panel">
@@ -163,6 +171,13 @@ function renderModulesTab(inst: Instance) {
     </div>
   `;
   renderToggles(inst.mods);
+  const toggles = document.getElementById('mod-toggles')!;
+  function updateCount() {
+    const count = toggles.querySelectorAll('input:checked').length;
+    document.getElementById('module-count')!.textContent = count + ' of ' + Object.keys(MOD_META).length + ' enabled';
+  }
+  toggles.addEventListener('change', updateCount);
+  updateCount();
   renderKeybinds(inst.keybinds);
 }
 
@@ -172,13 +187,15 @@ function renderToggles(mods: ModConfig) {
       const meta = MOD_META[key];
       return `
         <div class="toggle-row">
-          <div class="toggle-left">
-            <div class="toggle-icon-wrap">${meta.icon}</div>
-            <div class="toggle-info">
-              <div class="toggle-name">${meta.name}</div>
-              <div class="toggle-desc">${meta.desc}</div>
-            </div>
-          </div>
+          <label class="toggle-left" for="mod-toggle-${key}">
+            <span class="toggle-icon-wrap" aria-hidden="true">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${meta.icon}"/></svg>
+            </span>
+            <span class="toggle-info">
+              <span class="toggle-name">${meta.name}</span>
+              <span class="toggle-desc">${meta.desc}</span>
+            </span>
+          </label>
           <label class="toggle-switch">
             <input type="checkbox" aria-label="${meta.name}" id="mod-toggle-${key}" ${mods[key] ? 'checked' : ''}>
             <span class="toggle-slider"></span>
