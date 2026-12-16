@@ -1,10 +1,11 @@
-// Home / Play Page — Feather-style layout
+import { drawValley } from '../island';
 import { invoke } from '@tauri-apps/api/core';
-import { appConfig } from '../main';
+import { appConfig, navigateTo } from '../main';
 import { showToast } from '../utils/toast';
 import type { LaunchOptions } from '../types';
 
 let selectedInstanceId: string | null = null;
+let selectedAccountId: string | null = null;
 let launchState: 'idle' | 'starting' | 'running' = 'idle';
 let attempt = 0;
 
@@ -20,203 +21,153 @@ function syncLaunchControls() {
   const busy = launchState !== 'idle';
   const empty = !appConfig?.instances.length;
   const signedOut = !appConfig?.accounts.length;
-  button.disabled = busy || empty || signedOut;
-  button.textContent = launchState === 'starting' ? 'LAUNCHING…'
-    : launchState === 'running' ? 'RUNNING…'
-    : empty ? 'CREATE AN INSTANCE FIRST' : signedOut ? 'LOGIN TO PLAY' : 'LAUNCH';
-  for (const id of ['select-instance', 'select-account']) {
-    const select = document.getElementById(id) as HTMLSelectElement | null;
-    if (select) select.disabled = busy;
-  }
+  const forge = appConfig?.instances.find(i => i.id === selectedInstanceId)?.loader === 'Forge';
+  button.disabled = busy || !appConfig;
+  button.textContent = launchState === 'starting' ? 'Launching…'
+    : launchState === 'running' ? 'Running'
+    : !appConfig ? 'Unavailable' : empty ? 'Create instance' : forge ? 'Change loader'
+    : signedOut ? 'Sign in' : 'Launch';
+  document.querySelectorAll<HTMLButtonElement>('.instance-choice').forEach(el => el.disabled = busy);
+  const account = document.getElementById('select-account') as HTMLSelectElement | null;
+  if (account) account.disabled = busy;
   document.getElementById('progress-section')?.classList.toggle('visible', launchState === 'starting');
 }
 
-const SERVER_EXAMPLES = [
-  { icon: '⚔', name: 'Hypixel', addr: 'mc.hypixel.net' },
-  { icon: '🌸', name: 'CubeCraft', addr: 'play.cubecraft.net' },
+const SERVERS = [
+  { name: 'Hypixel', addr: 'mc.hypixel.net', mark: 'H' },
+  { name: 'CubeCraft', addr: 'play.cubecraft.net', mark: 'C' },
 ];
+
+function memory(mb: number) {
+  return mb % 1024 === 0 ? (mb / 1024) + ' GB' : mb + ' MB';
+}
 
 export async function renderHomePage() {
   const container = document.getElementById('page-home')!;
-
   const instances = appConfig?.instances ?? [];
   const accounts = appConfig?.accounts ?? [];
-
-  if (!selectedInstanceId || !instances.find(instance => instance.id === selectedInstanceId)) {
-    selectedInstanceId = instances[0]?.id ?? null;
-  }
-
-  const activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? instances[0] ?? null;
-  const noInstances = instances.length === 0;
-  const noAccounts = accounts.length === 0;
-  const displayVersion = activeInstance?.version ?? 'No instance';
+  const active = instances.find(i => i.id === selectedInstanceId) ?? instances[0];
+  selectedInstanceId = active?.id ?? null;
+  const account = accounts.find(a => a.uuid === selectedAccountId)
+    ?? accounts.find(a => a.uuid === appConfig?.active_account) ?? accounts[0];
+  selectedAccountId = account?.uuid ?? null;
 
   container.innerHTML = `
-    <div class="play-hero">
-      <div class="hero-bg"></div>
-      <div class="hero-overlay"></div>
-      <div class="hero-content">
-        <div class="hero-left">
-          <div class="hero-eyebrow">Ready to play</div>
-          <div class="hero-title-row">
-            <div class="hero-version" id="hero-version"></div>
-          </div>
-          <div class="hero-loader-row" id="hero-loader-row"></div>
-        </div>
-
-        <div class="hero-side-icons">
-          <div class="hero-side-icon" title="Friends">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-            </svg>
-          </div>
-          <div class="hero-side-icon" title="Discord">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/>
-            </svg>
-          </div>
-          <div class="hero-side-icon" title="Console">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
-            </svg>
-          </div>
-        </div>
+    <section class="play-hero" aria-label="Game launch">
+      <div class="sky-art" aria-hidden="true"><canvas width="480" height="400"></canvas></div>
+      <div class="launch-panel">
+      <div class="game-kicker"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2 2 7.5 12 13l10-5.5zM2 7.5v10L12 23l10-5.5v-10M12 13v10"/></svg>Minecraft Java Edition</div>
+      <h1 id="game-title"></h1>
+      <div id="game-info"></div>
+      <div class="launch-actions">
+        <button id="btn-launch"></button>
+        <select id="select-account" aria-label="Launch account"></select>
       </div>
-    </div>
-
-    <div class="launch-btn-wrap">
-      <button class="btn-launch-main" id="btn-launch"></button>
-    </div>
-
-    <div class="launch-selectors">
-      <div class="select-wrapper">
-        <select class="select-field" id="select-instance"></select>
-      </div>
-      <div class="select-wrapper">
-        <select class="select-field" id="select-account"></select>
-      </div>
-    </div>
-
-    <div class="launch-progress" id="progress-section">
+    <div class="launch-progress" id="progress-section" role="status">
       <div class="lp-header">
         <span class="lp-status" id="launch-status">Initializing…</span>
         <span class="lp-pct" id="progress-pct">0%</span>
       </div>
       <div class="lp-file" id="progress-label"></div>
-      <div class="lp-bar">
-        <div class="lp-fill" id="progress-fill" style="width:0%"></div>
-      </div>
+      <div class="lp-bar"><div class="lp-fill" id="progress-fill"></div></div>
     </div>
-
-    <div class="play-bottom-grid">
-      <div class="news-card">
-        <div class="news-img-art"><span class="news-badge">Tip</span></div>
-        <div class="news-body">
-          <div class="news-title">Open the Perch menu in game with Right Shift</div>
-          <div class="news-date">Default shortcut · Customize in Mods on Fabric</div>
-        </div>
       </div>
+    </section>
+    <aside class="shelf" aria-label="Library">
+      <div class="list-heading">
+        <h2>My instances</h2>
+        <button id="manage-instances">Manage <span aria-hidden="true">↗</span></button>
 
-      <div class="servers-card">
-        <div class="servers-card-head">Example servers</div>
-        <div id="partner-server-list"></div>
       </div>
-    </div>
-  `;
+      <div id="instance-list" aria-label="Choose instance"></div>
+      <h2 class="server-heading">Server addresses</h2>
+      <div id="server-list"></div>
+    </aside>`;
 
-  const heroVersion = document.getElementById('hero-version')!;
-  heroVersion.textContent = displayVersion;
-  const loaderRow = document.getElementById('hero-loader-row')!;
-  const loaderBadge = document.createElement('span');
-  loaderBadge.className = 'hero-loader-badge';
-  loaderBadge.textContent = activeInstance?.loader ?? 'No instance selected';
-  loaderRow.appendChild(loaderBadge);
-  const memoryBadge = document.createElement('span');
-  if (activeInstance) {
-    memoryBadge.className = 'hero-loader-badge';
-    memoryBadge.style.cssText = 'background:rgba(244,114,182,0.1);border-color:rgba(244,114,182,0.25);color:var(--pink)';
-    memoryBadge.textContent = `${activeInstance.memory_mb} MB`;
-    loaderRow.appendChild(memoryBadge);
+  drawValley(container.querySelector('canvas')!);
+  const select = document.getElementById('select-account') as HTMLSelectElement;
+  for (const a of accounts) select.add(new Option(a.username, a.uuid, false, a.uuid === selectedAccountId));
+  select.hidden = accounts.length < 2;
+  select.addEventListener('change', () => { selectedAccountId = select.value; });
+  const title = document.getElementById('game-title')!;
+  const info = document.getElementById('game-info')!;
+  const list = document.getElementById('instance-list')!;
+
+  function updateSelection() {
+    const current = instances.find(i => i.id === selectedInstanceId);
+    title.textContent = current?.name ?? (appConfig ? 'Welcome to Perch' : 'Settings unavailable');
+    title.title = title.textContent;
+    info.textContent = current
+      ? [current.version, current.loader, memory(current.memory_mb) + ' RAM'].join('   ·   ')
+      : appConfig ? 'Create your first instance to get started.' : 'Restart Perch to reload your settings.';
+    list.querySelectorAll('button').forEach(row =>
+      row.setAttribute('aria-pressed', String(row.dataset.id === selectedInstanceId)));
+    syncLaunchControls();
   }
 
-  const selectInstance = document.getElementById('select-instance') as HTMLSelectElement;
-  if (noInstances) {
-    const option = document.createElement('option');
-    option.value = '';
-    option.textContent = '— No instances —';
-    selectInstance.appendChild(option);
-  } else {
-    for (const instance of instances) {
-      const option = document.createElement('option');
-      option.value = instance.id;
-      option.textContent = `${instance.name} · ${instance.version}`;
-      option.selected = instance.id === selectedInstanceId;
-      selectInstance.appendChild(option);
+  for (const instance of instances) {
+    const row = document.createElement('button');
+    row.className = 'instance-choice';
+    row.dataset.id = instance.id;
+    row.innerHTML = `<svg class="block-icon" width="38" height="38" viewBox="0 0 36 36" aria-hidden="true">
+      <path fill="#9d6841" d="M2 10v17l16 8V18Z"/><path fill="#6c4637" d="M18 18v17l16-8V10Z"/>
+      <path fill="#754933" d="M5 19l4 2v4l-4-2zm7 8 4 2v3l-4-2z"/>
+      <path fill="#b47e57" d="M21 25l4-2v4l-4 2zm7-3 3-2v4l-3 2z"/>
+      <path fill="#62964a" d="M2 10v6l4 2v-2l5 3v3l4 2v-3l3 2v-5Z"/>
+      <path fill="#446f3a" d="M18 18v6l5-3v-2l4-2v3l4-2v-3l3-1v-4Z"/>
+      <path fill="#9ed364" d="M2 10l16-8 16 8-16 8Z"/>
+      <path fill="#78af4e" d="M9 10l4-2 4 2-4 2zm9-4 4-2 4 2-4 2zm1 7 5-3 4 2-5 3z"/>
+    </svg><span class="row-copy"><strong></strong><small></small></span><span class="chosen-mark" aria-hidden="true"></span>`;
+    row.querySelector('strong')!.textContent = instance.name;
+    row.querySelector('small')!.textContent = [instance.loader, instance.version, memory(instance.memory_mb)].join(' · ');
+    row.addEventListener('click', () => {
+      selectedInstanceId = instance.id;
+      updateSelection();
+    });
+    list.appendChild(row);
+  }
+  if (!instances.length) list.textContent = 'Your saved instances will appear here.';
+  updateSelection();
+  list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  document.getElementById('manage-instances')!.onclick = () => {
+    navigateTo('instances');
+  };
+  document.getElementById('btn-launch')!.onclick = () => {
+    if (!instances.length || instances.find(i => i.id === selectedInstanceId)?.loader === 'Forge') {
+      navigateTo('instances');
+    } else if (!accounts.length) {
+      document.getElementById('account-badge')?.click();
+    } else {
+      void handleLaunch();
     }
-  }
+  };
 
-  const selectAccount = document.getElementById('select-account') as HTMLSelectElement;
-  if (noAccounts) {
-    const option = document.createElement('option');
-    option.value = '';
-    option.textContent = '— Not logged in —';
-    selectAccount.appendChild(option);
-  } else {
-    for (const account of accounts) {
-      const option = document.createElement('option');
-      option.value = account.uuid;
-      option.textContent = account.username;
-      option.selected = account.uuid === appConfig?.active_account;
-      selectAccount.appendChild(option);
-    }
-  }
-
-  const serverList = document.getElementById('partner-server-list')!;
-  for (const server of SERVER_EXAMPLES) {
+  const servers = document.getElementById('server-list')!;
+  for (const server of SERVERS) {
     const row = document.createElement('div');
     row.className = 'server-row';
-    const icon = document.createElement('div');
-    icon.className = 'server-icon-wrap';
-    icon.textContent = server.icon;
-    const info = document.createElement('div');
-    info.className = 'server-info';
-    const name = document.createElement('div');
-    name.className = 'server-name-text';
-    name.textContent = server.name;
-    const address = document.createElement('div');
-    address.className = 'server-addr';
-    address.textContent = server.addr;
-    info.append(name, address);
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'btn btn-secondary';
-    copy.textContent = 'Copy IP';
+    row.innerHTML = `<span class="server-mark" aria-hidden="true"></span>
+      <span class="row-copy"><strong></strong><small></small></span>
+      <button class="copy-ip" title="Copy server address">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>
+        </svg>Copy IP
+      </button>`;
+    row.querySelector('.server-mark')!.textContent = server.mark;
+    row.querySelector('strong')!.textContent = server.name;
+    row.querySelector('small')!.textContent = server.addr;
+    const copy = row.querySelector('button')!;
     copy.setAttribute('aria-label', 'Copy address for ' + server.name);
-    copy.addEventListener('click', async () => {
+    copy.onclick = async () => {
       try {
         await navigator.clipboard.writeText(server.addr);
         showToast('Copied ' + server.addr, 'success');
       } catch {
-        showToast('Copy this address: ' + server.addr, 'error');
+        showToast('Select the address to copy it manually.', 'info');
       }
-    });
-    row.append(icon, info, copy);
-    serverList.appendChild(row);
+    };
+    servers.appendChild(row);
   }
-
-  selectInstance?.addEventListener('change', () => {
-    selectedInstanceId = selectInstance.value;
-    const instance = instances.find(item => item.id === selectedInstanceId);
-    if (instance) {
-      heroVersion.textContent = instance.version;
-      loaderBadge.textContent = instance.loader;
-      memoryBadge.textContent = `${instance.memory_mb} MB`;
-    }
-  });
-
-  syncLaunchControls();
-  document.getElementById('btn-launch')?.addEventListener('click', handleLaunch);
 }
 
 async function handleLaunch() {

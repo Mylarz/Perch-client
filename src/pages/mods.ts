@@ -1,20 +1,20 @@
 // Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
-import { appConfig, reloadConfig } from '../main';
+import { appConfig, navigateTo, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
-import type { Instance, ModConfig, KeybindConfig } from '../types';
+import type { AppConfig, Instance, ModConfig, KeybindConfig } from '../types';
 
 // ── Module metadata ────────────────────────────────────────────────────────────
 
 const MOD_META: Record<keyof ModConfig, { name: string; desc: string; icon: string }> = {
-  free_camera:     { name: 'FreeCamera',      desc: 'Detach camera for free-look without moving your player', icon: '◎' },
-  cps_counter:     { name: 'CPS Counter',     desc: 'HUD overlay: clicks per second (L+R separate)',          icon: '⟳' },
-  combo_counter:   { name: 'Combo Counter',   desc: 'Tracks consecutive hits — displays your combo streak',    icon: '⚡' },
-  reach_display:   { name: 'Reach Display',   desc: 'Real-time exact reach distance to block / entity',        icon: '⬚' },
-  fullbright:      { name: 'Fullbright',       desc: 'Gamma override — see everything without torches',         icon: '☀' },
-  keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'WASD + LMB/RMB visualizer on-screen',                    icon: '⌨' },
-  fps_tps_display: { name: 'FPS/TPS Display', desc: 'Live FPS and server TPS shown in your HUD',              icon: '◈' },
+  free_camera:     { name: 'FreeCamera',      desc: 'Detach camera for free-look without moving your player', icon: 'M3 6h12v12H3zM15 10l6-3v10l-6-3z' },
+  cps_counter:     { name: 'CPS Counter',     desc: 'Show left and right clicks per second',          icon: 'M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7zM12 2v7M5 10h14' },
+  combo_counter:   { name: 'Combo Counter',   desc: 'Show your current hit streak',    icon: 'M14 2 4 14h7l-1 8 10-13h-7z' },
+  reach_display:   { name: 'Reach Display',   desc: 'Show distance to blocks and entities',        icon: 'M3 6v12M21 6v12M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3' },
+  fullbright:      { name: 'Fullbright',       desc: 'Brighten dark areas',         icon: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1' },
+  keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'Show movement keys and mouse clicks',                    icon: 'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10' },
+  fps_tps_display: { name: 'FPS/TPS Display', desc: 'Show frame rate and server ticks per second',              icon: 'M2 12h5l3-8 4 16 3-8h5' },
 };
 
 const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
@@ -29,9 +29,34 @@ const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
 let selectedInstanceId: string | null = null;
 let activeTab: 'modules' | 'browse' | 'installed' = 'modules';
 let searchQuery  = '';
-let installingMods = new Set<string>();
+const installingMods = new Set<string>();
+const installedFiles = new Map<string, string>();
+let pendingWrite = Promise.resolve();
+
+// Serialize changes from this page and target the instance the user started with.
+function editMods(original: Instance, change: (latest: Instance) => Instance) {
+  const write = pendingWrite.then(async () => {
+    const config = await invoke<AppConfig>('cmd_get_config');
+    const latest = config.instances.find(i => i.id === original.id);
+    if (!latest || latest.loader !== original.loader || latest.version !== original.version) {
+      throw new Error('Instance removed or changed. Reopen Mods and try again.');
+    }
+    await invoke('cmd_update_instance', { instance: change(latest) });
+    await reloadConfig();
+  });
+  pendingWrite = write.catch(() => {});
+  return write;
+}
 
 // ── Entry point ────────────────────────────────────────────────────────────────
+
+export function openInstanceMods(id: string) {
+  const instance = appConfig?.instances.find(i => i.id === id);
+  if (!instance) return;
+  selectedInstanceId = id;
+  activeTab = instance.loader === 'Fabric' && instance.version === '26.1.2' ? 'modules' : 'installed';
+  navigateTo('mods');
+}
 
 export async function renderModsPage() {
   const container = document.getElementById('page-mods')!;
@@ -44,7 +69,7 @@ export async function renderModsPage() {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">Mods</h1>
-        <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
+        <div class="page-subtitle">Configure modules, browse Modrinth and manage installed mods.</div>
       </div>
       <div class="empty-state">
         <div class="empty-icon">◈</div>
@@ -58,13 +83,13 @@ export async function renderModsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Mods</h1>
-      <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
+      <div class="page-subtitle">Configure modules, browse Modrinth and manage installed mods.</div>
     </div>
 
     <!-- Top bar: instance picker + tabs + save -->
     <div class="mods-topbar">
       <div class="select-wrapper" style="min-width:180px">
-        <select class="select-field" id="mod-instance-select"></select>
+        <select class="select-field" id="mod-instance-select" aria-label="Instance to configure"></select>
       </div>
 
       <div class="tab-bar">
@@ -74,7 +99,7 @@ export async function renderModsPage() {
           </button>`).join('')}
       </div>
 
-      <button class="btn btn-primary" id="btn-save-mods" style="margin-left:auto">Save</button>
+      <button class="btn btn-primary" id="btn-save-mods" style="margin-left:auto">Save changes</button>
     </div>
 
     <!-- Tab panels -->
@@ -110,7 +135,14 @@ export async function renderModsPage() {
   const inst = getSelectedInstance();
   if (!inst) return;
 
-  if (activeTab === 'modules')   renderModulesTab(inst);
+  const save = document.getElementById('btn-save-mods')!;
+  const supported = inst.loader === 'Fabric' && inst.version === '26.1.2';
+  save.hidden = activeTab !== 'modules' || !supported;
+  if (activeTab === 'modules') {
+    if (supported) renderModulesTab(inst);
+    else document.getElementById('tab-modules')!.textContent =
+      'Perch modules and keybinds require a Fabric 26.1.2 instance.';
+  }
   if (activeTab === 'browse')    renderBrowseTab(inst);
   if (activeTab === 'installed') renderInstalledTab(inst);
 
@@ -126,19 +158,26 @@ function renderModulesTab(inst: Instance) {
   document.getElementById('tab-modules')!.innerHTML = `
     <div class="grid-2" style="gap:20px;align-items:start">
       <div>
-        <div class="section-label">Perch Modules</div>
+        <div class="section-label">Perch modules <span id="module-count" role="status"></span></div>
         <div id="mod-toggles"></div>
       </div>
-      <div>
+      <div class="bindings-panel">
         <div class="section-label">Keybinds</div>
         <div id="keybind-editor"></div>
-        <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-top:6px">
+        <div style="font-size:12px;color:var(--text-muted);margin-top:14px">
           Click a binding and press a key. Esc cancels. Saved bindings apply on each Fabric launch.
         </div>
       </div>
     </div>
   `;
   renderToggles(inst.mods);
+  const toggles = document.getElementById('mod-toggles')!;
+  function updateCount() {
+    const count = toggles.querySelectorAll('input:checked').length;
+    document.getElementById('module-count')!.textContent = count + ' of ' + Object.keys(MOD_META).length + ' enabled';
+  }
+  toggles.addEventListener('change', updateCount);
+  updateCount();
   renderKeybinds(inst.keybinds);
 }
 
@@ -148,15 +187,17 @@ function renderToggles(mods: ModConfig) {
       const meta = MOD_META[key];
       return `
         <div class="toggle-row">
-          <div class="toggle-left">
-            <div class="toggle-icon-wrap">${meta.icon}</div>
-            <div class="toggle-info">
-              <div class="toggle-name">${meta.name}</div>
-              <div class="toggle-desc">${meta.desc}</div>
-            </div>
-          </div>
+          <label class="toggle-left" for="mod-toggle-${key}">
+            <span class="toggle-icon-wrap" aria-hidden="true">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${meta.icon}"/></svg>
+            </span>
+            <span class="toggle-info">
+              <span class="toggle-name">${meta.name}</span>
+              <span class="toggle-desc">${meta.desc}</span>
+            </span>
+          </label>
           <label class="toggle-switch">
-            <input type="checkbox" id="mod-toggle-${key}" ${mods[key] ? 'checked' : ''}>
+            <input type="checkbox" aria-label="${meta.name}" id="mod-toggle-${key}" ${mods[key] ? 'checked' : ''}>
             <span class="toggle-slider"></span>
           </label>
         </div>`;
@@ -178,6 +219,7 @@ function renderKeybinds(keybinds: KeybindConfig) {
     const button = document.createElement('button');
     button.className = 'keybind-key';
     button.id = `keybind-${key}`;
+    button.setAttribute('aria-label', 'Change key for ' + KEYBIND_META[key].name);
     button.dataset.binding = key;
     button.dataset.value = keybinds[key];
     button.textContent = fmtKey(keybinds[key]);
@@ -267,8 +309,7 @@ async function saveBlossomMods() {
   }
 
   try {
-    await invoke('cmd_update_instance', { instance: { ...inst, mods, keybinds } });
-    await reloadConfig();
+    await editMods(inst, latest => ({ ...latest, mods, keybinds }));
     showToast('Saved', 'success');
   } catch (e: any) { showToast('Save failed: ' + e, 'error'); }
 }
@@ -281,7 +322,7 @@ function renderBrowseTab(inst: Instance) {
     <div style="display:flex;gap:12px;margin-bottom:18px;align-items:center">
       <div class="search-bar" style="flex:1">
         <span class="search-icon">🔍</span>
-        <input class="search-input" id="modrinth-search" type="text"
+        <input class="search-input" aria-label="Find mods" id="modrinth-search" type="text"
           placeholder="Search Modrinth for mods…">
       </div>
       <div id="modrinth-version-label" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap"></div>
@@ -399,8 +440,11 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
   const projectId = String(hit.project_id ?? '');
   const title = String(hit.title ?? 'Untitled mod');
   const slug = String(hit.slug ?? '');
-  const isInstalling = installingMods.has(projectId);
+  const key = inst.id + ':' + projectId;
+  const isInstalling = installingMods.has(key);
+  const knownFile = installedFiles.get(key);
   const isInstalled = !isInstalling && installedPaths.size > 0 && (
+    (knownFile !== undefined && inst.custom_mods.includes(knownFile)) ||
     [...installedPaths].some(path => path && path.toLowerCase().startsWith(slug.toLowerCase() || '__'))
   );
 
@@ -464,7 +508,7 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
   }
 
   const button = document.createElement('button');
-  button.id = `install-btn-${projectId}`;
+  button.id = `install-btn-${key}`;
   button.className = isInstalled ? 'mod-install-btn installed' : 'mod-install-btn';
   button.disabled = isInstalling || isInstalled;
   button.textContent = isInstalling ? '⏳ Installing…' : isInstalled ? '✓ Installed' : '↓ Install';
@@ -476,10 +520,11 @@ function buildModCard(hit: any, inst: Instance, installedPaths: Set<string | und
 }
 
 async function installMod(hit: any, inst: Instance) {
-  if (installingMods.has(hit.project_id)) return;
-  installingMods.add(hit.project_id);
-
-  const btn = document.getElementById(`install-btn-${hit.project_id}`) as HTMLButtonElement | null;
+  const key = inst.id + ':' + hit.project_id;
+  if (installingMods.has(key)) return;
+  installingMods.add(key);
+  let installed = false;
+  const btn = document.getElementById(`install-btn-${key}`) as HTMLButtonElement | null;
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Fetching…'; }
 
   try {
@@ -511,29 +556,23 @@ async function installMod(hit: any, inst: Instance) {
       sha1:     file.hashes?.sha1 ?? '',
     });
 
-    // Always reload before mutating so concurrent installs don't clobber each other
-    await reloadConfig();
-    const freshInst = getSelectedInstance() ?? inst;
-    const alreadyInstalled = (freshInst.custom_mods ?? []).includes(savedPath);
-    if (!alreadyInstalled) {
-      const updated: Instance = {
-        ...freshInst,
-        custom_mods: [...(freshInst.custom_mods ?? []), savedPath],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
-    }
-
-    showToast(`${hit.title} installed!`, 'success');
-    if (btn) {
-      btn.classList.add('installed');
-      btn.textContent = '✓ Installed';
-    }
+    await editMods(inst, latest => ({
+      ...latest,
+      custom_mods: [...new Set([...latest.custom_mods, savedPath])],
+    }));
+    installedFiles.set(key, savedPath);
+    installed = true;
+    showToast(`${hit.title} installed in ${inst.name}`, 'success');
   } catch (e: any) {
     showToast(`Failed to install ${hit.title}: ${e}`, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = '↓ Install'; }
   } finally {
-    installingMods.delete(hit.project_id);
+    installingMods.delete(key);
+    const current = document.getElementById(`install-btn-${key}`) as HTMLButtonElement | null;
+    if (current) {
+      current.disabled = installed;
+      current.classList.toggle('installed', installed);
+      current.textContent = installed ? '✓ Installed' : '↓ Install';
+    }
   }
 }
 
@@ -584,15 +623,11 @@ function renderInstalledTab(inst: Instance) {
       remove.style.flexShrink = '0';
       remove.textContent = 'Remove';
       remove.addEventListener('click', async () => {
-        const current = getSelectedInstance();
-        if (!current) return;
-        const updated: Instance = {
-          ...current,
-          custom_mods: (current.custom_mods ?? []).filter(existing => existing !== path),
-        };
         try {
-          await invoke('cmd_update_instance', { instance: updated });
-          await reloadConfig();
+          await editMods(inst, latest => ({
+            ...latest,
+            custom_mods: latest.custom_mods.filter(existing => existing !== path),
+          }));
           renderModsPage();
           showToast('Mod removed', 'info');
         } catch (error) {
@@ -614,13 +649,10 @@ function renderInstalledTab(inst: Instance) {
       });
       if (!result) return;
       const paths   = Array.isArray(result) ? result : [result];
-      const current = inst.custom_mods ?? [];
-      const updated: Instance = {
-        ...inst,
-        custom_mods: [...current, ...paths.filter(p => !current.includes(p))],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
+      await editMods(inst, latest => ({
+        ...latest,
+        custom_mods: [...new Set([...latest.custom_mods, ...paths])],
+      }));
       renderModsPage();
       showToast(`Added ${paths.length} mod(s)`, 'success');
     } catch (e: any) {

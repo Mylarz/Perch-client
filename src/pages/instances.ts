@@ -1,6 +1,7 @@
 // Instances Page — Create, edit, delete game instances
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
+import { openInstanceMods } from './mods';
 import { showToast } from '../utils/toast';
 import type { Instance, LoaderType, VersionManifest } from '../types';
 
@@ -26,22 +27,39 @@ export async function renderInstancesPage() {
 
   const instances = appConfig?.instances ?? [];
   container.innerHTML = `
-    <div class="page-header">
+    <div class="page-header library-header">
       <h1 class="page-title">Instances</h1>
-      <div class="page-subtitle">Manage your Minecraft instances</div>
+      <label class="search-bar" ${instances.length ? '' : 'hidden'}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+        <input type="search" class="search-input" id="instance-search" aria-label="Search instances by name, loader or version" placeholder="Name, loader or version">
+      </label>
+      <button class="btn btn-primary" id="btn-new-instance"><span aria-hidden="true">+</span> New instance</button>
     </div>
-    <div class="instance-grid" id="instance-grid">
-      <div class="btn-new-instance" id="btn-new-instance">
-        <span class="plus-icon">+</span>
-        <span>New Instance</span>
-      </div>
+    <div class="instance-grid" id="instance-grid"></div>
+    <div class="empty-state" id="library-empty" role="status" hidden>
+      <div class="empty-title">${instances.length ? 'No matching instances' : 'Set up your first instance'}</div>
+      <div class="empty-sub">${instances.length ? 'Try another name, loader or version.' : 'Choose New instance to pick a Minecraft version and loader.'}</div>
     </div>
   `;
 
   const grid = document.getElementById('instance-grid')!;
-  for (const instance of instances) {
-    grid.insertBefore(renderInstanceCard(instance), grid.lastElementChild);
+  const empty = document.getElementById('library-empty')!;
+  const search = document.getElementById('instance-search') as HTMLInputElement;
+  const cards = instances.map(instance => {
+    const card = renderInstanceCard(instance);
+    grid.appendChild(card);
+    return { card, terms: [instance.name, instance.loader, instance.version].join(' ').toLowerCase() };
+  });
+  function filterCards() {
+    const query = search.value.trim().toLowerCase();
+    for (const { card, terms } of cards) card.hidden = !terms.includes(query);
+    empty.hidden = cards.some(({ card }) => !card.hidden);
+    grid.hidden = !empty.hidden;
   }
+  search.addEventListener('input', filterCards);
+  filterCards();
 
   document.getElementById('btn-new-instance')?.addEventListener('click', () => openInstanceModal(null));
 
@@ -69,7 +87,10 @@ export async function renderInstancesPage() {
 
 function renderInstanceCard(instance: Instance): HTMLElement {
   const loaderClass = instance.loader.toLowerCase();
-  const modCount = Object.values(instance.mods).filter(Boolean).length;
+  const supportsModules = instance.loader === 'Fabric' && instance.version === '26.1.2';
+  const count = supportsModules ? Object.values(instance.mods).filter(Boolean).length : (instance.custom_mods?.length ?? 0);
+  const unit = supportsModules ? 'active module' : 'custom mod';
+  const ram = instance.memory_mb % 1024 ? instance.memory_mb + ' MB' : instance.memory_mb / 1024 + ' GB';
 
   const card = document.createElement('div');
   card.className = 'instance-card';
@@ -78,7 +99,7 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   head.className = 'instance-card-head';
   const name = document.createElement('div');
   name.className = 'instance-name';
-  name.textContent = instance.name;
+  name.textContent = name.title = instance.name;
 
   const meta = document.createElement('div');
   meta.className = 'instance-meta';
@@ -90,12 +111,13 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   version.textContent = instance.version;
   meta.append(loader, version);
   head.append(name, meta);
+  head.classList.add('landscape-' + loaderClass);
 
   const body = document.createElement('div');
   body.className = 'instance-card-body';
   const stats = document.createElement('div');
   stats.className = 'instance-stat';
-  stats.textContent = `${instance.memory_mb} MB RAM · ${modCount} modules`;
+  stats.textContent = `${ram} RAM · ${count} ${unit}${count === 1 ? '' : 's'}`;
 
   const actions = document.createElement('div');
   actions.className = 'instance-actions';
@@ -107,7 +129,14 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   remove.className = 'btn btn-danger';
   remove.id = `inst-delete-${instance.id}`;
   remove.textContent = 'Delete';
-  actions.append(edit, remove);
+  const mods = document.createElement('button');
+  mods.className = 'btn btn-secondary';
+  mods.textContent = 'Mods';
+  mods.addEventListener('click', () => openInstanceMods(instance.id));
+  for (const action of [edit, mods, remove]) {
+    action.setAttribute('aria-label', action.textContent + ' ' + instance.name);
+  }
+  actions.append(edit, mods, remove);
   body.append(stats, actions);
   card.append(head, body);
   return card;

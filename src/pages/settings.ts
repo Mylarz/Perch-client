@@ -1,3 +1,4 @@
+import { appearancePanel } from '../appearance';
 // Settings Page
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
@@ -19,13 +20,13 @@ export async function renderSettingsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Settings</h1>
-      <div class="page-subtitle">Launcher configuration</div>
     </div>
 
-    <div style="max-width:640px;display:flex;flex-direction:column;gap:0">
+    <section class="appearance" aria-label="Appearance"></section>
+    <div class="preferences">
       <div class="settings-card">
         <div class="settings-card-head">
-          <div class="settings-head-icon">☕</div>
+          <div class="settings-head-icon" aria-hidden="true">&gt;_</div>
           <div class="settings-head-title">Java Runtime</div>
         </div>
         <div class="settings-card-body">
@@ -53,18 +54,7 @@ export async function renderSettingsPage() {
               <div class="settings-row-sub">Hide launcher to tray when the game starts</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="setting-close">
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-
-          <div class="settings-row">
-            <div class="settings-row-info">
-              <div class="settings-row-label">Auto Updates</div>
-              <div class="settings-row-sub">Automatically download launcher and mod updates</div>
-            </div>
-            <label class="toggle-switch">
-              <input type="checkbox" id="setting-autoupdate">
+              <input type="checkbox" id="setting-close" aria-label="Minimize on launch">
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -72,10 +62,10 @@ export async function renderSettingsPage() {
           <div class="settings-row">
             <div class="settings-row-info">
               <div class="settings-row-label">Discord Rich Presence</div>
-              <div class="settings-row-sub">Show current Minecraft session in your Discord status, works instantly, no setup needed</div>
+              <div class="settings-row-sub">Show your Minecraft session on Discord</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="setting-discord">
+              <input type="checkbox" id="setting-discord" aria-label="Discord Rich Presence">
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -86,11 +76,12 @@ export async function renderSettingsPage() {
         <div class="settings-card-head">
           <div class="settings-head-icon">◈</div>
           <div class="settings-head-title">Accounts</div>
+          <button class="btn btn-secondary" id="add-account">Add account</button>
         </div>
         <div class="settings-card-body" id="account-list"></div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end;padding-top:4px">
+      <div class="preferences-actions">
         <button class="btn btn-primary" id="btn-save-settings" style="padding:10px 32px">
           Save Settings
         </button>
@@ -98,17 +89,18 @@ export async function renderSettingsPage() {
     </div>
   `;
 
+  appearancePanel(container.querySelector<HTMLElement>('.appearance')!);
   const javaPathInput = document.getElementById('java-path') as HTMLInputElement;
   javaPathInput.value = javaPath;
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;
-  (document.getElementById('setting-autoupdate') as HTMLInputElement).checked = settings.auto_update;
   (document.getElementById('setting-discord') as HTMLInputElement).checked = settings.discord_rpc;
 
+  document.getElementById('add-account')!.onclick = () => document.getElementById('account-badge')?.click();
   const accountList = document.getElementById('account-list')!;
   if (accounts.length === 0) {
     const empty = document.createElement('div');
     empty.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--text-muted);padding:8px 0';
-    empty.textContent = 'No accounts. Use the sidebar login button.';
+    empty.textContent = 'Sign in to add a Minecraft account.';
     accountList.appendChild(empty);
   } else {
     for (const account of accounts) {
@@ -133,12 +125,15 @@ export async function renderSettingsPage() {
       remove.className = 'btn btn-danger';
       remove.textContent = 'Remove';
       remove.addEventListener('click', async () => {
+        if (!confirm(`Remove ${account.username} from this launcher?`)) return;
+        remove.disabled = true;
         try {
           await invoke('cmd_remove_account', { uuid: account.uuid });
           await reloadConfig();
           renderSettingsPage();
           showToast('Account removed', 'info');
         } catch (error) {
+          remove.disabled = false;
           showToast('Remove failed: ' + error, 'error');
         }
       });
@@ -204,7 +199,7 @@ export async function renderSettingsPage() {
     const config: AppConfigUpdate = {
       kind: 'settings',
       close_on_launch: (document.getElementById('setting-close') as HTMLInputElement).checked,
-      auto_update: (document.getElementById('setting-autoupdate') as HTMLInputElement).checked,
+      auto_update: settings.auto_update,
       discord_rpc: (document.getElementById('setting-discord') as HTMLInputElement).checked,
       java_path: javaPathInput.value.trim() || null,
     };

@@ -4,41 +4,32 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Perch Client</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles/index.css" />
 </head>
 <body>
   <div id="app">
 
-    <!-- ─── Top navigation bar ─────────────────────────────────── -->
+
     <div id="topbar" data-tauri-drag-region>
 
       <!-- Brand (left) -->
       <div class="topbar-brand" data-tauri-drag-region>
-        <span class="brand-mark">✿</span>
-        <span class="brand-name">Perch</span>
+        <svg class="perch-mark" aria-hidden="true" viewBox="120 139 752 747">
+        <path fill="#dbe5ed" d="M151 790 530 141V390L301 790ZM529 746A214 214 0 0 0 739 531H871A345 345 0 0 1 529 878Z"/>
+        <path fill="var(--accent)" d="M121 654 192 531H501L533 585 732 242H814L576 654ZM652 600 672 588 845 872 825 884Z"/>
+      </svg>
+      <span class="brand-name">Perch</span>
       </div>
 
-      <!-- Center tabs -->
-      <div class="top-tabs">
-        <button class="top-tab active" data-page="home">Play</button>
-        <button class="top-tab" data-page="mods">Mods</button>
-        <button class="top-tab" data-page="cosmetics">Skins</button>
-        <button class="top-tab" data-page="instances">Instances</button>
-      </div>
 
-      <!-- Right controls -->
-      <div class="topbar-right">
-
-        <!-- Account badge -->
-        <div id="account-badge">
-          <div class="account-avatar" id="account-avatar">?</div>
-          <span id="account-name">Not logged in</span>
-        </div>
-
-        <!-- Settings gear -->
+    
+      <nav class="top-tabs" aria-label="Launcher">
+        <button class="top-tab active" aria-current="page" data-page="home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l14-8z"/></svg>Play</button>
+        <button class="top-tab" data-page="instances"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7.5 12 13l10-5.5zM2 7.5v10L12 23l10-5.5v-10M12 13v10"/></svg>Instances</button>
+        <button class="top-tab" data-page="mods"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Mods</button>
+        <button class="top-tab" data-page="cosmetics"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10l4 17-9-3-9 3zM7 3q5 7 10 0"/></svg>Capes</button>
+      
+      <!-- Settings gear -->
         <button class="topbar-icon-btn" id="btn-settings" data-page="settings" title="Settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
@@ -50,6 +41,14 @@
               1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9
               a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
+        Settings</button>
+      </nav>
+      <div class="topbar-right">
+
+        <!-- Account badge -->
+        <button id="account-badge" title="Sign in or add another account">
+          <span class="account-avatar" id="account-avatar">?</span>
+          <span id="account-name">Sign in</span>
         </button>
 
         <!-- Window controls -->
@@ -63,6 +62,7 @@
     </div>
 
     <!-- ─── Main layout ────────────────────────────────────────── -->
+
     <div id="layout">
 
       <!-- Page content -->
@@ -74,15 +74,7 @@
         <div id="page-settings"  class="page"></div>
       </main>
 
-      <!-- Right sidebar -->
-      <aside id="sidebar-right">
-        <div class="sidebar-watermark">✿</div>
-        <div class="promo-card">
-          <div class="promo-icon">🌸</div>
-          <div class="promo-title">Perch Client</div>
-          <div class="promo-sub">You're on the latest version. Enjoy the game!</div>
-        </div>
-      </aside>
+
 
     </div>
   </div>

@@ -14,13 +14,13 @@ export async function renderCosmeticsPage() {
   if (accounts.length === 0) {
     container.innerHTML = `
       <div class="page-header">
-        <h1 class="page-title">Cosmetics</h1>
-        <div class="page-subtitle">Custom cape per account, rendered in-game via Fabric mixin</div>
+        <h1 class="page-title">Capes</h1>
+        <div class="page-subtitle">Choose a cape for each account.</div>
       </div>
       <div class="empty-state">
-        <div class="empty-icon">✿</div>
+        <div class="empty-icon">◇</div>
         <div class="empty-title">No accounts added</div>
-        <div class="empty-sub">Login via the sidebar first.</div>
+        <div class="empty-sub">Sign in using the account button at the top.</div>
       </div>
     `;
     return;
@@ -28,12 +28,12 @@ export async function renderCosmeticsPage() {
 
   container.innerHTML = `
     <div class="page-header">
-      <h1 class="page-title">Cosmetics</h1>
-      <div class="page-subtitle">Custom cape per account, rendered in-game via Fabric mixin</div>
+      <h1 class="page-title">Capes</h1>
+      <div class="page-subtitle">Choose a cape for each account.</div>
     </div>
 
     <div class="cosmetics-grid">
-      <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="cape-controls">
         <div class="settings-card">
           <div class="settings-card-head">
             <div class="settings-head-icon">◈</div>
@@ -51,7 +51,7 @@ export async function renderCosmeticsPage() {
 
         <div class="settings-card">
           <div class="settings-card-head">
-            <div class="settings-head-icon">🌸</div>
+            <div class="settings-head-icon">◇</div>
             <div class="settings-head-title">Cape Source</div>
           </div>
           <div class="settings-card-body">
@@ -65,20 +65,20 @@ export async function renderCosmeticsPage() {
             </div>
 
             <div style="text-align:center;margin:10px 0;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">
-              — or —
+              or
             </div>
 
             <button class="btn btn-secondary" id="btn-upload-cape" style="width:100%;justify-content:center">
-              📁 Upload Local File
+              Choose local PNG
             </button>
 
-            <div style="margin-top:14px;padding:12px 14px;background:rgba(168,85,247,0.04);
-              border:1px solid rgba(168,85,247,0.14);border-radius:var(--radius-md)">
-              <div style="font-size:10px;font-family:var(--font-mono);color:var(--text-muted);line-height:1.9">
+            <div style="margin-top:14px;padding:12px 14px;background:rgba(var(--tone),0.04);
+              border:1px solid rgba(var(--tone),0.14);border-radius:var(--radius-md)">
+              <div style="font-size:12px;color:var(--text-secondary);line-height:1.55">
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>
                 Size: 64×32 px (classic) or 64×64 px<br>
-                Visible locally + to other Perch users.
+                For Perch on Fabric 26.1.2.
               </div>
             </div>
           </div>
@@ -126,12 +126,11 @@ export async function renderCosmeticsPage() {
     try {
       const selected = await openDialog({
         multiple: false,
-        filters: [{ name: 'Image', extensions: ['png', 'jpg', 'gif'] }],
+        filters: [{ name: 'Image', extensions: ['png'] }],
       });
       if (selected && typeof selected === 'string') {
-        const fileUrl = `asset://localhost/${selected.replace(/\\/g, '/')}`;
         urlInput.value = selected;
-        updatePreview(fileUrl);
+        updatePreview(selected);
         showToast('File selected, click Save Cape to apply', 'info');
       }
     } catch (error) {
@@ -160,8 +159,11 @@ function createCapePlaceholder(iconText: string, message: string): HTMLElement {
 }
 
 function renderCapePreviewContent(url: string | null): HTMLElement {
-  if (!url) return createCapePlaceholder('✿', 'No cape set');
+  if (!url) return createCapePlaceholder('◇', 'No cape set');
 
+  if (/^[A-Za-z]:[\\/]/.test(url) || url.startsWith('/')) {
+    return createCapePlaceholder('◇', 'Local file selected. Preview in game.');
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);

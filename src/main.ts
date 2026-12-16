@@ -1,3 +1,4 @@
+import { loadAppearance } from './appearance';
 // Perch Client — Main TypeScript SPA Entry Point
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -34,12 +35,15 @@ export function navigateTo(page: string) {
     document.getElementById('btn-settings')?.classList.remove('active');
   }
 
+  document.querySelector('[data-page][aria-current]')?.removeAttribute('aria-current');
+  document.querySelector(`[data-page="${page}"]`)?.setAttribute('aria-current', 'page');
   currentPage = page;
+  document.getElementById('content')?.scrollTo(0, 0);
 
   // Activate new page
   document.getElementById(`page-${page}`)?.classList.add('active');
 
-  // Activate matching tab (only Play/Mods/Skins/Servers tabs, not Settings)
+  // Activate matching tab (only Play/Instances/Mods/Capes tabs, not Settings)
   const tab = document.querySelector(`.top-tab[data-page="${page}"]`);
   if (tab) {
     tab.classList.add('active');
@@ -80,7 +84,7 @@ function setupWindowControls() {
 
 // ── Navigation ────────────────────────────────────────────────────
 function setupNavigation() {
-  // Top tabs (Play / Mods / Skins / Servers)
+  // Top tabs (Play / Instances / Mods / Capes)
   document.querySelectorAll<HTMLElement>('.top-tab[data-page]').forEach(el => {
     el.addEventListener('click', e => {
       e.preventDefault();
@@ -105,6 +109,7 @@ export async function reloadConfig() {
     appConfig = await invoke<AppConfig>('cmd_get_config');
     updateAccountDisplay();
   } catch (e) {
+    showToast('Could not load your launcher settings. Try reopening Perch.', 'error');
     console.error('Config load failed:', e);
   }
 }
@@ -118,9 +123,9 @@ function updateAccountDisplay() {
 
   if (account) {
     nameEl.textContent   = account.username;
-    avatarEl.textContent = account.username[0].toUpperCase();
+    avatarEl.textContent = account.username.charAt(0).toUpperCase() || '?';
   } else {
-    nameEl.textContent   = 'Not logged in';
+    nameEl.textContent   = 'Sign in';
     avatarEl.textContent = '?';
   }
 }
@@ -227,7 +232,7 @@ async function setupEventListeners() {
       setTimeout(() => overlay.remove(), 300);
     }
     await reloadConfig();
-    await PAGES['home']();
+    await PAGES[currentPage]();
     showToast('Microsoft Login Successful!', 'success');
   });
 
@@ -243,6 +248,7 @@ async function setupEventListeners() {
 
 // ── Bootstrap ─────────────────────────────────────────────────────
 async function init() {
+  loadAppearance();
   setupWindowControls();
   setupNavigation();
   await reloadConfig();
