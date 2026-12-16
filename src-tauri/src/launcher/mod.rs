@@ -1,5 +1,5 @@
 // Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
-// Supports Vanilla, Fabric, and Forge with Aikar's JVM flags
+// Supports Vanilla, Fabric, and Forge with per-instance memory limits
 
 use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
@@ -132,10 +132,45 @@ pub struct LaunchOptions {
 
 // ─── Game Launcher ────────────────────────────────────────────────────────────
 
+// Match the single game session shown by the launcher, even after a UI reload.
+static SESSION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn install_jar(source: &Path, destination: &Path) -> Result<()> {
+    let source = tokio::fs::canonicalize(source).await?;
+    if let Ok(existing) = tokio::fs::canonicalize(destination).await {
+        if existing == source {
+            return Ok(());
+        }
+    }
+
+    // Stage alongside the target so a failed copy never truncates the previous JAR.
+    let temp = destination.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result: Result<()> = async {
+        let bytes = tokio::fs::copy(source, &temp).await?;
+        if bytes == 0 {
+            bail!("Mod JAR is empty");
+        }
+        tokio::fs::rename(&temp, destination).await?;
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(temp).await;
+    }
+    result
+}
+
+fn supports_perch(instance: &Instance) -> bool {
+    instance.loader == LoaderType::Fabric && instance.version == "26.1.2"
+}
+
 pub struct GameLauncher;
 
 impl GameLauncher {
     pub async fn launch(app: &AppHandle, opts: LaunchOptions) -> Result<()> {
+        let session = SESSION
+            .try_lock()
+            .map_err(|_| anyhow!("Minecraft is already starting or running"))?;
         let config = crate::config::load_config(app).await?;
 
         let instance = config
@@ -246,20 +281,16 @@ impl GameLauncher {
             .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
         Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
 
-        // ── 5. Inject bundled Perch mods (all Fabric versions) ─────────────
-        // The mixin config ships with required:false / defaultRequire:0 so
-        // injections that don't match the running MC version are silently
-        // skipped rather than crashing. Non-Fabric instances get any stale
-        // blossom JAR removed so it can't be picked up by a vanilla/Forge run.
+        // Only install the bundled mod on the Minecraft version it targets.
         let cape_url = config
             .cosmetics
             .capes
             .get(&opts.account_uuid)
             .cloned()
             .unwrap_or_default();
-        if instance.loader == LoaderType::Fabric {
-            let _ = app.emit("launch_status", "Injecting Perch mods...");
-            if let Err(e) = Self::inject_blossom_mods(
+        if supports_perch(&instance) {
+            let _ = app.emit("launch_status", "Installing Perch mods...");
+            Self::inject_blossom_mods(
                 app,
                 &game_dir,
                 &instance.mods,
@@ -267,17 +298,11 @@ impl GameLauncher {
                 &instance.loader,
                 cape_url,
             )
-            .await
-            {
-                // Non-fatal — log and continue; game still launches without blossom features
-                tracing::warn!("Perch injection failed (continuing): {}", e);
-            }
+            .await?;
         } else {
-            // Clean up any stale blossom JAR left from a previous Fabric launch
             let stale = game_dir.join("mods").join("blossom-client-mod.jar");
             if stale.exists() {
-                let _ = tokio::fs::remove_file(&stale).await;
-                tracing::info!("Removed stale blossom JAR from non-Fabric instance");
+                tokio::fs::remove_file(stale).await?;
             }
         }
 
@@ -288,17 +313,11 @@ impl GameLauncher {
             tokio::fs::create_dir_all(&mods_dir).await?;
             for src_path in &instance.custom_mods {
                 let src = std::path::Path::new(src_path);
-                if !src.exists() {
-                    tracing::warn!("Custom mod not found, skipping: {}", src_path);
-                    continue;
-                }
-                let filename = src.file_name().unwrap_or_default();
+                let filename = src.file_name().ok_or_else(|| anyhow!("Missing mod name"))?;
                 let dest = mods_dir.join(filename);
-                let _ = tokio::fs::remove_file(&dest).await;
-                match tokio::fs::copy(src, &dest).await {
-                    Ok(_) => tracing::info!("Copied custom mod: {:?} → {:?}", src, dest),
-                    Err(e) => tracing::warn!("Failed to copy custom mod {:?}: {}", src, e),
-                }
+                install_jar(src, &dest)
+                    .await
+                    .map_err(|e| anyhow!("Could not install {}: {e}", src.display()))?;
             }
         }
 
@@ -368,18 +387,18 @@ impl GameLauncher {
             .arg(&version_profile.main_class)
             .args(&game_args)
             .current_dir(&game_dir)
-            .stdout(Stdio::piped())
-            // Discard stderr — piping it without a reader deadlocks the JVM
-            // because Fabric/Mixin fills the 4 KB pipe buffer during startup.
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .stdin(Stdio::null());
 
-        tracing::info!("Spawning JVM: {} {:?}", java_exe, cmd);
+        tracing::info!("Starting Minecraft {}", instance.version);
         let mut child = cmd.spawn()?;
 
         if opts.close_launcher {
             if let Some(window) = app.get_webview_window("main") {
-                window.hide()?;
+                if let Err(error) = window.hide() {
+                    tracing::warn!("Could not hide launcher: {error}");
+                }
             }
         }
 
@@ -409,16 +428,9 @@ impl GameLauncher {
             None
         };
 
-        // Merge stdout/stderr and emit to frontend; stop Discord on exit
+        // Minecraft writes its own logs. Never forward raw output or account arguments.
         let app_clone = app.clone();
         tokio::spawn(async move {
-            if let Some(stdout) = child.stdout.take() {
-                use tokio::io::{AsyncBufReadExt, BufReader};
-                let mut reader = BufReader::new(stdout).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    let _ = app_clone.emit("game_log", &line);
-                }
-            }
             let status = child.wait().await;
             tracing::info!("Game exited: {:?}", status);
 
@@ -427,7 +439,14 @@ impl GameLauncher {
                 handle.stop();
             }
 
-            let _ = app_clone.emit("game_exited", ());
+            if opts.close_launcher {
+                if let Some(window) = app_clone.get_webview_window("main") {
+                    let _ = window.show();
+                }
+            }
+            let success = status.is_ok_and(|exit| exit.success());
+            drop(session);
+            let _ = app_clone.emit("game_exited", success);
         });
 
         Ok(())
@@ -453,8 +472,7 @@ impl GameLauncher {
                 .await
             }
             LoaderType::Forge => {
-                // For Forge, fall back to vanilla for now (full Forge install is complex)
-                Self::fetch_vanilla_profile(http, data_dir, &instance.version).await
+                bail!("Forge is not supported yet. Choose Fabric or Vanilla in Instances.")
             }
         }
     }
@@ -798,11 +816,9 @@ impl GameLauncher {
         let blossom_jar = Self::blossom_jar_path(app);
         if Self::blossom_jar_valid(&blossom_jar) {
             let dest = mods_dir.join("blossom-client-mod.jar");
-            // Remove stale copy first so a partial write can't persist
-            let _ = tokio::fs::remove_file(&dest).await;
-            tokio::fs::copy(&blossom_jar, &dest).await?;
+            install_jar(&blossom_jar, &dest).await?;
         } else {
-            tracing::warn!("Perch mod JAR missing or invalid at {:?}", blossom_jar);
+            bail!("Perch mod JAR is missing or invalid. Reinstall Perch Client.");
         }
 
         // Write mod config JSON so the Fabric mod knows which modules to enable
@@ -918,34 +934,9 @@ impl GameLauncher {
 
     fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
         let mut args = vec![
-            format!("-Xms{}M", memory_mb / 2),
+            format!("-Xms{}M", (memory_mb / 2).min(512)),
             format!("-Xmx{}M", memory_mb),
-            // ── Aikar's JVM Flags ──────────────────────────────────────────────
-            "-XX:+UseG1GC".to_string(),
-            "-XX:+ParallelRefProcEnabled".to_string(),
-            "-XX:MaxGCPauseMillis=200".to_string(),
-            "-XX:+UnlockExperimentalVMOptions".to_string(),
-            "-XX:+DisableExplicitGC".to_string(),
-            "-XX:+AlwaysPreTouch".to_string(),
-            "-XX:G1NewSizePercent=30".to_string(),
-            "-XX:G1MaxNewSizePercent=40".to_string(),
-            "-XX:G1HeapRegionSize=8M".to_string(),
-            "-XX:G1ReservePercent=20".to_string(),
-            "-XX:G1HeapWastePercent=5".to_string(),
-            "-XX:G1MixedGCCountTarget=4".to_string(),
-            "-XX:InitiatingHeapOccupancyPercent=15".to_string(),
-            "-XX:G1MixedGCLiveThresholdPercent=90".to_string(),
-            "-XX:G1RSetUpdatingPauseTimePercent=5".to_string(),
-            "-XX:SurvivorRatio=32".to_string(),
-            "-XX:+PerfDisableSharedMem".to_string(),
-            "-XX:MaxTenuringThreshold=1".to_string(),
-            "-Dusing.aikars.flags=https://mcflags.emc.gs".to_string(),
-            "-Daikars.new.flags=true".to_string(),
-            // ── Java 21 / Blossom performance extras ──────────────────────────
-            // G1GC string deduplication — saves RAM on servers with lots of chat
-            "-XX:+UseStringDeduplication".to_string(),
-            // Increase thread stack size — prevents stack overflows with deep mod chains
-            "-Xss1M".to_string(),
+            // Let the selected JVM size its collector and grow the heap on demand.
             // Consistent UTF-8 encoding across all locales
             "-Dfile.encoding=UTF-8".to_string(),
             // Prevent log4j JNDI lookups (log4shell safety + skips lookup overhead)
@@ -1182,6 +1173,31 @@ fn safe_relative_path(value: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod library_path_tests {
     use super::*;
+
+    #[test]
+    fn heap_starts_small_and_respects_the_configured_limit() {
+        let args = GameLauncher::build_jvm_args(8192, &None);
+        assert!(args.contains(&"-Xms512M".to_string()));
+        assert!(args.contains(&"-Xmx8192M".to_string()));
+        assert!(!args.iter().any(|arg| arg.contains("AlwaysPreTouch")));
+    }
+
+    #[tokio::test]
+    async fn mod_copy_preserves_existing_files_on_failure_or_self_copy() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        tokio::fs::create_dir(&dir).await.unwrap();
+        let jar = dir.join("mod.jar");
+        let source = dir.join("source.jar");
+        tokio::fs::write(&jar, b"original").await.unwrap();
+        install_jar(&jar, &jar).await.unwrap();
+        tokio::fs::write(&source, b"").await.unwrap();
+        assert!(install_jar(&source, &jar).await.is_err());
+        assert_eq!(tokio::fs::read(&jar).await.unwrap(), b"original");
+        tokio::fs::write(&source, b"updated").await.unwrap();
+        install_jar(&source, &jar).await.unwrap();
+        assert_eq!(tokio::fs::read(&jar).await.unwrap(), b"updated");
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
 
     #[test]
     fn rejects_instance_ids_that_are_not_uuids() {

@@ -18,6 +18,8 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Provide the matching Fabric API on clean instances via Loom's nested JAR support.
+    include "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 }
 
 processResources {

@@ -50,6 +50,16 @@ function main() {
   const version = readProperty('mod_version');
   const builtJar = path.join(modDir, 'build', 'libs', `${archiveName}-${version}.jar`);
   assertJar(builtJar);
+  const listing = spawnSync('jar', ['tf', builtJar], { encoding: 'utf8' });
+  if (listing.status !== 0) throw new Error('Unable to inspect the mod with the JDK jar tool');
+  const entries = listing.stdout.split(/\r?\n/);
+  for (const required of ['fabric.mod.json', 'com/blossom/client/BlossomClient.class',
+    'com/blossom/client/gui/BlossomMenuScreen.class']) {
+    if (!entries.includes(required)) throw new Error('Missing mod entry: ' + required);
+  }
+  if (!entries.some(entry => /^META-INF\/jars\/fabric-api-.*\.jar$/.test(entry))) {
+    throw new Error('Bundled mod is missing Fabric API');
+  }
 
   const resourceDir = path.join(root, 'src-tauri', 'resources');
   const resourceJar = path.join(resourceDir, 'blossom-client-mod.jar');

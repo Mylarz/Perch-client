@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { renderHomePage } from './pages/home';
+import { renderHomePage, resetLaunch } from './pages/home';
 import { renderInstancesPage } from './pages/instances';
 import { renderModsPage } from './pages/mods';
 import { renderCosmeticsPage } from './pages/cosmetics';
@@ -203,7 +203,8 @@ async function setupEventListeners() {
 
   await listen('download_progress', (event: any) => {
     const { downloaded, total, file } = event.payload;
-    const pct   = Math.round((downloaded / total) * 100);
+    const ratio = total > 0 ? downloaded / total : 0;
+    const pct = Number.isFinite(ratio) ? Math.round(Math.max(0, Math.min(1, ratio)) * 100) : 0;
     const fill  = document.getElementById('progress-fill')  as HTMLElement;
     const label = document.getElementById('progress-label');
     const pctEl = document.getElementById('progress-pct');
@@ -212,12 +213,10 @@ async function setupEventListeners() {
     if (pctEl) pctEl.textContent = `${pct}%`;
   });
 
-  await listen('game_exited', () => {
-    const btn = document.getElementById('btn-launch') as HTMLButtonElement;
-    if (btn) { btn.disabled = false; btn.textContent = 'LAUNCH'; }
-    const prog = document.getElementById('progress-section');
-    if (prog) prog.classList.remove('visible');
-    showToast('Game session ended', 'info');
+  await listen<boolean>('game_exited', event => {
+    resetLaunch();
+    if (event.payload) showToast('Game session ended', 'info');
+    else showToast('Minecraft exited unexpectedly. Check the instance logs/latest.log file.', 'error');
     reloadConfig();
   });
 

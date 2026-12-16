@@ -1,5 +1,6 @@
 // Copies exactly one Tauri NSIS installer from the known Cargo target output.
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -16,10 +17,7 @@ const RELEASES_DIR = path.join(ROOT, 'releases');
 function getBundleDirectories() {
   const relative = path.join('release', 'bundle', 'nsis');
   if (TARGET_TRIPLE) {
-    return [
-      path.join(TARGET_DIR, TARGET_TRIPLE, relative),
-      path.join(TARGET_DIR, relative),
-    ];
+    return [path.join(TARGET_DIR, TARGET_TRIPLE, relative)];
   }
   return [path.join(TARGET_DIR, relative)];
 }
@@ -44,14 +42,22 @@ function run() {
   }
 
   const source = installers[0];
-  const stat = fs.statSync(source);
+  const stat = fs.lstatSync(source);
   if (!stat.isFile() || stat.size === 0) {
     throw new Error(`Installer is empty or invalid: ${source}`);
   }
 
+  const bytes = fs.readFileSync(source);
+  const pe = bytes.length >= 64 ? bytes.readUInt32LE(60) : 0;
+  if (bytes.toString('latin1', 0, 2) !== 'MZ' || pe < 64 || pe + 24 > bytes.length ||
+      bytes.readUInt32LE(pe) !== 0x4550) {
+    throw new Error('Invalid Windows executable header: ' + source);
+  }
+  const digest = createHash('sha256').update(bytes).digest('hex');
   fs.mkdirSync(RELEASES_DIR, { recursive: true });
   const destination = path.join(RELEASES_DIR, path.basename(source));
-  fs.copyFileSync(source, destination);
+  fs.writeFileSync(destination, bytes);
+  fs.writeFileSync(destination + '.sha256', digest + '  ' + path.basename(destination) + '\n');
 
   const sizeMb = (fs.statSync(destination).size / 1024 / 1024).toFixed(1);
   console.log(`Copied ${path.basename(source)} (${sizeMb} MB) to releases/`);

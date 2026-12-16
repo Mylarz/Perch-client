@@ -2,10 +2,34 @@
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig } from '../main';
 import { showToast } from '../utils/toast';
-import type { VersionManifest, LaunchOptions } from '../types';
+import type { LaunchOptions } from '../types';
 
 let selectedInstanceId: string | null = null;
-let versions: VersionManifest | null = null;
+let launchState: 'idle' | 'starting' | 'running' = 'idle';
+let attempt = 0;
+
+export function resetLaunch() {
+  attempt++;
+  launchState = 'idle';
+  syncLaunchControls();
+}
+
+function syncLaunchControls() {
+  const button = document.getElementById('btn-launch') as HTMLButtonElement | null;
+  if (!button) return;
+  const busy = launchState !== 'idle';
+  const empty = !appConfig?.instances.length;
+  const signedOut = !appConfig?.accounts.length;
+  button.disabled = busy || empty || signedOut;
+  button.textContent = launchState === 'starting' ? 'LAUNCHING…'
+    : launchState === 'running' ? 'RUNNING…'
+    : empty ? 'CREATE AN INSTANCE FIRST' : signedOut ? 'LOGIN TO PLAY' : 'LAUNCH';
+  for (const id of ['select-instance', 'select-account']) {
+    const select = document.getElementById(id) as HTMLSelectElement | null;
+    if (select) select.disabled = busy;
+  }
+  document.getElementById('progress-section')?.classList.toggle('visible', launchState === 'starting');
+}
 
 const SERVER_EXAMPLES = [
   { icon: '⚔', name: 'Hypixel', addr: 'mc.hypixel.net' },
@@ -14,14 +38,6 @@ const SERVER_EXAMPLES = [
 
 export async function renderHomePage() {
   const container = document.getElementById('page-home')!;
-
-  if (!versions) {
-    try {
-      versions = await invoke<VersionManifest>('cmd_get_versions');
-    } catch {
-      versions = { latest: { release: '1.21.4', snapshot: '1.21.4' }, versions: [] };
-    }
-  }
 
   const instances = appConfig?.instances ?? [];
   const accounts = appConfig?.accounts ?? [];
@@ -33,11 +49,7 @@ export async function renderHomePage() {
   const activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? instances[0] ?? null;
   const noInstances = instances.length === 0;
   const noAccounts = accounts.length === 0;
-  const latestVersion = versions?.latest?.release ?? '1.21.4';
-  const displayVersion = activeInstance?.version ?? latestVersion;
-  const releaseVersions = (versions?.versions ?? [])
-    .filter(version => version.type === 'release')
-    .slice(0, 30);
+  const displayVersion = activeInstance?.version ?? 'No instance';
 
   container.innerHTML = `
     <div class="play-hero">
@@ -48,11 +60,6 @@ export async function renderHomePage() {
           <div class="hero-eyebrow">Ready to play</div>
           <div class="hero-title-row">
             <div class="hero-version" id="hero-version"></div>
-            <div class="hero-version-badge" id="hero-version-badge">
-              <span id="hero-version-badge-text"></span>
-              <span class="chevron">▾</span>
-              <div class="version-dropdown" id="version-dropdown"></div>
-            </div>
           </div>
           <div class="hero-loader-row" id="hero-loader-row"></div>
         </div>
@@ -120,42 +127,18 @@ export async function renderHomePage() {
 
   const heroVersion = document.getElementById('hero-version')!;
   heroVersion.textContent = displayVersion;
-  const versionBadge = document.getElementById('hero-version-badge')!;
-  versionBadge.hidden = releaseVersions.length === 0;
-  document.getElementById('hero-version-badge-text')!.textContent = displayVersion;
-
-  const versionDropdown = document.getElementById('version-dropdown')!;
-  for (const version of releaseVersions) {
-    const item = document.createElement('div');
-    item.className = 'version-dd-item';
-    item.dataset.version = version.id;
-    if (version.id === (activeInstance?.version ?? '')) item.classList.add('selected');
-    item.textContent = version.id;
-    if (version.id === latestVersion) {
-      const latest = document.createElement('span');
-      latest.style.cssText = 'color:var(--pink);font-size:9px';
-      latest.textContent = 'LATEST';
-      item.appendChild(latest);
-    }
-    versionDropdown.appendChild(item);
-  }
-
   const loaderRow = document.getElementById('hero-loader-row')!;
   const loaderBadge = document.createElement('span');
   loaderBadge.className = 'hero-loader-badge';
   loaderBadge.textContent = activeInstance?.loader ?? 'No instance selected';
   loaderRow.appendChild(loaderBadge);
+  const memoryBadge = document.createElement('span');
   if (activeInstance) {
-    const memoryBadge = document.createElement('span');
     memoryBadge.className = 'hero-loader-badge';
     memoryBadge.style.cssText = 'background:rgba(244,114,182,0.1);border-color:rgba(244,114,182,0.25);color:var(--pink)';
     memoryBadge.textContent = `${activeInstance.memory_mb} MB`;
     loaderRow.appendChild(memoryBadge);
   }
-
-  const launchButton = document.getElementById('btn-launch') as HTMLButtonElement;
-  launchButton.disabled = noInstances || noAccounts;
-  launchButton.textContent = noInstances ? 'CREATE AN INSTANCE FIRST' : noAccounts ? 'LOGIN TO PLAY' : 'LAUNCH';
 
   const selectInstance = document.getElementById('select-instance') as HTMLSelectElement;
   if (noInstances) {
@@ -227,39 +210,17 @@ export async function renderHomePage() {
     const instance = instances.find(item => item.id === selectedInstanceId);
     if (instance) {
       heroVersion.textContent = instance.version;
-      document.getElementById('hero-version-badge-text')!.textContent = instance.version;
+      loaderBadge.textContent = instance.loader;
+      memoryBadge.textContent = `${instance.memory_mb} MB`;
     }
   });
 
-  const badge = document.getElementById('hero-version-badge');
-  const dropdown = document.getElementById('version-dropdown');
-
-  if (badge && dropdown) {
-    badge.addEventListener('click', event => {
-      event.stopPropagation();
-      badge.classList.toggle('open');
-      dropdown.classList.toggle('open');
-    });
-
-    document.addEventListener('click', () => {
-      badge.classList.remove('open');
-      dropdown.classList.remove('open');
-    });
-
-    dropdown.querySelectorAll<HTMLElement>('.version-dd-item').forEach(item => {
-      item.addEventListener('click', event => {
-        event.stopPropagation();
-        badge.classList.remove('open');
-        dropdown.classList.remove('open');
-      });
-    });
-  }
-
+  syncLaunchControls();
   document.getElementById('btn-launch')?.addEventListener('click', handleLaunch);
 }
 
 async function handleLaunch() {
-  const button = document.getElementById('btn-launch') as HTMLButtonElement;
+  if (launchState !== 'idle') return;
   const accountId = (document.getElementById('select-account') as HTMLSelectElement)?.value;
 
   if (!selectedInstanceId || !accountId) {
@@ -267,12 +228,11 @@ async function handleLaunch() {
     return;
   }
 
-  button.disabled = true;
-  button.textContent = 'LAUNCHING…';
-
-  const progressSection = document.getElementById('progress-section')!;
-  progressSection.classList.add('visible');
-
+  const current = ++attempt;
+  launchState = 'starting';
+  syncLaunchControls();
+  const status = document.getElementById('launch-status');
+  if (status) status.textContent = 'Initializing…';
   const fill = document.getElementById('progress-fill') as HTMLElement;
   const label = document.getElementById('progress-label');
   const percent = document.getElementById('progress-pct');
@@ -288,12 +248,11 @@ async function handleLaunch() {
 
   try {
     await invoke('cmd_launch_game', { opts: options });
-    showToast('Game launched!', 'success');
-    button.textContent = 'RUNNING…';
+    if (attempt !== current) return;
+    launchState = 'running';
+    syncLaunchControls();
   } catch (error) {
     showToast('Launch failed: ' + error, 'error');
-    button.disabled = false;
-    button.textContent = 'LAUNCH';
-    progressSection.classList.remove('visible');
+    if (attempt === current) resetLaunch();
   }
 }

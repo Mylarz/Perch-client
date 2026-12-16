@@ -14,7 +14,7 @@ export async function renderInstancesPage() {
     try {
       versions = await invoke<VersionManifest>('cmd_get_versions');
     } catch {
-      versions = { latest: { release: '1.20.4', snapshot: '1.20.4' }, versions: [] };
+      showToast('Version list unavailable. Reopen Instances to retry.', 'error');
     }
   }
 
@@ -135,7 +135,7 @@ function openInstanceModal(existing: Instance | null) {
           <label class="form-label" for="inst-loader">Loader</label>
           <select class="select-field input-field" id="inst-loader">
             <option value="Fabric">Fabric</option>
-            <option value="Forge">Forge</option>
+            <option value="Forge" disabled>Forge (unavailable)</option>
             <option value="Vanilla">Vanilla</option>
           </select>
         </div>
@@ -151,7 +151,7 @@ function openInstanceModal(existing: Instance | null) {
       <div class="form-group">
         <label class="form-label" for="inst-jvmargs">Extra JVM Arguments <span style="font-weight:400;opacity:0.6">(optional)</span></label>
         <input class="input-field" id="inst-jvmargs" type="text"
-          placeholder="-Xss4M -Dfml.ignoreInvalidMinecraftCertificates=true" />
+          placeholder="-Xss4M" />
       </div>
 
       <div class="modal-footer">
@@ -169,6 +169,9 @@ function openInstanceModal(existing: Instance | null) {
 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
   const availableVersions = (versions?.versions ?? []).filter(version => version.type === 'release').slice(0, 40);
+  if (existing && !availableVersions.some(v => v.id === existing.version)) {
+    versionSelect.add(new Option(existing.version, existing.version, true, true));
+  }
   for (const version of availableVersions) {
     const option = document.createElement('option');
     option.value = version.id;
@@ -179,6 +182,18 @@ function openInstanceModal(existing: Instance | null) {
 
   const loaderSelect = overlay.querySelector('#inst-loader') as HTMLSelectElement;
   loaderSelect.value = existing?.loader ?? 'Fabric';
+
+  const hint = document.createElement('small');
+  hint.style.color = 'var(--text-muted)';
+  const updateHint = () => {
+    hint.textContent = loaderSelect.value === 'Fabric' && versionSelect.value === '26.1.2'
+      ? 'Includes Perch modules and Fabric API.'
+      : 'Bundled Perch modules require Fabric 26.1.2.';
+  };
+  loaderSelect.after(hint);
+  loaderSelect.addEventListener('change', updateHint);
+  versionSelect.addEventListener('change', updateHint);
+  updateHint();
 
   const ramInput = overlay.querySelector('#inst-ram') as HTMLInputElement;
   ramInput.max = String(systemRamMb);
@@ -209,10 +224,15 @@ function openInstanceModal(existing: Instance | null) {
     const name = nameInput.value.trim();
     const version = versionSelect.value;
     const loader = loaderSelect.value as LoaderType;
-    const memory_mb = Math.min(
-      Math.max(512, parseInt(ramInput.value) || 2048),
-      systemRamMb
-    );
+    const memory_mb = ramInput.valueAsNumber;
+    if (!version || loader === 'Forge') {
+      showToast('Choose a Minecraft version and a supported loader.', 'error');
+      return;
+    }
+    if (!Number.isInteger(memory_mb) || memory_mb < 512 || memory_mb > systemRamMb) {
+      showToast(`Choose between 512 and ${systemRamMb} MB of RAM.`, 'error');
+      return;
+    }
     const java_args = javaArgsInput.value.trim() || null;
 
     if (!name) {
@@ -225,7 +245,8 @@ function openInstanceModal(existing: Instance | null) {
       name,
       version,
       loader,
-      loader_version: null,
+      loader_version: existing?.loader === loader && existing.version === version
+        ? existing.loader_version : null,
       game_dir: existing?.game_dir ?? null,
       mods: existing?.mods ?? {
         free_camera: true,
@@ -247,6 +268,7 @@ function openInstanceModal(existing: Instance | null) {
       custom_mods: existing?.custom_mods ?? [],
     };
 
+    saveButton.disabled = true;
     try {
       if (existing) {
         await invoke('cmd_update_instance', { instance });
@@ -259,6 +281,7 @@ function openInstanceModal(existing: Instance | null) {
       close();
       renderInstancesPage();
     } catch (error) {
+      saveButton.disabled = false;
       showToast('Failed: ' + error, 'error');
     }
   });
