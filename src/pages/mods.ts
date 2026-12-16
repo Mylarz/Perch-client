@@ -7,14 +7,9 @@ import type { Instance, ModConfig, KeybindConfig } from '../types';
 
 // ── Module metadata ────────────────────────────────────────────────────────────
 
-const MOD_META: Record<keyof ModConfig, { name: string; desc: string; icon: string }> = {
-  free_camera:     { name: 'FreeCamera',      desc: 'Detach camera for free-look without moving your player', icon: '◎' },
-  cps_counter:     { name: 'CPS Counter',     desc: 'HUD overlay: clicks per second (L+R separate)',          icon: '⟳' },
-  combo_counter:   { name: 'Combo Counter',   desc: 'Tracks consecutive hits — displays your combo streak',    icon: '⚡' },
-  reach_display:   { name: 'Reach Display',   desc: 'Real-time exact reach distance to block / entity',        icon: '⬚' },
-  fullbright:      { name: 'Fullbright',       desc: 'Gamma override — see everything without torches',         icon: '☀' },
-  keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'WASD + LMB/RMB visualizer on-screen',                    icon: '⌨' },
-  fps_tps_display: { name: 'FPS/TPS Display', desc: 'Live FPS and server TPS shown in your HUD',              icon: '◈' },
+const MOD_META = {
+  free_camera: {name: 'Free camera', desc: 'Detach the view from the player', icon: '◎'},
+  fullbright: {name: 'Fullbright', desc: 'Adjust game brightness', icon: '☀'},
 };
 
 const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
@@ -27,15 +22,16 @@ const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
 
 let selectedInstanceId: string | null = null;
 let listeningFor:       string | null = null;
-let activeTab: 'modules' | 'browse' | 'installed' = 'modules';
+let activeTab: 'modules' | 'browse' | 'installed' = 'browse';
 let searchQuery  = '';
-let searchOffset = 0;
-let searchTotal  = 0;
-let searchLoading = false;
 let installingMods = new Set<string>();
 
 // ── Entry point ────────────────────────────────────────────────────────────────
 
+export function selectModsProfile(id: string, tab: 'browse' | 'installed' = 'browse') {
+  selectedInstanceId = id;
+  activeTab = tab;
+}
 export async function renderModsPage() {
   const container = document.getElementById('page-mods')!;
   const instances = appConfig?.instances ?? [];
@@ -47,12 +43,12 @@ export async function renderModsPage() {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">Mods</h1>
-        <div class="page-subtitle">Blossom modules · Modrinth browser · installed mods</div>
+        <div class="page-subtitle">Modrinth · Browse compatible files and manage your profile</div>
       </div>
       <div class="empty-state">
         <div class="empty-icon">◈</div>
         <div class="empty-title">No instances found</div>
-        <div class="empty-sub">Create one in the Instances tab first.</div>
+        <div class="empty-sub">Create one in the Profiles tab first.</div>
       </div>
     `;
     return;
@@ -61,27 +57,24 @@ export async function renderModsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Mods</h1>
-      <div class="page-subtitle">Blossom modules · Modrinth browser · installed mods</div>
+      <div class="page-subtitle">Modrinth · Browse compatible files and manage your profile</div>
     </div>
 
     <!-- Top bar: instance picker + tabs + save -->
     <div class="mods-topbar">
       <div class="select-wrapper" style="min-width:180px">
         <select class="select-field" id="mod-instance-select">
-          ${instances.map(i =>
-            `<option value="${i.id}" ${i.id === selectedInstanceId ? 'selected' : ''}>${i.name} · ${i.version}</option>`
-          ).join('')}
         </select>
       </div>
 
       <div class="tab-bar">
-        ${(['modules', 'browse', 'installed'] as const).map(t => `
+        ${(['browse', 'installed', 'modules'] as const).map(t => `
           <button class="tab-btn ${activeTab === t ? 'active' : ''}" data-tab="${t}">
-            ${t === 'modules' ? 'Modules' : t === 'browse' ? 'Browse' : 'Installed'}
+            ${t === 'modules' ? 'Controls' : t === 'browse' ? 'Browse' : 'Installed'}
           </button>`).join('')}
       </div>
 
-      <button class="btn btn-primary" id="btn-save-mods" style="margin-left:auto">Save</button>
+      <button class="btn btn-primary" id="btn-save-mods" ${activeTab === 'modules' ? '' : 'hidden'} style="margin-left:auto">Save</button>
     </div>
 
     <!-- Tab panels -->
@@ -100,9 +93,12 @@ export async function renderModsPage() {
 
   // Instance switcher
   const sel = document.getElementById('mod-instance-select') as HTMLSelectElement;
+  sel.setAttribute('aria-label', 'Install to profile');
+  instances.forEach(i => sel.add(new Option([i.name, i.version, i.loader].join(' · '), i.id)));
+  sel.value = selectedInstanceId ?? '';
   sel.addEventListener('change', () => {
     selectedInstanceId = sel.value;
-    searchOffset = 0;
+
     renderModsPage();
   });
 
@@ -115,18 +111,6 @@ export async function renderModsPage() {
   if (activeTab === 'browse')    renderBrowseTab(inst);
   if (activeTab === 'installed') renderInstalledTab(inst);
 
-  // Global remove hook for inline onclick
-  (window as any).__removeCustomMod = async (path: string) => {
-    const i = getSelectedInstance();
-    if (!i) return;
-    const updated: Instance = { ...i, custom_mods: (i.custom_mods ?? []).filter(p => p !== path) };
-    try {
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
-      renderModsPage();
-      showToast('Mod removed', 'info');
-    } catch (e: any) { showToast('Remove failed: ' + e, 'error'); }
-  };
 }
 
 function getSelectedInstance(): Instance | null {
@@ -139,7 +123,7 @@ function renderModulesTab(inst: Instance) {
   document.getElementById('tab-modules')!.innerHTML = `
     <div class="grid-2" style="gap:20px;align-items:start">
       <div>
-        <div class="section-label">Blossom Modules</div>
+        <div class="section-label">Game controls</div>
         <div id="mod-toggles"></div>
       </div>
       <div>
@@ -157,7 +141,7 @@ function renderModulesTab(inst: Instance) {
 
 function renderToggles(mods: ModConfig) {
   document.getElementById('mod-toggles')!.innerHTML =
-    (Object.keys(MOD_META) as (keyof ModConfig)[]).map(key => {
+    (Object.keys(MOD_META) as (keyof typeof MOD_META)[]).map(key => {
       const meta = MOD_META[key];
       return `
         <div class="toggle-row">
@@ -218,8 +202,8 @@ async function saveBlossomMods() {
   const inst = getSelectedInstance();
   if (!inst) return;
 
-  const mods: ModConfig = {} as ModConfig;
-  (Object.keys(MOD_META) as (keyof ModConfig)[]).forEach(key => {
+  const mods: ModConfig = { ...inst.mods };
+  (Object.keys(MOD_META) as (keyof typeof MOD_META)[]).forEach(key => {
     const el = document.getElementById(`mod-toggle-${key}`) as HTMLInputElement | null;
     mods[key] = el?.checked ?? inst.mods[key];
   });
@@ -239,294 +223,218 @@ async function saveBlossomMods() {
 
 // ── Browse (Modrinth) tab ──────────────────────────────────────────────────────
 
+type Hit = { project_id: string; title: string; description: string; downloads: number; icon_url?: string };
+type Build = {
+  version_number: string; game_versions: string[]; loaders: string[];
+  files: { primary: boolean; filename: string; url: string; hashes: { sha1: string } }[];
+  dependencies: { dependency_type: string; project_id?: string }[];
+};
+let category = '';
+let ordering = 'relevance';
+let searchGeneration = 0;
+let mutating = Promise.resolve();
+const categories = ['optimization','utility','adventure','decoration','equipment','library','storage','technology','worldgen'];
+
+function action(text: string, fn: () => void) {
+  const b = document.createElement('button');
+  b.className = 'get-mod';
+  b.textContent = text;
+  b.onclick = fn;
+  return b;
+}
+
 function renderBrowseTab(inst: Instance) {
   const panel = document.getElementById('tab-browse')!;
+  if (inst.loader === 'Vanilla') {
+    panel.textContent = 'Select a Fabric or Forge profile to install mods.';
+    return;
+  }
   panel.innerHTML = `
-    <div style="display:flex;gap:12px;margin-bottom:18px;align-items:center">
-      <div class="search-bar" style="flex:1">
-        <span class="search-icon">🔍</span>
-        <input class="search-input" id="modrinth-search" type="text"
-          placeholder="Search Modrinth for mods…"
-          value="${searchQuery}">
-      </div>
-      <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap">
-        ${inst.version} · ${inst.loader}
-      </div>
+    <div class="browse-tools">
+      <input type="search" aria-label="Search Modrinth" placeholder="Search Modrinth…" />
+      <select aria-label="Category"><option value="">All categories</option></select>
+      <select aria-label="Sort"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="updated">Recently updated</option><option value="newest">Newest</option></select>
     </div>
-
-    <div class="mod-grid" id="mod-grid" style="min-height:200px"></div>
-
-    <div id="load-more-row" style="text-align:center;margin-top:20px;display:none">
-      <button class="btn btn-secondary" id="btn-load-more">Load more</button>
-    </div>
-  `;
-
-  const searchInput = document.getElementById('modrinth-search') as HTMLInputElement;
-  let debounce: ReturnType<typeof setTimeout>;
-  searchInput.addEventListener('input', () => {
-    clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      searchQuery  = searchInput.value.trim();
-      searchOffset = 0;
-      doSearch(inst, true);
-    }, 350);
-  });
-  searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      clearTimeout(debounce);
-      searchQuery  = searchInput.value.trim();
-      searchOffset = 0;
-      doSearch(inst, true);
+    <div class="result-info"><span role="status"></span><span class="target"></span></div>
+    <div class="catalog-list"></div><div class="catalog-end"></div>`;
+  const input = panel.querySelector('input')!;
+  const selects = panel.querySelectorAll('select');
+  const status = panel.querySelector<HTMLElement>('[role="status"]')!;
+  const list = panel.querySelector<HTMLElement>('.catalog-list')!;
+  const end = panel.querySelector<HTMLElement>('.catalog-end')!;
+  panel.querySelector('.target')!.textContent = inst.loader + ' · ' + inst.version;
+  categories.forEach(c => selects[0].add(new Option(c[0].toUpperCase()+c.slice(1),c)));
+  selects[0].value = category;
+  selects[1].value = ordering;
+  input.value = searchQuery;
+  let timer: ReturnType<typeof setTimeout>;
+  async function search(offset = 0) {
+    clearTimeout(timer);
+    if (!panel.isConnected) return;
+    const generation = ++searchGeneration;
+    searchQuery = input.value.trim();
+    if (!offset) list.replaceChildren();
+    end.replaceChildren();
+    status.textContent = 'Searching Modrinth…';
+    try {
+      const result = await invoke<{ hits: Hit[]; total_hits: number }>('cmd_search_modrinth', {
+        query: searchQuery, gameVersion: inst.version, loader: inst.loader.toLowerCase(), offset, category, ordering,
+      });
+      if (generation !== searchGeneration || !panel.isConnected) return;
+      result.hits.forEach(hit => list.append(buildRow(hit, inst)));
+      const next = offset + result.hits.length;
+      status.textContent = result.total_hits ? result.total_hits.toLocaleString() + ' matches' : 'No matches. Try another category or search.';
+      if (next < result.total_hits && result.hits.length) end.append(action('Load more', () => search(next)));
+    } catch (e) {
+      if (generation !== searchGeneration || !panel.isConnected) return;
+      status.textContent = 'Modrinth search failed. ' + String(e);
+      end.append(action('Retry', () => search(offset)));
     }
-  });
-
-  document.getElementById('btn-load-more')?.addEventListener('click', () => doSearch(inst, false));
-
-  doSearch(inst, true);
+  }
+  input.oninput = () => {
+    ++searchGeneration;
+    clearTimeout(timer);
+    timer = setTimeout(() => search(), 280);
+  };
+  input.onkeydown = e => { if (e.key === 'Enter') search(); };
+  selects[0].onchange = () => { category = selects[0].value; search(); };
+  selects[1].onchange = () => { ordering = selects[1].value; search(); };
+  search();
 }
 
-async function doSearch(inst: Instance, reset: boolean) {
-  if (searchLoading) return;
-  searchLoading = true;
-
-  const grid       = document.getElementById('mod-grid');
-  const loadMoreRow = document.getElementById('load-more-row');
-  if (!grid) return;
-
-  if (reset) {
-    searchOffset = 0;
-    grid.innerHTML = `
-      <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)">
-        Searching…
-      </div>`;
-    if (loadMoreRow) loadMoreRow.style.display = 'none';
+function buildRow(hit: Hit, inst: Instance) {
+  const row = document.createElement('article');
+  row.className = 'listing-row';
+  row.innerHTML = '<div class="mod-art"></div><div class="result-copy"><strong></strong><p></p><small></small></div>';
+  const art = row.querySelector<HTMLElement>('.mod-art')!;
+  art.textContent = hit.title.slice(0,1);
+  if (hit.icon_url?.startsWith('https://cdn.modrinth.com/')) {
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { art.textContent = hit.title.slice(0,1); };
+    img.src = hit.icon_url;
+    art.replaceChildren(img);
   }
-
-  const loader = inst.loader === 'Fabric' ? 'fabric' : inst.loader === 'Forge' ? 'forge' : 'vanilla';
-
-  try {
-    const result = await invoke<{
-      hits: any[];
-      total_hits: number;
-      offset: number;
-      limit: number;
-    }>('cmd_search_modrinth', {
-      query:       searchQuery,
-      gameVersion: inst.version,
-      loader,
-      offset:      searchOffset,
-    });
-
-    searchTotal = result.total_hits;
-
-    if (reset) grid.innerHTML = '';
-
-    if (result.hits.length === 0 && searchOffset === 0) {
-      grid.innerHTML = `
-        <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--text-muted);font-family:var(--font-mono)">
-          No mods found for "${searchQuery}" on ${inst.version} ${loader}
-        </div>`;
-    } else {
-      const installedPaths = new Set((inst.custom_mods ?? []).map(p => p.split(/[\\/]/).pop()));
-
-      result.hits.forEach(hit => {
-        grid.insertAdjacentHTML('beforeend', buildModCard(hit, inst, installedPaths));
+  row.querySelector('strong')!.textContent = hit.title;
+  row.querySelector('p')!.textContent = hit.description;
+  row.querySelector('small')!.textContent = hit.downloads.toLocaleString() + ' downloads';
+  const builds = document.createElement('section');
+  builds.className = 'builds';
+  builds.hidden = true;
+  const get = action('Get mod', async () => {
+    if (!builds.hidden) { builds.hidden = true; get.textContent = 'Get mod'; return; }
+    get.disabled = true;
+    get.textContent = 'Checking…';
+    try {
+      const loader = inst.loader.toLowerCase();
+      const versions = await invoke<Build[]>('cmd_get_mod_versions', {
+        projectId: hit.project_id, gameVersion: inst.version, loader,
       });
-
-      searchOffset += result.hits.length;
-
-      // Wire install buttons
-      result.hits.forEach(hit => {
-        document.getElementById(`install-btn-${hit.project_id}`)?.addEventListener('click', () => {
-          installMod(hit, inst);
+      if (!row.isConnected) return;
+      builds.replaceChildren();
+      for (const v of versions) {
+        if (!v.game_versions.includes(inst.version) || !v.loaders.includes(loader)) continue;
+        const file = v.files.find(f => f.primary) ?? v.files[0];
+        if (!file || !file.filename.toLowerCase().endsWith('.jar')) continue;
+        const line = document.createElement('div');
+        line.className = 'download-row';
+        const copy = document.createElement('div');
+        copy.className = 'result-copy';
+        copy.textContent = v.version_number + ' · ' + file.filename;
+        const required = v.dependencies.filter(d => d.dependency_type === 'required');
+        const info = document.createElement('small');
+        info.textContent = 'Install to ' + inst.name + (required.length
+          ? ' · Additional dependencies required: ' + required.map(d => d.project_id || 'check mod page').join(', ') : '');
+        copy.append(info);
+        const installed = () => appConfig?.instances.find(p => p.id === inst.id)?.custom_mods
+          ?.some(p => p.split(/[\\/]/).pop() === file.filename);
+        const button = action('Install', async () => {
+          button.disabled = true;
+          button.textContent = 'Downloading…';
+          try {
+            await installFile(inst, file);
+            button.textContent = 'Installed';
+            showToast(hit.title + ' added to ' + inst.name, 'success');
+          } catch (e) {
+            button.disabled = false;
+            button.textContent = 'Retry';
+            info.textContent = String(e);
+          }
         });
-      });
-    }
-
-    if (loadMoreRow) {
-      loadMoreRow.style.display = searchOffset < searchTotal ? '' : 'none';
-    }
-  } catch (e: any) {
-    if (reset) {
-      grid.innerHTML = `
-        <div style="grid-column:1/-1;text-align:center;padding:48px 0;color:var(--error);font-family:var(--font-mono)">
-          ${e}
-        </div>`;
-    }
-    console.error('Modrinth search error:', e);
-  } finally {
-    searchLoading = false;
-  }
+        if (installed()) { button.disabled = true; button.textContent = 'Installed'; }
+        line.append(copy, button);
+        builds.append(line);
+      }
+      if (!builds.childElementCount) builds.textContent = 'No compatible JAR found for this profile.';
+      builds.hidden = false;
+      get.textContent = 'Close';
+    } catch (e) {
+      get.textContent = 'Retry';
+      showToast('Could not load versions: ' + String(e), 'error');
+    } finally { get.disabled = false; }
+  });
+  row.append(get, builds);
+  return row;
 }
 
-function buildModCard(hit: any, _inst: Instance, installedPaths: Set<string | undefined>): string {
-  const isInstalling = installingMods.has(hit.project_id);
-  // Derive a likely filename from the slug so we can detect already-installed mods
-  const slugFile = hit.slug ? hit.slug + '.jar' : null;
-  const isInstalled = !isInstalling && installedPaths.size > 0 && (
-    [...installedPaths].some(p => p && p.toLowerCase().startsWith(hit.slug?.toLowerCase() ?? '__'))
-  );
-
-  const dlFormatted = hit.downloads >= 1_000_000
-    ? (hit.downloads / 1_000_000).toFixed(1) + 'M'
-    : hit.downloads >= 1_000
-    ? (hit.downloads / 1_000).toFixed(0) + 'K'
-    : String(hit.downloads);
-
-  const iconHtml = hit.icon_url
-    ? `<img src="${hit.icon_url}" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'" />`
-    : hit.title[0];
-
-  const categories = (hit.categories ?? []).slice(0, 3)
-    .map((c: string) => `<span class="mod-tag">${c}</span>`)
-    .join('');
-
-  const btnClass = isInstalled ? 'mod-install-btn installed' : 'mod-install-btn';
-  const btnText  = isInstalling ? '⏳ Installing…' : isInstalled ? '✓ Installed' : '↓ Install';
-  const btnDisabled = isInstalling || isInstalled ? 'disabled' : '';
-
-  return `
-    <div class="mod-card">
-      <div class="mod-card-top">
-        <div class="mod-icon">${iconHtml}</div>
-        <div class="mod-meta">
-          <div class="mod-title">${hit.title}</div>
-          <div class="mod-dl">↓ ${dlFormatted} downloads</div>
-        </div>
-      </div>
-      <div class="mod-desc">${hit.description}</div>
-      <div class="mod-footer">
-        <div class="mod-tags">${categories}</div>
-        <button id="install-btn-${hit.project_id}" class="${btnClass}" ${btnDisabled}>
-          ${btnText}
-        </button>
-      </div>
-    </div>`;
-}
-
-async function installMod(hit: any, inst: Instance) {
-  if (installingMods.has(hit.project_id)) return;
-  installingMods.add(hit.project_id);
-
-  const btn = document.getElementById(`install-btn-${hit.project_id}`) as HTMLButtonElement | null;
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Fetching…'; }
-
-  try {
-    const loader = inst.loader === 'Fabric' ? 'fabric' : inst.loader === 'Forge' ? 'forge' : 'vanilla';
-
-    const versions = await invoke<any[]>('cmd_get_mod_versions', {
-      projectId:   hit.project_id,
-      gameVersion: inst.version,
-      loader,
-    });
-
-    if (versions.length === 0) {
-      showToast(`No compatible version of ${hit.title} for ${inst.version} ${loader}`, 'error');
-      return;
-    }
-
-    const bestVersion = versions[0];
-    const file = bestVersion.files.find((f: any) => f.primary) ?? bestVersion.files[0];
-    if (!file) {
-      showToast(`${hit.title}: no downloadable file found`, 'error');
-      return;
-    }
-
-    if (btn) btn.textContent = '⏳ Downloading…';
-
-    const savedPath = await invoke<string>('cmd_download_mod_file', {
-      url:      file.url,
-      filename: file.filename,
-      sha1:     file.hashes?.sha1 ?? '',
-    });
-
-    // Always reload before mutating so concurrent installs don't clobber each other
+function mutateMods(inst: Instance, change: (paths: string[]) => string[]) {
+  const task = mutating.then(async () => {
+    const config = await invoke<{instances: Instance[]}>('cmd_get_config');
+    const fresh = config.instances.find(p => p.id === inst.id);
+    if (!fresh || fresh.version !== inst.version || fresh.loader !== inst.loader)
+      throw new Error('Profile changed. Reopen Mods and select a compatible version.');
+    const paths = [...new Set(change(fresh.custom_mods ?? []))];
+    await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths}});
     await reloadConfig();
-    const freshInst = getSelectedInstance() ?? inst;
-    const alreadyInstalled = (freshInst.custom_mods ?? []).includes(savedPath);
-    if (!alreadyInstalled) {
-      const updated: Instance = {
-        ...freshInst,
-        custom_mods: [...(freshInst.custom_mods ?? []), savedPath],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
-    }
-
-    showToast(`${hit.title} installed!`, 'success');
-    if (btn) {
-      btn.classList.add('installed');
-      btn.textContent = '✓ Installed';
-    }
-  } catch (e: any) {
-    showToast(`Failed to install ${hit.title}: ${e}`, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = '↓ Install'; }
-  } finally {
-    installingMods.delete(hit.project_id);
-  }
+  });
+  mutating = task.catch(() => {});
+  return task;
 }
 
-// ── Installed tab ──────────────────────────────────────────────────────────────
+async function installFile(inst: Instance, file: Build['files'][number]) {
+  const key = JSON.stringify([inst.id,file.filename]);
+  if (installingMods.has(key)) throw new Error('Already downloading this file.');
+  if (new URL(file.url).origin !== 'https://cdn.modrinth.com' ||
+      !/^[^\\/<>:"|?*]+\.jar$/i.test(file.filename) || !/^[a-f0-9]{40}$/i.test(file.hashes.sha1))
+    throw new Error('Invalid Modrinth file metadata. Refresh the catalog.');
+  installingMods.add(key);
+  try {
+    const saved = await invoke<string>('cmd_download_mod_file', {
+      url: file.url, filename: file.filename, sha1: file.hashes.sha1,
+    });
+    await mutateMods(inst, paths => [...paths, saved]);
+  } finally { installingMods.delete(key); }
+}
 
 function renderInstalledTab(inst: Instance) {
   const panel = document.getElementById('tab-installed')!;
-  const mods  = inst.custom_mods ?? [];
-
-  panel.innerHTML = `
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
-      <div class="section-label" style="margin:0">Installed (${mods.length})</div>
-      <button class="btn btn-secondary" id="btn-add-jar" style="margin-left:auto">
-        + Add .jar from disk
-      </button>
-    </div>
-    ${mods.length === 0 ? `
-      <div class="empty-state">
-        <div class="empty-icon">◈</div>
-        <div class="empty-title">No mods installed</div>
-        <div class="empty-sub">Browse Modrinth or add a local .jar file.</div>
-      </div>
-    ` : `<div id="installed-list"></div>`}
-  `;
-
-  if (mods.length > 0) {
-    const list = document.getElementById('installed-list')!;
-    list.innerHTML = mods.map(p => {
-      const name        = p.split(/[\\/]/).pop() ?? p;
-      const escapedPath = p.replace(/\\/g, '\\\\').replace(/"/g, '&quot;');
-      return `
-        <div class="installed-item">
-          <div class="installed-icon">◈</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</div>
-            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);
-              white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p}</div>
-          </div>
-          <button class="btn btn-danger" style="flex-shrink:0"
-            onclick="window.__removeCustomMod('${escapedPath}')">Remove</button>
-        </div>`;
-    }).join('');
-  }
-
-  document.getElementById('btn-add-jar')?.addEventListener('click', async () => {
+  panel.innerHTML = '<div class="result-info"><strong></strong></div>';
+  panel.querySelector('strong')!.textContent = 'Installed · ' + (inst.custom_mods ?? []).length;
+  panel.firstElementChild!.append(action('Add JAR from disk', async () => {
     try {
-      const result = await openFileDialog({
-        title:    'Select Mod JAR(s)',
-        filters:  [{ name: 'Mod JAR', extensions: ['jar'] }],
-        multiple: true,
-      });
-      if (!result) return;
-      const paths   = Array.isArray(result) ? result : [result];
-      const current = inst.custom_mods ?? [];
-      const updated: Instance = {
-        ...inst,
-        custom_mods: [...current, ...paths.filter(p => !current.includes(p))],
-      };
-      await invoke('cmd_update_instance', { instance: updated });
-      await reloadConfig();
-      renderModsPage();
-      showToast(`Added ${paths.length} mod(s)`, 'success');
-    } catch (e: any) {
-      showToast('Failed to add: ' + e, 'error');
-    }
-  });
+      const files = await openFileDialog({title:'Choose mods', filters:[{name:'Mod JAR',extensions:['jar']}], multiple:true});
+      if (!files) return;
+      const paths = Array.isArray(files) ? files : [files];
+      await mutateMods(inst, old => [...old,...paths]);
+      if (panel.isConnected) renderModsPage();
+    } catch (e) { showToast(String(e), 'error'); }
+  }));
+  for (const path of inst.custom_mods ?? []) {
+    const row = document.createElement('div');
+    row.className = 'listing-row';
+    const name = document.createElement('div');
+    name.className = 'result-copy';
+    name.textContent = path.split(/[\\/]/).pop() ?? path;
+    name.title = path;
+    row.append(name,action('Remove', async () => {
+      try {
+        await mutateMods(inst, paths => paths.filter(p => p !== path));
+        if (panel.isConnected) renderModsPage();
+      } catch (e) { showToast(String(e), 'error'); }
+    }));
+    panel.append(row);
+  }
+  if (!inst.custom_mods?.length) panel.append(action('Browse mods', () => { activeTab='browse'; renderModsPage(); }));
 }

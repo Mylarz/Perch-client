@@ -43,11 +43,7 @@ public class ReachDisplay {
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled || currentReach <= 0) return y;
         Font font = Minecraft.getInstance().font;
-        ctx.text(font, String.format("§7Reach §f%.2f§7m", currentReach), x, y, 0xFFFFFF, true);
-        if (!targetType.isEmpty()) {
-            ctx.text(font, "§8→ " + targetType, x, y + font.lineHeight + 1, 0x888888, true);
-            return y + font.lineHeight * 2 + 4;
-        }
-        return y + font.lineHeight + 2;
+        int next = HudLine.draw(ctx, font, String.format("Reach  %.2f m", currentReach), x, y);
+        return targetType.isEmpty() ? next : HudLine.draw(ctx, font, targetType, x, next);
     }
 }

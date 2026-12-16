@@ -32,7 +32,6 @@ public class CpsCounter {
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled) return y;
         Font font = Minecraft.getInstance().font;
-        ctx.text(font, String.format("§7CPS §f%d §7/ §f%d", displayLeft, displayRight), x, y, 0xFFFFFF, true);
-        return y + font.lineHeight + 2;
+        return HudLine.draw(ctx, font, "CPS  " + displayLeft + " / " + displayRight, x, y);
     }
 }

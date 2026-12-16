@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { renderHomePage } from './pages/home';
+import { renderHomePage, endSession } from './pages/home';
 import { renderInstancesPage } from './pages/instances';
 import { renderModsPage } from './pages/mods';
 import { renderCosmeticsPage } from './pages/cosmetics';
@@ -26,28 +26,24 @@ const PAGES: Record<string, () => Promise<void>> = {
 export function navigateTo(page: string) {
   if (page === currentPage) return;
 
-  // Deactivate old page and tab
-  document.getElementById(`page-${currentPage}`)?.classList.remove('active');
-  document.querySelector(`.top-tab[data-page="${currentPage}"]`)?.classList.remove('active');
-  // Also clear active from settings gear if it was active
-  if (currentPage === 'settings') {
-    document.getElementById('btn-settings')?.classList.remove('active');
-  }
-
+  const bar = document.querySelector<HTMLElement>('.top-tabs')!;
+  const tabs = Array.from(bar.querySelectorAll<HTMLElement>('[data-page]'));
+  const next = tabs.findIndex(t => t.dataset.page === page);
+  if (next < 0) return;
+  const previous = tabs.findIndex(t => t.dataset.page === currentPage);
+  const old = document.getElementById('page-' + currentPage);
+  old?.classList.remove('active', 'tab-change');
+  bar.style.setProperty('--tab', String(next));
+  tabs.forEach((tab, i) => {
+    tab.classList.toggle('active', i === next);
+    if (i === next) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  });
+  const panel = document.getElementById('page-' + page)!;
+  panel.style.setProperty('--from', next > previous ? '46px' : '-46px');
+  panel.classList.add('active', 'tab-change');
+  document.getElementById('content')?.scrollTo(0, 0);
   currentPage = page;
-
-  // Activate new page
-  document.getElementById(`page-${page}`)?.classList.add('active');
-
-  // Activate matching tab (only Play/Mods/Skins/Servers tabs, not Settings)
-  const tab = document.querySelector(`.top-tab[data-page="${page}"]`);
-  if (tab) {
-    tab.classList.add('active');
-  } else if (page === 'settings') {
-    // Settings has a gear icon button, not a tab — highlight it
-    document.getElementById('btn-settings')?.classList.add('active');
-  }
-
   PAGES[page]?.();
 }
 
@@ -86,11 +82,6 @@ function setupNavigation() {
       e.preventDefault();
       navigateTo(el.dataset.page!);
     });
-  });
-
-  // Settings gear button
-  document.getElementById('btn-settings')?.addEventListener('click', () => {
-    navigateTo('settings');
   });
 
   // Account badge → auth modal
@@ -196,20 +187,17 @@ async function setupEventListeners() {
 
   await listen('download_progress', (event: any) => {
     const { downloaded, total, file } = event.payload;
-    const pct   = Math.round((downloaded / total) * 100);
+    const pct   = total > 0 && Number.isFinite(downloaded) ? Math.min(100, Math.max(0, Math.round(downloaded / total * 100))) : null;
     const fill  = document.getElementById('progress-fill')  as HTMLElement;
     const label = document.getElementById('progress-label');
     const pctEl = document.getElementById('progress-pct');
-    if (fill)  fill.style.width  = `${pct}%`;
+    if (fill)  fill.style.width  = pct === null ? '0%' : `${pct}%`;
     if (label) label.textContent = file;
-    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (pctEl) pctEl.textContent = pct === null ? '' : `${pct}%`;
   });
 
   await listen('game_exited', () => {
-    const btn = document.getElementById('btn-launch') as HTMLButtonElement;
-    if (btn) { btn.disabled = false; btn.textContent = 'LAUNCH'; }
-    const prog = document.getElementById('progress-section');
-    if (prog) prog.classList.remove('visible');
+    endSession();
     showToast('Game session ended', 'info');
     reloadConfig();
   });

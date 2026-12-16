@@ -73,31 +73,45 @@ pub async fn cmd_search_modrinth(
     game_version: String,
     loader: String,
     offset: u64,
+    category: Option<String>,
+    ordering: Option<String>,
 ) -> Result<SearchResponse, String> {
     let http = Client::builder()
         .user_agent(USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
 
-    // Build facets: project_type=mod + game version + loader
-    let facets = format!(
-        r#"[["project_type:mod"],["versions:{}"],["categories:{}"]]"#,
-        game_version,
-        loader.to_lowercase()
-    );
-
+    let mut groups = vec![
+        vec!["project_type:mod".to_string()],
+        vec![format!("versions:{}", game_version)],
+        vec![format!("categories:{}", loader.to_lowercase())],
+        vec!["client_side:required".to_string(), "client_side:optional".to_string()],
+    ];
+    if let Some(value) = category.filter(|s| !s.is_empty()) {
+        groups.push(vec![format!("categories:{}", value)]);
+    }
+    let facets = serde_json::to_string(&groups).map_err(|e| e.to_string())?;
+    let index = match ordering.as_deref() {
+        Some("downloads") => "downloads",
+        Some("updated") => "updated",
+        Some("newest") => "newest",
+        _ => "relevance",
+    };
     let url = format!(
-        "{}/search?query={}&facets={}&limit=20&offset={}&index=relevance",
+        "{}/search?query={}&facets={}&limit=20&offset={}&index={}",
         API,
         urlencoding::encode(&query),
         urlencoding::encode(&facets),
         offset,
+        index,
     );
 
     let resp: SearchResponse = http
         .get(&url)
         .send()
         .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
         .map_err(|e| e.to_string())?
         .json()
         .await
@@ -134,6 +148,8 @@ pub async fn cmd_get_mod_versions(
         .send()
         .await
         .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
         .json()
         .await
         .map_err(|e| e.to_string())?;
@@ -150,7 +166,19 @@ pub async fn cmd_download_mod_file(
     filename: String,
     sha1: String,
 ) -> Result<String, String> {
-    let cache_dir = mod_cache_dir(&app);
+    let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("cdn.modrinth.com")
+        || parsed.port_or_known_default() != Some(443)
+        || !filename.to_ascii_lowercase().ends_with(".jar")
+        || filename.chars().any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c))
+        || sha1.len() != 40
+        || !sha1.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("Invalid Modrinth file metadata".into());
+    }
+    let sha1 = sha1.to_ascii_lowercase();
+    let cache_dir = mod_cache_dir(&app).join(&sha1);
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|e| e.to_string())?;
@@ -180,6 +208,8 @@ pub async fn cmd_download_mod_file(
         .get(&url)
         .send()
         .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
         .map_err(|e| e.to_string())?
         .bytes()
         .await
