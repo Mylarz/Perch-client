@@ -28,6 +28,34 @@ public class FrameSamplesTest {
         assert f.bar(0) == -30 && f.bar(1) == -16 && f.bar(2) == 16;
         f.sample(t += 500_000L, true);
         assert f.bar(0) == 1 && !f.label().equals("Sampling...");
+        f.reset();
+        f.sample(1, false);
+        f.sample(5_000_001, false);
+        assert f.prepareGraph(5_000_001) == 1;
+        f.sample(40_000_001, false);
+        assert f.prepareGraph(40_000_001) == 1 && f.graphBar(0) == 5;
+        assert f.prepareGraph(55_000_001) == 2 && f.graphBar(0) == -30;
+        f.reset();
+        assert f.prepareGraph(55_000_002) == 0;
+        var random = new java.util.Random(27);
+        for (int n = 100; n <= 1024; n++) {
+            f.reset();
+            t = 1;
+            f.sample(t, false);
+            long[] times = new long[n];
+            for (int i = 0; i < n; i++) {
+                times[i] = (1L + random.nextInt(50)) * 1_000_000;
+                f.sample(t += times[i], i == n - 1);
+            }
+            java.util.Arrays.sort(times);
+            int k = (n + 99) / 100;
+            long sum = 0;
+            for (int i = n - k; i < n; i++) sum += times[i];
+            long low = Math.round(k * 1_000_000_000.0 / sum);
+            double p99 = times[n - 1 - n / 100] / 1_000_000.0;
+            assert f.label().equals("1% low " + low + "  P99 " + p99 + " ms") : n;
+        }
+        System.out.println("20 Hz graph cache and 925 comparisons against full sort passed");
         System.out.println("Graph-only mode, slow frames and bar limits passed");
         System.out.println("Stable cadence, outlier, wraparound and reset passed");
     }

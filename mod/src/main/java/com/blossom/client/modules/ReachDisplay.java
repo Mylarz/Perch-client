@@ -33,7 +33,8 @@ public class ReachDisplay {
         int nextDistance = (int)Math.round(currentReach * 100);
         if (nextDistance != centimeters) {
             centimeters = nextDistance;
-            label = String.format(java.util.Locale.ROOT, "Reach  %.2f m", currentReach);
+            int fraction = centimeters % 100;
+            label = "Reach  " + centimeters / 100 + (fraction < 10 ? ".0" : ".") + fraction + " m";
         }
         switch (result.getType()) {
             case BLOCK  -> targetType = "Block";

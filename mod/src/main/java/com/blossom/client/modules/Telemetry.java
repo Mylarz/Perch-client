@@ -20,7 +20,8 @@ public final class Telemetry {
     private final int[] enabled = new int[HudLayout.COUNT];
     private final int[] counts = new int[4];
     private final FrameSamples frames = new FrameSamples();
-    private Object lastWorld;
+    private final EquipmentHud inventory = new EquipmentHud(), equipment = new EquipmentHud();
+    private Object lastWorld, lastPlayer;
     private long started;
     private int ticks, size, revision = -1;
     private boolean counters;
@@ -37,6 +38,8 @@ public final class Telemetry {
         revision = HudLayout.revision();
         Arrays.fill(lines, null);
         Arrays.fill(effects, null);
+        inventory.clear();
+        equipment.clear();
         frames.reset();
         ticks = 0;
     }
@@ -44,12 +47,18 @@ public final class Telemetry {
     public void tick(Minecraft client) {
         var p = client.player;
         if (p == null || client.level == null) {
-            lastWorld = null;
+            if (lastWorld != null) pause();
+            lastWorld = lastPlayer = null;
             started = 0;
             return;
         }
-        if (lastWorld != client.level || revision != HudLayout.revision()) {
+        if (client.options.hideGui || client.screen instanceof com.blossom.client.gui.HudEditorScreen) {
+            pause();
+            return;
+        }
+        if (lastWorld != client.level || lastPlayer != p || revision != HudLayout.revision()) {
             lastWorld = client.level;
+            lastPlayer = p;
             if (started == 0) started = System.nanoTime();
             lastX = p.getX();
             lastZ = p.getZ();
@@ -166,10 +175,18 @@ public final class Telemetry {
 
     public static void beginFrame(Minecraft mc, long now) { HudLine.begin(mc.font, now); }
 
-    public void pause() { frames.reset(); }
+    public boolean active() { return size != 0; }
+
+    public void pause() {
+        if (lastPlayer == null) return;
+        lastPlayer = null;
+        inventory.clear();
+        equipment.clear();
+        frames.reset();
+    }
 
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
-        if (lastWorld != client.level || client.player == null || size == 0) return;
+        if (lastWorld != client.level || lastPlayer != client.player || size == 0 || revision != HudLayout.revision()) return;
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
             if (client.screen != null) frames.reset();
             else frames.sample(now, HudLayout.enabled(33));
@@ -178,7 +195,7 @@ public final class Telemetry {
             int i = enabled[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
             switch (i) {
-                case 21, 22 -> EquipmentHud.draw(g, client, i, x, y);
+                case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now);
                 case 23 -> {
                     for (int j = 0; j < effects.length && effects[j] != null; j++)
                         y = HudLine.draw(g, client.font, effects[j], x, y, HudLayout.COUNT + 2 + j);
@@ -186,11 +203,11 @@ public final class Telemetry {
                 case 33 -> HudLine.draw(g, client.font, frames.label(), x, y, i);
                 case 34 -> {
                     if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
-                    int limit = Math.min(64, frames.count());
+                    int limit = frames.prepareGraph(now);
                     if (limit == 0) break;
-                    int right = x + 130, bar = frames.bar(0);
+                    int right = x + 130, bar = frames.graphBar(0);
                     for (int age = 1; age <= limit; age++) {
-                        int next = age < limit ? frames.bar(age) : 0;
+                        int next = age < limit ? frames.graphBar(age) : 0;
                         if (next == bar) continue;
                         int left = x + 130 - 2 * age;
                         g.fill(left, y + 32 - Math.abs(bar), right, y + 32, bar < 0 ? 0xFFFF9575 : HudLayout.ink());

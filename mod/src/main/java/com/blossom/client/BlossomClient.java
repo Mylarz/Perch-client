@@ -148,6 +148,9 @@ public class BlossomClient implements ClientModInitializer {
                     telemetry.pause();
                     return;
                 }
+                if (!telemetry.active() && !config.fpsTpsDisplay && !config.cpsCounter &&
+                    !(config.comboCounter && comboCounter.getCombo() > 1) &&
+                    !config.reachDisplay && !config.keystrokesHud) return;
                 float scale = HudLayout.scale();
                 int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
                 long now = System.nanoTime();
@@ -161,7 +164,7 @@ public class BlossomClient implements ClientModInitializer {
                         comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
                     if (config.reachDisplay) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
                     telemetry.render(ctx, client, w, h, now);
-                    if (config.keystrokesHud) keystrokesHud.render(ctx, client);
+                    if (config.keystrokesHud) keystrokesHud.render(ctx, client, w, h, now);
                 } finally {
                     if (scale != 1) ctx.pose().popMatrix();
                 }

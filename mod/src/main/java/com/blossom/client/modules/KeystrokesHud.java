@@ -23,12 +23,10 @@ public class KeystrokesHud {
     public void flashLmb() { flashLmb = System.nanoTime() + FLASH_DURATION; }
     public void flashRmb() { flashRmb = System.nanoTime() + FLASH_DURATION; }
 
-    public void render(GuiGraphicsExtractor ctx, Minecraft client) {
+    public void render(GuiGraphicsExtractor ctx, Minecraft client, int screenW, int screenH, long now) {
         if (!enabled || client.player == null || client.screen != null) return;
 
         Font font   = client.font;
-        int screenW = HudLayout.view(ctx.guiWidth());
-        int screenH = HudLayout.view(ctx.guiHeight());
         int step    = KEY_SIZE + KEY_GAP;
         int baseX   = HudLayout.left(4, screenW);
         int baseY   = HudLayout.top(4, screenH);
@@ -44,7 +42,6 @@ public class KeystrokesHud {
 
         int row = baseY + step * 2;
         if (HudLayout.mouse()) {
-            long now = System.nanoTime();
             drawKey(ctx, font, baseX, row, 28, "LMB", client.options.keyAttack.isDown() || flashLmb - now > 0, 4);
             drawKey(ctx, font, baseX + 30, row, 28, "RMB", client.options.keyUse.isDown() || flashRmb - now > 0, 5);
             row += step;
