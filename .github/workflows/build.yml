@@ -27,11 +27,7 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.sha }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
-      - name: Refresh npm lockfile
-        run: npm install --package-lock-only --ignore-scripts
-      - name: Fix compatible npm advisories
-        run: npm audit fix --package-lock-only --ignore-scripts
+          node-version: 24
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
       - name: npm dependency audit
@@ -39,8 +35,6 @@ jobs:
         run: npm audit --json > npm-audit.json
         continue-on-error: true
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: Update Rust dependency lockfile
-        run: cargo update
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Rust dependency audit
@@ -74,7 +68,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -91,9 +85,6 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Refresh npm lockfile
-        run: npm install --package-lock-only --ignore-scripts
-
       - name: Install Node dependencies
         run: npm ci
 
@@ -103,14 +94,22 @@ jobs:
       - name: Rust formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 
-      - name: Build frontend and bundled mod
+      - name: Launcher state tests
+        run: |
+          node tests/home.cjs
+          node tests/mods.cjs
+
+      - name: Build frontend
         run: npm run build:frontend
 
+      - name: Compile Fabric mod
+        run: npm run build:mod
+
       - name: Rust lint
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build Windows installer
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
