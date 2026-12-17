@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="silk" x1="0" y1="0" x2="1" y2=".38">
+      <stop stop-color="#b4a1ff"/>
+      <stop offset=".23" stop-color="#625aa6"/>
+      <stop offset=".5" stop-color="#1b1935"/>
+      <stop offset=".74" stop-color="#474084"/>
+      <stop offset="1" stop-color="#c1b6ff"/>
+    </linearGradient>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop stop-color="#09090e" stop-opacity="0"/>
+      <stop offset=".7" stop-color="#09090e" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#09090e"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-100%" width="160%" height="300%">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+    <path id="curve" d="M-120 117 C150 118 278 567 645 440 S1030 91 1340 176"/>
+    <path id="fold" d="M-120 315 C240 155 407 580 800 440 S1100 212 1340 315"/>
+  </defs>
+  <g fill="none" stroke="url(#silk)">
+    <use href="#curve" transform="translate(0 26)" stroke-width="58" filter="url(#soft)" opacity=".64"/>
+    <use href="#curve" stroke-width="1.5"/>
+    <use href="#fold" transform="translate(0 38)" stroke-width="70" filter="url(#soft)" opacity=".45"/>
+    <use href="#fold" opacity=".66"/>
+  </g>
+  <rect width="1200" height="700" fill="url(#fade)"/>
+</svg>

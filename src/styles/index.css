@@ -1846,26 +1846,6 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
 .topbar-brand{padding:0;width:auto}
 .top-tabs{--count:5}
 .top-tabs .top-tab.active::after{display:none}
-#content .perch-home{margin:0 auto;width:min(510px,89%);min-height:calc(100vh - var(--topbar-h));display:flex;flex-direction:column;justify-content:center;padding:24px 0 7vh}
-.perch-identity,.perch-account{display:flex;align-items:center;gap:16px}
-.perch-identity{margin-bottom:26px}
-.perch-details{min-width:0;flex:1}
-.perch-art{width:66px;height:66px;background:#171717;border:1px solid #303030;display:grid;place-items:center;border-radius:17px}
-.perch-home select,.perch-home button{font:inherit;background:transparent;color:#eee;border:0;cursor:pointer;min-height:40px;padding:8px 10px}
-.perch-home select option{background:#161616;color:white;font-size:15px}
-#perch-profiles{font-size:32px;font-weight:600;letter-spacing:-.04em;max-width:100%;padding:0 4px 0 0;text-overflow:ellipsis}
-#perch-state{overflow-wrap:anywhere;color:#bbb}
-#perch-edit{color:#ccc;border-radius:8px}
-.perch-options{border-block:1px solid #292929}
-.perch-options button{display:flex;width:100%;min-height:54px;padding:0 5px;align-items:center;justify-content:space-between;font-size:15px}
-.perch-options button+button{border-top:1px solid #222}
-.perch-options button span{color:#bcbcbc}
-.perch-options button span::after{content:'›';margin-left:14px;color:#999}
-.perch-home button:hover{background:#171717}
-#btn-launch{margin-top:24px;background:#fafafa;color:#080808;border-radius:11px;font-size:17px;min-height:55px;font-weight:650}
-#btn-launch:hover{background:#ddd}
-.perch-account{margin-top:14px;justify-content:center;color:#aaa;gap:4px}
-#progress-section{padding:14px 0;overflow-wrap:anywhere}
 #app :focus-visible{outline:2px solid white;outline-offset:2px}
 #app button:disabled{opacity:.55;cursor:default}
 @media(max-width:1100px){
@@ -1896,87 +1876,21 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
 @keyframes switchIn{0%{transform:translateY(6px);opacity:.2}to{opacity:1;transform:none}}
 #app main.tab-change,#app .page.active.tab-change{animation:pageIn .38s var(--slide) both}
 #app .tabs button.on svg,#app .top-tabs .top-tab.active svg{animation:popIcon 390ms var(--slide)}
-#app .tab-change .launch-group>* ,#app .enter .launch-group>*{animation:liftIn .42s var(--slide) both}
-#app :is(.tab-change,.enter) .launch-group>:nth-child(2){animation-delay:45ms}
-#app :is(.tab-change,.enter) .launch-group>:nth-child(3){animation-delay:85ms}
-#app :is(.tab-change,.enter) .launch-group>:nth-child(4){animation-delay:120ms}
-#app :is(.tab-change,.enter) .launch-group>:nth-child(5){animation-delay:150ms}
 #app .tab-change :is(.line,.bar){animation:liftIn 350ms var(--slide) both}
 #app .tab-change :is(.line,.bar):nth-child(2){animation-delay:45ms}
 #app .tab-change :is(.line,.bar):nth-child(3){animation-delay:75ms}
 #app .tab-change :is(.line,.bar):nth-child(n+4){animation-delay:100ms}
-#app .start,#app .perch-home{display:flex;flex-direction:column;justify-content:center;align-items:center;width:min(548px,90%);padding:26px 0 6vh;margin:0 auto}
-.launch-group{width:100%;text-align:center;min-width:0}
-.wordmark{display:flex;align-items:center;justify-content:center;gap:13px;font-size:clamp(44px,5vw,62px);font-weight:680;line-height:1.08;letter-spacing:-.07em;margin:0 0 36px}
-.wordmark img{width:1.13em;height:1.13em;filter:brightness(0) invert(1);object-fit:contain}
-.versions{display:flex;gap:5px;width:100%;padding:5px;border:1px solid #2c2c2c;background:#111;border-radius:15px;margin-bottom:12px;overflow:auto;scrollbar-width:thin}
-#app .versions button{flex:1;display:flex;align-items:center;justify-content:center;min-width:max-content;min-height:42px;padding:8px 14px;gap:7px;background:none;border:1px solid transparent;color:#b8b8b8;border-radius:10px;font-size:14px;font-weight:550;transition:color .2s,background-color .2s,transform .25s var(--spring)}
-#app .versions button[aria-pressed=true]{color:white;border-color:#404040;background:#303030;box-shadow:0 2px 6px #0003}
-#app .versions button:hover{color:white;background:#242424}
-#app .versions button:active{transform:scale(.95)}
-#app .launch-group .launch,#app #btn-launch{display:flex;align-items:center;justify-content:center;gap:12px;margin:0;width:100%;min-height:64px;letter-spacing:-.025em;font-size:18px;font-weight:650;border-radius:14px;background:#fafafa;color:#080808;border:0;transition:transform .27s var(--spring),background-color .2s}
-#app .launch-group .launch:hover,#app #btn-launch:hover{transform:translateY(-2px);background:#eee}
-#app .launch-group .launch:active,#app #btn-launch:active{transform:scale(.975)}
-.launch svg{transition:transform .3s var(--spring)}.launch:hover svg{transform:translateX(3px)}
-#app .launch-group .ready,#app #perch-state{display:flex;justify-content:center;align-items:center;gap:7px;font-size:13px;min-height:21px;color:#aaa;margin:13px 0 30px;overflow-wrap:anywhere;letter-spacing:0}
-.home-options{display:grid;grid-template-columns:1fr 1fr;gap:1px 26px;text-align:left}
-#app .home-options button,#app .home-options label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:54px;padding:10px 1px;background:transparent;border-radius:0;border:0;border-top:1px solid #292929;margin:0;font:inherit;font-weight:450;font-size:14px;text-align:left;color:#aaa}
-#app .home-options button:hover,#app .home-options label:hover{color:#fff}
-.home-options b,.home-options select{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto;color:#f5f5f5;max-width:65%}
-.home-options svg{color:#aaa;transition:transform .25s var(--spring)}
-.home-options button:hover svg{transform:translateY(2px);color:white}
-#app .home-options select{padding:3px 0;min-height:30px;text-align:right;font-size:14px}
-#app .home-options select option{font-size:14px}
-#app .home-options [hidden]{display:none}
-#app .home-options .mod-link svg{transform:rotate(-90deg)}
-#app .home-options .mod-link:hover svg{transform:translateX(2px) rotate(-90deg)}
-#app .versions button.changed,#app .launch-group.updated .ready{animation:switchIn .27s var(--slide)}
 #app .gamebar{animation:liftIn .35s var(--slide)}
 @media(max-width:850px){#app .tabs button,#app .top-tabs .top-tab{width:51px}}
 @media(max-width:570px){#app .tabs button,#app .top-tabs .top-tab{width:44px}#app .home-options{grid-template-columns:1fr}#app .home-options button{min-height:46px}.wordmark{margin-bottom:24px}#app .versions button{padding:8px 6px;font-size:13px}.versions{gap:2px}.rail-end .account{padding:1px}#app .start{padding:18px 0 20px}}
 @media(max-width:370px){#app .tabs button{width:39px}.rail-end .finder{display:none}}
 @media(prefers-reduced-motion:reduce){#app *,#app *:before,#app *:after{animation:none!important;transition:none!important}}
 .dim #app *,.dim #app *:before,.dim #app *:after{animation:none!important;transition:none!important}
-#app :is(.tab-change,.enter) .launch-group>*{animation-fill-mode:backwards}
-#app .launch-group [hidden]{display:none}
-#app .home-options button span{margin-left:auto;color:#eee;font-size:14px}
-#app .launch-group .perch-account{margin-top:12px}
-#app .launch-group #perch-profiles{font:inherit;font-weight:500;max-width:65%;color:white;text-align:right;padding:0 2px}
-#app .launch-group .versions button:focus-visible{outline-offset:-3px}
-#app .launch-group .versions button{flex:1 0 auto}
-#app .launch-group #perch-state{margin:13px 0 30px}
-#app .launch-group .versions button:last-child{margin-right:0}
 #app .top-tabs .top-tab.active:not(:hover):not(:focus-visible):after{display:none}
 @media(max-width:850px){#app .top-tabs .top-tab{width:44px}}
 @media(prefers-reduced-motion:reduce){#app .tabs:before,#app .top-tabs:before{transition:none!important}}
 #topbar>#account-badge{justify-self:start;max-width:165px;border:0;background:transparent}
 #topbar>#account-badge:hover{background:#1b1b1b}
-#app .home-options.perch-options{border:0}
-#app .home-options.perch-options button{border-top:1px solid #292929}
-#app .launch-group #perch-state{white-space:normal}
-
-/* Launch surface */
-#app .start,#app #page-home .perch-home{width:min(668px,91vw);padding-block:26px 8vh}
-#app .launch-group .wordmark{font-size:clamp(42px,5.1vw,65px);margin-bottom:clamp(30px,5vh,52px);font-weight:680;gap:14px}
-#app .wordmark img{height:1.04em;width:1.04em}
-#app .launch-group .versions{background:none;border:0;border-radius:0;padding:0;gap:10px;margin-bottom:12px}
-#app .launch-group .versions button{flex:1 0 90px;background:#151515;border:1px solid #2b2b2b;color:#aaa;border-radius:10px;min-height:51px;font-size:15px;letter-spacing:-.02em}
-#app .launch-group .versions button:hover{background:#202020;color:#fff}
-#app .launch-group .versions button[aria-pressed=true]{color:white;background:#242424;border-color:#989898;box-shadow:inset 0 0 0 1px #ffffff18}
-#app .launch-group .versions button[aria-pressed=true]:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-#app .launch-group .launch,#app .launch-group #btn-launch{border-radius:11px;min-height:76px;font-weight:650;font-size:21px}
-#app .launch-group .home-options{display:flex;align-items:stretch;gap:10px;border:0;margin-top:12px}
-#app .launch-group .home-options :is(button,label){flex:1;min-width:0;border:1px solid #292929;border-radius:10px;min-height:58px;background:#121212;color:#aaa;padding:9px 16px;cursor:pointer}
-#app .launch-group .home-options :is(button,label):hover{background:#1b1b1b}
-#app .launch-group .home-options b{color:#f5f5f5;margin-left:auto}
-#app .launch-group .home-options select{flex:1;min-width:0;max-width:70%;color:#fff;font-size:14px}
-#app .launch-group .base-actions{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:18px;flex-wrap:wrap}
-#app .launch-group .base-actions button{background:transparent;border:0;font:inherit;font-size:14px;color:#b9b9b9;padding:9px 12px;border-radius:8px;min-height:40px}
-#app .launch-group .base-actions button:hover{color:white;background:#1a1a1a}
-#app .launch-group .base-actions button+button{position:relative}
-#app .launch-group .base-actions button+button:before{content:"";position:absolute;left:-4px;top:33%;height:34%;border-left:1px solid #393939}
-#app .launch-group .ready,#app .launch-group #perch-state{margin:8px auto 0;font-size:13px;color:#a1a1a1}
-#app .launch-group #perch-state:empty{display:none}
 #app main.catalog,#app #page-mods{width:min(1040px,91%);margin:0 auto;padding:24px 0 34px}
 .catalog-head,.browse-tools,.browse-tabs,.result-info,.listing-row,.download-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .catalog-head,.result-info{justify-content:space-between}
@@ -2021,7 +1935,6 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
  .listing-row>.get-mod{margin-left:52px}
  .browse-tools select{flex:1}
  .catalog-head .destination{width:100%}
- #app .launch-group .base-actions button{font-size:13px;padding:7px}
 }
 
 #app #page-mods [hidden]{display:none}
@@ -2031,225 +1944,156 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
 #app .builds .download-row:first-child{border-top:none}
 #app #page-mods .page-header{background:none;padding:0 0 12px;border:0}
 #app #page-mods #mod-instance-select{max-width:min(360px,100%);font-size:14px}
-#app .launch-group .home-options #perch-profiles{font-size:14px}
-#app .launch-group .base-actions [hidden]{display:none}
-#app .launch-group .home-options select{color:#f5f5f5;background:transparent}
-#app .launch-group .home-options option{background:#121212}
 
-#app .launch-group .profile-mods{
- display:flex;align-items:center;text-align:left;width:100%;min-width:0;gap:15px;
- margin:14px 0 0;padding:16px 18px;border:1px solid #292929;border-radius:12px;
- background:#111;color:#f5f5f5;cursor:pointer;font:inherit;letter-spacing:-.01em
-}
-#app .launch-group .profile-mods:hover{background:#171717;border-color:#393939}
-.profile-mods .stack-mark{display:grid;place-items:center;width:40px;height:40px;flex-shrink:0;border-radius:10px;background:#202020;border:1px solid #353535}
-.profile-mods .summary{flex:1;min-width:0}
-.profile-mods strong,.profile-mods small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.profile-mods strong{font-size:15px;line-height:1.4;font-weight:600}
-.profile-mods small{font-size:13px;line-height:1.45;color:#aaa;margin-top:3px}
-.profile-mods .open-list{display:flex;align-items:center;gap:7px;flex-shrink:0;font-size:13px;font-weight:500;color:#d4d4d4}
-#app .launch-group .profile-mods[hidden]{display:none}
-@media(max-width:500px){
- #app .launch-group .profile-mods{gap:10px;padding:13px 12px}
- .profile-mods .open-list span{display:none}
-}
-@media(max-height:700px){
- #app .start,#app #page-home .perch-home{padding-block:14px 22px}
- #app .launch-group .wordmark{margin-bottom:20px}
-}
-
-#app .launch-group .choice-bar{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);margin:0 0 14px;padding:4px;border:1px solid #2a2a2a;border-radius:12px;background:#121212;text-align:left}
-#app .choice-bar label{margin:0;min-width:0;display:block;position:relative;padding:9px 16px;border-radius:8px;cursor:pointer;color:#aaa;font:500 12px/1.5 system-ui,sans-serif;letter-spacing:0}
-#app .choice-bar label:hover{background:#1b1b1b}
-#app .choice-bar label+label:before{content:"";position:absolute;left:0;top:17%;height:66%;width:1px;background:#333}
-#app .choice-bar label:focus-within{outline:2px solid #eee}
-#app .choice-bar label select,#app .choice-bar #perch-profiles{display:block;color:white;background:transparent;width:100%;max-width:100%;height:25px;min-height:0;border:none;font:550 16px/1.45 system-ui,sans-serif;letter-spacing:-.02em;cursor:pointer;margin:1px 0 0;padding:0;text-overflow:ellipsis;outline:none}
-#app .choice-bar option{background:#171717;color:white}
-#app .launch-group .base-actions{margin-top:12px}
-#app .launch-group .play-as{margin-top:10px;display:flex;align-items:center;justify-content:center;gap:6px;color:#aaa;font-size:14px}
-#app .launch-group .play-as[hidden],#app .launch-group .choice-bar[hidden]{display:none}
-@media(max-width:480px){#app .choice-bar label{padding:9px 7px}}
-
-#app .launch-group .choice-bar.setup{grid-template-columns:minmax(0,1fr) auto;align-items:center;background:transparent;border:none;padding:0;gap:12px;margin-bottom:12px}
-#app .setup label{padding:9px 36px 9px 12px;color:#fff;text-align:left}
-#app .setup label:after{content:'';position:absolute;right:14px;top:43%;width:7px;height:7px;border:solid #ccc;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
-#app .setup strong,#app .setup small{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-#app .setup strong{font:600 17px/1.45 system-ui}
-#app .setup small{font:450 14px/1.5 system-ui;color:#bbb}
-#app .launch-group .setup label select,#app .launch-group .setup label #perch-profiles{position:absolute;inset:0;opacity:0;width:100%;max-width:none;height:100%;margin:0}
-#app .setup button,#app .setup #perch-edit{width:auto;min-height:40px;padding:0 13px;background:#161616;color:#eee;border:1px solid #333;border-radius:10px;font:500 14px system-ui}
-#app .setup button:hover,#app .setup #perch-edit:hover{background:#242424}
-#app .setup button:focus-visible{outline:2px solid white;outline-offset:3px}
-#app .launch-group .setup[hidden]{display:none}
-@media(max-width:470px){#app .setup label{padding-left:4px;padding-right:24px}#app .setup small{white-space:normal;font-size:12px}#app .setup label:after{right:6px}#app .launch-group .choice-bar.setup{gap:4px}}
-@media(forced-colors:active){#app .setup label:focus-within{outline-color:Highlight}}
-
-/* Isle launch screen */
-#app #page-home .perch-home.land {
-  width: 100%;
-  padding: clamp(24px, 5vh, 68px) 7vw 8vh;
-  background:
-    linear-gradient(#090909, transparent 22%, transparent 78%, #090909),
-    linear-gradient(90deg, #090909 4%, #090909ec 24%, #0909098a 43%, transparent 65%),
-    url('/launch-night.svg') center / 100% 100% no-repeat;
-}
-#page-home .launch-group {
-  display: grid;
-  grid-template-columns: 46% 54%;
-  align-items: center;
-  text-align: left;
-}
-#page-home .controls, #app #page-home .profile-mods {
-  width: min(100%, 390px);
-  min-width: 0;
-  margin-left: min(4vw, 72px);
-}
-#page-home .controls { align-self: end; }
-#page-home .signature {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 650 20px system-ui;
-  letter-spacing: -.04em;
-  margin-bottom: clamp(20px, 4vh, 44px);
-}
-#page-home .signature img { width: 34px; filter: brightness(0) invert(1); }
-#app #page-home .identityPick {
-  display: block;
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-  padding: 0;
-  margin: 0;
-  border: none;
+/* Launcher navigation */
+:root { --topbar-h: 76px; }
+#app:has(#page-home.active) { background: #09090e; }
+#topbar::before, #app .top-tabs::before { display: none; }
+#app .top-tabs {
   background: none;
-  color: white;
-  text-align: left;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0;
+  display: flex;
+  gap: 4px;
 }
-#page-home .identityPick strong {
+#app .top-tabs .top-tab {
+  width: auto;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  color: #a6a6b3;
+  font: 500 14px system-ui, sans-serif;
+}
+#app .top-tabs .top-tab.active { background: #ffffff10; color: white; }
+#app .top-tabs .top-tab:hover { color: white; }
+@media (min-width: 801px) {
+  #app .top-tabs .top-tab span { display: block; }
+  #app .top-tab svg, #app .top-tabs .top-tab:is(:hover,:focus-visible)::after { display: none; }
+}
+@media (max-width: 800px) {
+  #app .top-tabs .top-tab { width: 40px; padding: 0; }
+}
+@media (max-width: 540px) {
+  :root { --topbar-h: 104px; }
+  #topbar { grid-template-columns: 1fr auto; }
+  #app .top-tabs { grid-area: 2 / 1 / 3 / 3; justify-self: center; }
+}
+
+/* Home */
+.flight {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  min-height: calc(100vh - var(--topbar-h));
+  background: url('/flow.svg') center / 100% 100% no-repeat;
+  padding: 0 4vw clamp(24px, 8vh, 94px);
+  color: #fafaff;
+  font: 500 14px/1.45 system-ui, sans-serif;
+}
+.flight h1 {
+  align-self: center;
   display: flex;
   align-items: center;
-  gap: .28em;
-  font: 650 clamp(42px, 5.3vw, 76px)/1.08 system-ui;
-  letter-spacing: -.065em;
-  overflow-wrap: anywhere;
+  gap: .12em;
+  font: 700 clamp(46px, min(9vw, 12vh), 108px)/1 system-ui, sans-serif;
+  letter-spacing: -.075em;
+  margin: 40px 0 60px;
 }
-#page-home .identityPick strong span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-bottom: .07em; }
-#page-home .identityPick:not(.empty) strong::after {
-  content: '';
-  flex: none;
-  width: .18em;
-  height: .18em;
-  margin-right: .12em;
-  border: solid #aaa;
-  border-width: 0 3px 3px 0;
-  transform: translateY(-.04em) rotate(45deg);
+.flight h1 img { width: 1.18em; filter: brightness(0) invert(1); }
+.console-bar {
+  width: min(720px, 92vw);
+  background: #18181ff5;
+  border: 1px solid #ffffff20;
+  box-shadow: 0 16px 48px #0006, inset 0 1px #ffffff08;
+  border-radius: 20px;
+  padding: 12px;
 }
-#page-home .identityPick:hover strong::after { border-color: white; }
-#page-home .identityPick small {
-  display: block;
-  color: #ccc;
-  font: 450 16px/1.5 system-ui;
-  margin-top: 12px;
-}
-#app #page-home .identityPick #perch-profiles {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  opacity: 0;
+.flight-actions { display: flex; align-items: center; gap: 6px; }
+.flight [hidden] { display: none; }
+.flight button, .profile-picker, .play-as select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font: inherit;
+  color: #dddde8;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  padding: 0 14px;
+  min-height: 48px;
   cursor: pointer;
 }
-#page-home .identityPick:focus-within { outline: 2px solid white; outline-offset: 6px; border-radius: 6px; }
-#page-home .empty select, #app #page-home [hidden] { display: none; }
-#page-home .runrow { display: flex; gap: 10px; margin-top: clamp(22px, 4vh, 38px); }
-#app #page-home #btn-launch {
+.flight button:hover:enabled, .profile-picker.switchable:hover, .play-as select:hover { background: #ffffff0d; }
+.profile-picker {
+  position: relative;
   flex: 1;
-  width: auto;
-  min-height: 60px;
-  border-radius: 15px;
-  font-size: 18px;
-  box-shadow: 0 4px 28px #ffffff12;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 58px;
+  cursor: default;
 }
-#page-home #btn-launch::before {
-  content: '';
-  width: 15px;
-  height: 17px;
-  background: currentColor;
-  clip-path: polygon(0 0,100% 50%,0 100%);
+.profile-picker strong {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 17px;
+  letter-spacing: -.025em;
+  color: white;
 }
-#page-home .tune {
-  width: 60px;
-  border-radius: 15px;
-  border: 1px solid #ffffff36;
-  background: #ffffff10;
+.profile-picker strong span, .profile-picker small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
-#page-home .tune svg { vertical-align: middle; }
-#page-home .tune:hover { background: #ffffff22; }
-#app #page-home #perch-state, #app #page-home .play-as {
-  margin: 13px 0 0;
-  justify-content: flex-start;
-  text-align: left;
-  color: #ccc;
-  overflow-wrap: anywhere;
-}
-#page-home #perch-state::before {
-  content: '';
-  display: inline-block;
+.profile-picker small { font-size: 13px; color: #aaaaba; }
+.profile-picker.switchable strong::after {
+  content: "";
+  flex: none;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  margin: 0 9px 2px 3px;
-  background: #ddd;
-  box-shadow: 0 0 9px #fff8;
+  border: solid #ccc;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
 }
-#page-home #select-account { min-width: 0; max-width: 70%; }
-#page-home #progress-section { font-size: 13px; }
-#page-home #progress-pct { float: right; }
-#page-home #progress-label { margin: 6px 0; color: #bbb; }
-#app #page-home .profile-mods {
-  grid-column: 1;
-  align-self: start;
-  margin-top: clamp(20px, 4vh, 40px);
-  padding: 16px 0;
-  background: none;
-  border: none;
-  border-top: 1px solid #ffffff26;
-  border-radius: 0;
+.profile-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.flight select:disabled { cursor: default; }
+.flight option { background: #18181f; color: white; }
+.profile-picker:focus-within { outline: 2px solid #c5bfff; }
+#profile-mods { margin-right: 10px; }
+#btn-launch {
+  background: #c4baff;
+  color: #17122c;
+  font-size: 17px;
+  font-weight: 650;
+  width: clamp(150px, 18vw, 204px);
+  min-height: 58px;
+  border-radius: 12px;
 }
-#page-home .profile-mods:hover .stack-mark { background: #333; }
-#page-home .profile-mods:hover .open-list { color: white; }
-#page-home .moonrise {
-  grid-area: 1 / 2 / 3 / 3;
-  position: relative;
-  justify-self: center;
-  width: min(96%, 60vh, 630px);
-  pointer-events: none;
+#btn-launch:hover:enabled { background: #d6ceff; }
+#btn-launch:active:enabled { background: #afa2f5; }
+#btn-launch.play::before {
+  content: "";
+  border: solid transparent;
+  border-width: 8px 0 8px 13px;
+  border-left-color: currentColor;
 }
-#page-home .moonrise::before {
-  content: '';
-  position: absolute;
-  inset: 2% 13% auto;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: linear-gradient(160deg, white, #d2d2d2 40%, #ffffff12 90%);
-  box-shadow: 0 -12px 64px #ffffff38;
-}
-#page-home .isle { display: block; position: relative; width: 100%; filter: drop-shadow(0 16px 20px #0006); }
-@media (prefers-reduced-motion: no-preference) {
-  #page-home .isle { animation: isle-drift 8s ease-in-out infinite alternate; }
-  @keyframes isle-drift { to { transform: translateY(-9px); } }
-}
-@media (max-width: 900px) {
-  #page-home .controls, #app #page-home .profile-mods { margin-left: 0; }
-}
-@media (max-width: 700px) {
-  #app #page-home .perch-home.land {
-    padding: 16px 6vw 24px;
-    background: linear-gradient(#090909, transparent 18%, #090909 54%), url('/launch-night.svg') 85% top / auto 60% no-repeat;
-  }
-  #page-home .launch-group { grid-template-columns: 100%; justify-items: center; }
-  #page-home .moonrise { grid-area: 1 / 1; width: min(65vw, 30vh); }
-  #page-home .signature { display: none; }
+.play-as { display: flex; align-items: center; padding: 0 14px 6px; color: #bbbaca; }
+.play-as select { max-width: 70%; min-height: 36px; }
+#perch-state, #progress-section { margin: 12px; overflow-wrap: anywhere; }
+#perch-state { color: #ffbfbf; max-height: 25vh; overflow: auto; user-select: text; }
+#progress-section { padding: 0; }
+#progress-pct { float: right; }
+#progress-label { margin: 5px 0; color: #bbbaca; }
+#progress-fill { width: 0; background: #c4baff; }
+@media (max-width: 640px) {
+  .flight-actions { flex-wrap: wrap; }
+  #btn-launch { width: 100%; min-height: 50px; }
+  #profile-mods { margin: 0; }
+  .flight button, .profile-picker { padding-inline: 8px; }
+  .profile-picker small { font-size: 12px; }
 }

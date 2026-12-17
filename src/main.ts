@@ -109,7 +109,7 @@ function updateAccountDisplay() {
 
   if (account) {
     nameEl.textContent   = account.username;
-    avatarEl.textContent = account.username[0].toUpperCase();
+    avatarEl.textContent = account.username.charAt(0).toUpperCase() || '?';
   } else {
     nameEl.textContent   = 'Not logged in';
     avatarEl.textContent = '?';
@@ -120,7 +120,7 @@ function updateAccountDisplay() {
 async function openAuthModal() {
   const isLoggedIn = !!appConfig?.active_account;
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
+  overlay.className = 'modal-overlay auth-overlay';
   overlay.innerHTML = `
     <div class="modal">
       <div class="modal-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
@@ -203,7 +203,7 @@ async function setupEventListeners() {
   });
 
   await listen('auth_success', async () => {
-    const overlay = document.querySelector('.modal-overlay');
+    const overlay = document.querySelector('.auth-overlay.open');
     if (overlay) {
       overlay.classList.remove('open');
       setTimeout(() => overlay.remove(), 300);
@@ -214,7 +214,7 @@ async function setupEventListeners() {
   });
 
   await listen('auth_error', (event) => {
-    const overlay = document.querySelector('.modal-overlay');
+    const overlay = document.querySelector('.auth-overlay.open');
     if (overlay) {
       overlay.classList.remove('open');
       setTimeout(() => overlay.remove(), 300);

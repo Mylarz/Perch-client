@@ -5,6 +5,7 @@ import { selectModsProfile } from './mods';
 import type { LaunchOptions } from '../types';
 
 let account = '';
+let lastActive = '';
 let phase: 'idle' | 'starting' | 'running' = 'idle';
 let generation = 0;
 let message = '';
@@ -20,33 +21,51 @@ export function endSession() {
 
 export async function renderHomePage() {
   const root = document.getElementById('page-home')!;
+  // Keep the live download DOM when returning from another tab.
+  if (phase === 'starting' && root.querySelector('#btn-launch:disabled')) return;
   const profiles = appConfig?.instances ?? [];
   const users = appConfig?.accounts ?? [];
+  const active = appConfig?.active_account ?? '';
+  if (active !== lastActive) {
+    lastActive = active;
+    account = active;
+    message = '';
+  }
   const current = profiles.find(p => p.id === selected) ?? profiles[0];
   const user = users.find(a => a.uuid === account)
-    ?? users.find(a => a.uuid === appConfig?.active_account) ?? users[0];
+    ?? users.find(a => a.uuid === active) ?? users[0];
   selected = current?.id ?? '';
   account = user?.uuid ?? '';
   root.innerHTML = `
-    <section class="perch-home land"><div class="launch-group">
- <div class="controls"><div class="signature"><img src="/perch.png" alt="">Perch</div>
- <label class="identityPick perch-options"><strong><span></span></strong><small></small><select id="perch-profiles" aria-label="Switch profile"></select></label><div class="runrow"><button id="btn-launch"></button><button class="tune" title="Edit profile" aria-label="Edit profile" id="perch-edit"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button></div>
- <label class="play-as">Play as<select id="select-account"></select></label>
+    <section class="flight">
+      <h1><img src="/perch.png" alt="">Perch</h1>
+      <div class="console-bar">
+        <label class="play-as">Play as <select id="select-account"></select></label>
+        <div class="flight-actions">
+          <label class="profile-picker">
+            <strong><span></span></strong>
+            <small></small>
+            <select id="perch-profiles" aria-label="Switch profile"></select>
+          </label>
+          <button title="Edit profile" aria-label="Edit profile" id="perch-edit">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+          </button>
+          <button id="profile-mods">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg>
+            <span></span>
+          </button>
+          <button id="btn-launch"></button>
+        </div>
         <p id="perch-state" role="status"></p>
-      <div id="progress-section" class="launch-progress" role="status">
-        <span id="launch-status">Starting…</span> <span id="progress-pct"></span>
-        <div id="progress-label"></div>
-        <div class="lp-bar"><div class="lp-fill" id="progress-fill"></div></div>
+        <div id="progress-section" class="launch-progress" role="status">
+          <span id="launch-status">Starting…</span> <span id="progress-pct"></span>
+          <div id="progress-label"></div>
+          <div class="lp-bar"><div class="lp-fill" id="progress-fill"></div></div>
+        </div>
       </div>
-      </div>
- <div class="moonrise" aria-hidden="true"><img class="isle" src="/perch-isle.svg" alt=""></div>
- <button id="profile-mods" class="profile-mods">
-          <span class="stack-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg></span>
-          <span class="summary"><strong></strong><small></small></span>
-          <span class="open-list"><span></span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span>
-        </button></div></section>`;
+    </section>`;
   const picker = root.querySelector<HTMLSelectElement>('#perch-profiles')!;
-  const options = root.querySelector<HTMLElement>('.perch-options')!;
+  const options = root.querySelector<HTMLElement>('.profile-picker')!;
   const userSelect = root.querySelector<HTMLSelectElement>('#select-account')!;
   const button = root.querySelector<HTMLButtonElement>('#btn-launch')!;
   const edit = root.querySelector<HTMLButtonElement>('#perch-edit')!;
@@ -74,30 +93,27 @@ export async function renderHomePage() {
   const summary = root.querySelector<HTMLButtonElement>('#profile-mods')!;
   const files = current?.custom_mods ?? [];
   summary.hidden = !current;
-  summary.querySelector('strong')!.textContent = files.length
-    ? files.length + (files.length === 1 ? ' mod installed' : ' mods installed')
-    : 'No custom mods';
-  const names = files.slice(0, 3).map(path => (path.split(/[\\/]/).pop() || path).replace(/\.jar$/i, ''));
-  summary.querySelector('small')!.textContent = files.length
-    ? names.join(' · ') + (files.length > 3 ? ' +' + (files.length - 3) : '')
-    : 'Choose mods for ' + (current?.name ?? 'this profile');
-  summary.querySelector('.open-list span')!.textContent = files.length ? 'Manage' : 'Browse';
+  summary.querySelector('span')!.textContent = files.length
+    ? files.length + (files.length === 1 ? ' mod' : ' mods')
+    : 'Add mods';
+  summary.title = files.length ? 'Manage installed mods' : 'Browse mods';
   summary.onclick = () => {
     if (!current) return;
     selectModsProfile(current.id, files.length ? 'installed' : 'browse');
     navigateTo('mods');
   };
-  options.classList.toggle('empty', !current);
+  options.classList.toggle('switchable', profiles.length > 1);
   function update() {
     const busy = phase !== 'idle';
     summary.disabled = button.disabled = edit.disabled = busy;
-    picker.disabled = busy || !profiles.length;
+    picker.disabled = busy || profiles.length < 2;
     edit.hidden = !current;
     userSelect.disabled = busy || !users.length;
-    state.textContent = message || (busy ? 'Minecraft' : !current ? 'Setup' :
-      !user ? 'Sign in required' : 'Ready to play');
+    state.textContent = message;
+    state.hidden = !message;
+    button.classList.toggle('play', !busy && !!current && !!user && !message);
     button.textContent = phase === 'starting' ? 'Starting…' : phase === 'running'
-      ? 'Running' : !current ? 'Create profile' : !user ? 'Sign in' : message ? 'Retry' : 'Launch ' + current.loader;
+      ? 'Running' : !current ? 'Create profile' : !user ? 'Sign in' : message ? 'Retry' : 'Play';
     progress.classList.toggle('visible', phase === 'starting');
   }
   update();
@@ -132,5 +148,6 @@ export async function renderHomePage() {
       message = 'Launch failed. ' + String(error);
     }
     renderHomePage();
+    if (message) root.querySelector<HTMLButtonElement>('#btn-launch')?.focus();
   };
 }

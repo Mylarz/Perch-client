@@ -13,7 +13,33 @@ vm.runInContext(stripTypeScriptTypes(src),ctx)
  assert.deepEqual(s.children.map(o=>o.id),['1','2']);s.value='2';await s.onchange();assert.equal(target,'2');assert.equal(node('#perch-profiles').value,'2')
  await b.onclick();assert.equal(b.textContent,'Retry');assert.match(node('#perch-state').textContent,/offline/)
  await b.onclick();assert.equal(b.textContent,'Running');assert.equal(b.disabled,true)
- ctx.endSession();assert.equal(b.textContent,'Launch Vanilla')
+ ctx.endSession();assert.equal(b.textContent,'Play')
+ appConfig.accounts.push({uuid:'B',username:'Second'})
+ appConfig.active_account='B'
+ await ctx.renderHomePage()
+ const user=node('#select-account')
+ assert.equal(user.value,'B')
+ user.value='A'
+ user.onchange()
+ await ctx.renderHomePage()
+ assert.equal(user.value,'A')
+
+ let finish
+ ctx.invoke=(_, {opts})=>{
+   assert.equal(opts.account_uuid,'A')
+   return new Promise(resolve=>{finish=resolve})
+ }
+ const pending=b.onclick()
+ node('#progress-label').textContent='Downloading'
+ const before=s.children.length
+ await ctx.renderHomePage()
+ assert.equal(s.children.length,before)
+ assert.equal(node('#progress-label').textContent,'Downloading')
+ ctx.endSession()
+ finish()
+ await pending
+ assert.equal(b.textContent,'Play')
+ assert.equal(b.disabled,false)
  appConfig.accounts=[];await ctx.renderHomePage();assert.equal(b.textContent,'Sign in')
  appConfig.instances=[];await ctx.renderHomePage();assert.equal(b.textContent,'Create profile')
  console.log('Launch handler checks passed')
