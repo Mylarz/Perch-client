@@ -66,7 +66,8 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
                 let prefix = &hash[..2];
                 let path = assets_dir.join("objects").join(prefix).join(&hash);
                 let url = format!("{MOJANG_RESOURCES}/{prefix}/{hash}");
-                download_to_file(http, &url, &path, Some(size), Some(&hash), MAX_ASSET_BYTES).await?;
+                download_to_file(http, &url, &path, Some(size), Some(&hash), MAX_ASSET_BYTES)
+                    .await?;
                 Ok::<_, anyhow::Error>(name)
             }
         });

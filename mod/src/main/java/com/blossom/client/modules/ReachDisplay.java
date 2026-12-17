@@ -10,6 +10,8 @@ import net.minecraft.world.phys.Vec3;
 
 public class ReachDisplay {
 
+    private String label = "";
+    private int centimeters = -1;
     private boolean enabled;
     private double  currentReach = 0.0;
     private String  targetType   = "";
@@ -27,6 +29,11 @@ public class ReachDisplay {
         }
         Vec3 eyePos = client.player.getEyePosition();
         currentReach = eyePos.distanceTo(result.getLocation());
+        int nextDistance = (int)Math.round(currentReach * 100);
+        if (nextDistance != centimeters) {
+            centimeters = nextDistance;
+            label = String.format(java.util.Locale.ROOT, "Reach  %.2f m", currentReach);
+        }
         switch (result.getType()) {
             case BLOCK  -> targetType = "Block";
             case ENTITY -> {
@@ -43,11 +50,7 @@ public class ReachDisplay {
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled || currentReach <= 0) return y;
         Font font = Minecraft.getInstance().font;
-        ctx.text(font, String.format("§7Reach §f%.2f§7m", currentReach), x, y, 0xFFFFFF, true);
-        if (!targetType.isEmpty()) {
-            ctx.text(font, "§8→ " + targetType, x, y + font.lineHeight + 1, 0x888888, true);
-            return y + font.lineHeight * 2 + 4;
-        }
-        return y + font.lineHeight + 2;
+        int next = HudLine.draw(ctx, font, label, x, y);
+        return targetType.isEmpty() ? next : HudLine.draw(ctx, font, targetType, x, next);
     }
 }

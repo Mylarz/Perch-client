@@ -1,27 +1,29 @@
 package com.blossom.client.gui;
 
 import com.blossom.client.BlossomClient;
+import com.blossom.client.HudLayout;
 import com.blossom.client.config.BlossomConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 
 public class BlossomMenuScreen extends Screen {
 
     private static final int PANEL_W    = 220;
-    private static final int ROW_H      = 26;
-    private static final int ROWS       = 7;
-    private static final int PANEL_H    = 34 + ROWS * ROW_H + 8;
+    private static final int ROW_H      = 21;
+    private static final int ROWS       = 9;
+    private static final int PANEL_H    = 32 + ROWS * ROW_H + 14;
     private static final int BTN_W      = 188;
     private static final int BTN_H      = 20;
     private static final int COLOR_BG   = 0x88000000;
-    private static final int COLOR_PANEL= 0xD0101820;
-    private static final int COLOR_PINK = 0xFFFF88AA;
-    private static final int COLOR_DIM  = 0x80FF88AA;
+    private static final int COLOR_PANEL= 0xF5101010;
+    private static final int COLOR_ACCENT = 0xFFFAFAFA;
+    private static final int COLOR_DIM  = 0xFF393939;
 
-    public BlossomMenuScreen() { super(Component.literal("Perch Mods")); }
+    public BlossomMenuScreen() { super(Component.literal("Perch  /  Modules")); }
 
     @Override public boolean isPauseScreen() { return false; }
 
@@ -32,6 +34,12 @@ public class BlossomMenuScreen extends Screen {
         int btnX   = panelX + (PANEL_W - BTN_W) / 2;
         int startY = panelY + 32;
 
+        addRenderableWidget(Button.builder(Component.literal("Edit HUD layout"),
+            button -> this.minecraft.setScreen(new HudEditorScreen()))
+            .bounds(btnX, startY + ROW_H * 7, BTN_W, BTN_H).build());
+        addRenderableWidget(Button.builder(Component.literal("More HUD widgets"),
+            button -> minecraft.setScreen(new WidgetScreen()))
+            .bounds(btnX, startY + ROW_H * 8, BTN_W, BTN_H).build());
         addRow(btnX, startY,             "FPS & TPS Display", BlossomClient.fpsTpsDisplay,
             () -> { if (BlossomClient.fpsTpsDisplay  != null) BlossomClient.fpsTpsDisplay.toggle(); });
         addRow(btnX, startY + ROW_H,     "CPS Counter",       BlossomClient.cpsCounter,
@@ -77,6 +85,7 @@ public class BlossomMenuScreen extends Screen {
         if (BlossomClient.fullbright     != null) cfg.fullbright     = BlossomClient.fullbright.isEnabled();
         if (BlossomClient.keystrokesHud  != null) cfg.keystrokesHud  = BlossomClient.keystrokesHud.isEnabled();
         if (BlossomClient.freeCamera     != null) cfg.freeCamera     = BlossomClient.freeCamera.isEnabled();
+        HudLayout.save();
         cfg.save();
     }
 
@@ -86,19 +95,19 @@ public class BlossomMenuScreen extends Screen {
         int px = (this.width  - PANEL_W) / 2;
         int py = (this.height - PANEL_H) / 2;
         g.fill(px, py, px + PANEL_W, py + PANEL_H, COLOR_PANEL);
-        g.fill(px,              py,               px + PANEL_W,   py + 1,          COLOR_PINK);
+        g.fill(px,              py,               px + PANEL_W,   py + 1,          COLOR_ACCENT);
         g.fill(px,              py,               px + 1,          py + PANEL_H,    COLOR_DIM);
         g.fill(px + PANEL_W-1,  py,               px + PANEL_W,   py + PANEL_H,    COLOR_DIM);
         g.fill(px,              py + PANEL_H - 1, px + PANEL_W,   py + PANEL_H,    COLOR_DIM);
         g.fill(px + 6,          py + 26,          px + PANEL_W-6, py + 27,         COLOR_DIM);
-        g.centeredText(this.font, this.title, this.width / 2, py + 9, COLOR_PINK);
-        g.centeredText(this.font, Component.literal("§8[Esc] close"), this.width / 2, py + PANEL_H - 10, 0xFF666666);
+        g.centeredText(this.font, this.title, this.width / 2, py + 9, COLOR_ACCENT);
+        g.centeredText(this.font, Component.literal("Esc to close"), this.width / 2, py + PANEL_H - 13, 0xFFBBBBBB);
         super.extractRenderState(g, mouseX, mouseY, delta);
     }
 
     @Override
     public boolean keyPressed(KeyEvent e) {
-        if (BlossomClient.kbMenu.matches(e)) { onClose(); return true; }
+        if (e.key() == GLFW.GLFW_KEY_RIGHT_SHIFT) { onClose(); return true; }
         return super.keyPressed(e);
     }
 }

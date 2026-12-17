@@ -44,6 +44,8 @@ public class BlossomClient implements ClientModInitializer {
         LOGGER.info("[Perch] Initializing...");
 
         config = BlossomConfig.load();
+        HudLayout.load(config);
+        Telemetry telemetry = new Telemetry();
 
         kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
@@ -81,6 +83,7 @@ public class BlossomClient implements ClientModInitializer {
             if (kbFreeCamera.consumeClick()) freeCamera.toggle();
             if (kbFullbright.consumeClick()) fullbright.toggle();
             if (kbComboReset.consumeClick()) comboCounter.reset();
+            telemetry.tick(client);
             cpsCounter.tick();
             comboCounter.tick(client);
             reachDisplay.tick(client);
@@ -92,13 +95,15 @@ public class BlossomClient implements ClientModInitializer {
             Identifier.fromNamespaceAndPath("blossom", "main"),
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
-                if (client.options.hideGui) return;
-                int y = 2;
-                if (config.fpsTpsDisplay) y = fpsTpsDisplay.render(ctx, 2, y);
-                if (config.cpsCounter)    y = cpsCounter.render(ctx, 2, y);
+                if (client.options.hideGui || client.player == null ||
+                    client.screen instanceof com.blossom.client.gui.HudEditorScreen) return;
+                int w = ctx.guiWidth(), h = ctx.guiHeight();
+                if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
+                if (config.cpsCounter) cpsCounter.render(ctx, HudLayout.left(1, w), HudLayout.top(1, h));
                 if (config.comboCounter && comboCounter.getCombo() > 1)
-                                          y = comboCounter.render(ctx, 2, y);
-                if (config.reachDisplay)  y = reachDisplay.render(ctx, 2, y);
+                    comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
+                if (config.reachDisplay) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
+                telemetry.render(ctx, client);
                 if (config.keystrokesHud) keystrokesHud.render(ctx, client);
             }
         );

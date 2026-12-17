@@ -8,6 +8,7 @@ import java.util.Deque;
 
 public class CpsCounter {
 
+    private String label = "CPS  0 / 0";
     private boolean enabled;
     private final Deque<Long> leftClicks  = new ArrayDeque<>();
     private final Deque<Long> rightClicks = new ArrayDeque<>();
@@ -18,21 +19,22 @@ public class CpsCounter {
 
     public boolean isEnabled() { return enabled; }
     public void toggle() { enabled = !enabled; }
-    public void recordLeft()  { leftClicks.addLast(System.currentTimeMillis()); }
-    public void recordRight() { rightClicks.addLast(System.currentTimeMillis()); }
+    public void recordLeft()  { if (enabled) leftClicks.addLast(System.nanoTime()); }
+    public void recordRight() { if (enabled) rightClicks.addLast(System.nanoTime()); }
 
     public void tick() {
-        long cutoff = System.currentTimeMillis() - 1000L;
+        long cutoff = System.nanoTime() - 1_000_000_000L;
         while (!leftClicks.isEmpty()  && leftClicks.peekFirst()  < cutoff) leftClicks.pollFirst();
         while (!rightClicks.isEmpty() && rightClicks.peekFirst() < cutoff) rightClicks.pollFirst();
+        if (displayLeft == leftClicks.size() && displayRight == rightClicks.size()) return;
         displayLeft  = leftClicks.size();
         displayRight = rightClicks.size();
+        label = "CPS  " + displayLeft + " / " + displayRight;
     }
 
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled) return y;
         Font font = Minecraft.getInstance().font;
-        ctx.text(font, String.format("§7CPS §f%d §7/ §f%d", displayLeft, displayRight), x, y, 0xFFFFFF, true);
-        return y + font.lineHeight + 2;
+        return HudLine.draw(ctx, font, label, x, y);
     }
 }
