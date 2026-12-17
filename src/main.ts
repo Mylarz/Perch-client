@@ -137,11 +137,12 @@ async function openAuthModal() {
       </div>
       <div id="auth-step-code" style="display:none">
         <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">
-          Go to <strong style="color:var(--pink)">microsoft.com/devicelogin</strong> and enter:
+          Enter this code at <strong id="auth-address">Microsoft</strong>.
         </p>
         <div class="device-code-box">
           <div class="device-code" id="auth-device-code">——————</div>
-          <div class="device-code-hint">Waiting for authentication <span class="spinner"></span></div>
+          <button type="button" class="btn btn-secondary" id="auth-copy" disabled>Copy code</button>
+          <div class="device-code-hint" id="auth-expiry">Requesting a code…</div>
         </div>
       </div>
       <div class="modal-footer">
@@ -175,9 +176,37 @@ async function openAuthModal() {
       const result = await invoke<{
         user_code: string;
         verification_url: string;
+        expires_in: number;
         interval: number;
       }>('cmd_start_auth');
-      overlay.querySelector<HTMLElement>('#auth-device-code')!.textContent = result.user_code;
+      if (!authStarted || !overlay.isConnected) return;
+      const code = overlay.querySelector<HTMLElement>('#auth-device-code')!;
+      code.textContent = result.user_code;
+      code.style.userSelect = 'text';
+      overlay.querySelector<HTMLElement>('#auth-address')!.textContent = result.verification_url;
+      const copy = overlay.querySelector<HTMLButtonElement>('#auth-copy')!;
+      copy.disabled = false;
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(result.user_code);
+          copy.textContent = 'Copied';
+        } catch {
+          window.getSelection()?.selectAllChildren(code);
+          copy.textContent = 'Press Ctrl+C';
+        }
+      };
+      const expiry = overlay.querySelector<HTMLElement>('#auth-expiry')!;
+      const deadline = Date.now() + result.expires_in * 1000;
+      function countdown() {
+        if (!overlay.isConnected || !authStarted) return;
+        const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        expiry.textContent = seconds
+          ? 'Expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+          : 'Code expired. Cancel and generate a new code.';
+        copy.disabled = !seconds;
+        if (seconds) window.setTimeout(countdown, 1000);
+      }
+      countdown();
     } catch (e: any) {
       showToast('Auth failed: ' + e, 'error');
       close();

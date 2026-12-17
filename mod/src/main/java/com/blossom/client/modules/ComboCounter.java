@@ -10,9 +10,9 @@ public class ComboCounter {
     private int  combo        = 0;
     private int  bestCombo    = 0;
     private long lastHitTime  = 0;
-    private int  displayTicks = 0;
+    private String currentLabel = "", bestLabel = "";
     private static final long RESET_WINDOW_MS = 3000L;
-    private static final int  DISPLAY_TICKS   = 60;
+
 
     public ComboCounter(boolean enabled) { this.enabled = enabled; }
 
@@ -25,22 +25,24 @@ public class ComboCounter {
         if (now - lastHitTime > RESET_WINDOW_MS) combo = 0;
         combo++;
         lastHitTime  = now;
-        displayTicks = DISPLAY_TICKS;
-        if (combo > bestCombo) bestCombo = combo;
+        currentLabel = "Combo  " + combo + "x";
+        if (combo > bestCombo) {
+            bestCombo = combo;
+            bestLabel = "Best  " + bestCombo + "x";
+        }
     }
 
-    public void reset() { combo = 0; displayTicks = 0; }
+    public void reset() { combo = 0; }
 
     public void tick(Minecraft client) {
         if (!enabled) return;
         if (combo > 0 && System.currentTimeMillis() - lastHitTime > RESET_WINDOW_MS) combo = 0;
-        if (displayTicks > 0) displayTicks--;
     }
 
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled || combo < 2) return y;
         Font font = Minecraft.getInstance().font;
-        int next = HudLine.draw(ctx, font, "Combo  " + combo + "x", x, y);
-        return bestCombo > 1 ? HudLine.draw(ctx, font, "Best  " + bestCombo + "x", x, next) : next;
+        int next = HudLine.draw(ctx, font, currentLabel, x, y);
+        return bestCombo > 1 ? HudLine.draw(ctx, font, bestLabel, x, next) : next;
     }
 }

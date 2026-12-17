@@ -25,6 +25,7 @@ public final class HudLayout {
     };
     public static final int[] HEIGHT = new int[COUNT];
     private static final int[] x = new int[COUNT], y = new int[COUNT];
+    private static final boolean[] defaults = new boolean[EXTRA];
     private static final boolean[] visible = new boolean[COUNT];
 
     static {
@@ -64,7 +65,13 @@ public final class HudLayout {
     }
 
     private static boolean flag(Properties p, int i, boolean fallback) {
-        return Boolean.parseBoolean(p.getProperty(KEYS[i], Boolean.toString(fallback)));
+        if (i < EXTRA) {
+            defaults[i] = fallback;
+            String previous = p.getProperty(KEYS[i] + ".default");
+            if (previous != null && !previous.equals(Boolean.toString(fallback))) return fallback;
+        }
+        String value = p.getProperty(KEYS[i]);
+        return "true".equals(value) || (!"false".equals(value) && fallback);
     }
 
     public static void save() {
@@ -73,6 +80,7 @@ public final class HudLayout {
         Properties p = new Properties();
         for (int i = 0; i < KEYS.length; i++) {
             p.setProperty(KEYS[i], Boolean.toString(i < EXTRA ? flags[i] : visible[i]));
+            if (i < EXTRA) p.setProperty(KEYS[i] + ".default", Boolean.toString(defaults[i]));
             p.setProperty(KEYS[i] + ".x", Integer.toString(x[i]));
             p.setProperty(KEYS[i] + ".y", Integer.toString(y[i]));
         }

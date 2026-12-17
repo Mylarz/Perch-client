@@ -13,6 +13,7 @@ function getContainer() {
 export function showToast(message: string, type: 'success' | 'error' | 'info' = 'info', duration = 4000) {
   const container = getContainer();
   const toast = document.createElement('div');
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
   toast.className = `toast ${type}`;
 
   const icons = { success: '✓', error: '✗', info: 'i' };

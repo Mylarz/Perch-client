@@ -419,6 +419,7 @@ impl AuthManager {
 pub struct DeviceCodeInfo {
     pub user_code: String,
     pub verification_url: String,
+    pub expires_in: u64,
     pub interval: u64,
 }
 
@@ -466,6 +467,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let info = DeviceCodeInfo {
         user_code: code.user_code.clone(),
         verification_url: code.verification_uri.clone(),
+        expires_in: code.expires_in,
         interval: code.interval,
     };
 
@@ -645,6 +647,7 @@ mod security_tests {
         let response = DeviceCodeInfo {
             user_code: "ABCD-EFGH".into(),
             verification_url: "https://example.com/device".into(),
+            expires_in: 900,
             interval: 5,
         };
 
@@ -743,7 +746,9 @@ async fn read_auth_json<T: DeserializeOwned>(
             (_, 429) => bail!("Too many sign-in attempts. Wait a few minutes and retry."),
             (_, 500..=599) => bail!("Sign-in service unavailable. Try again later."),
             (MC_PROFILE_URL, 404) => {
-                bail!("No Minecraft Java profile found. Check your account and Java Edition access.")
+                bail!(
+                    "No Minecraft Java profile found. Check your account and Java Edition access."
+                )
             }
             (XBOX_AUTH_URL, 401 | 403) => {
                 bail!("Xbox sign-in failed. Check your Microsoft account and Xbox profile.")
@@ -780,7 +785,7 @@ async fn read_auth_json<T: DeserializeOwned>(
 fn validate_verification_uri(value: &str) -> Result<()> {
     let url = Url::parse(value)?;
     let host = url.host_str().unwrap_or_default();
-    let trusted_host = host == "microsoft.com" || host.ends_with(".microsoft.com");
+    let trusted_host = matches!(host, "microsoft.com" | "www.microsoft.com");
 
     if url.scheme() != "https"
         || url.port_or_known_default() != Some(443)
@@ -788,6 +793,7 @@ fn validate_verification_uri(value: &str) -> Result<()> {
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
+        || !matches!(url.path(), "/devicelogin" | "/link")
         || !trusted_host
     {
         bail!("Microsoft returned an untrusted device verification URL");
@@ -806,5 +812,7 @@ mod oauth_validation_tests {
         assert!(validate_verification_uri("http://microsoft.com/devicelogin").is_err());
         assert!(validate_verification_uri("https://microsoft.com.evil.example/link").is_err());
         assert!(validate_verification_uri("https://example.com/link").is_err());
+        assert!(validate_verification_uri("https://microsoft.com/other").is_err());
+        assert!(validate_verification_uri("https://other.microsoft.com/link").is_err());
     }
 }

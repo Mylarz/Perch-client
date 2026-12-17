@@ -1,6 +1,6 @@
-# Blossom Client — Roadmap & Root Plan
+# Perch Client roadmap
 
-> Shared plan for every Claude instance working in this repo. Read this first, keep it current.
+> See [current implementation and open work](#phases) for PR #31. The December 12 notes below describe the historical master branch.
 > Status tags: `[ ]` todo · `[~]` in progress · `[x]` done · `[?]` needs owner decision.
 > Last audit: 2026-12-12 (follow-up source audit of master). See the detailed findings below.
 
@@ -21,7 +21,7 @@ A Minecraft launcher (Tauri 2 + Rust backend + vanilla TypeScript/Vite frontend,
 | `.github/workflows/release.yml` | On tag `v*`: Windows build, publishes installer to `Mylarz/blossom-client-releases` via `gh` |
 | Related repos | `Mylarz/blossom-client-releases` (public, installers), `Mylarz/blossom-bootstrap` (Rust, only `src/` — purpose unconfirmed `[?]`) |
 
-Build: `npm run build` runs `build:mod` → `build:ensure-jar` → TypeScript/Vite. Important: `build:mod` currently swallows Gradle failures, so a green frontend/installer build does not prove the Fabric mod was rebuilt. The latest CI run confirmed this failure mode.
+Build: `npm run build` runs `build:mod` → `build:ensure-jar` → TypeScript/Vite. PR #31 requires a fresh mod build and validates its JAR.
 
 ## Auth plan (public release)
 What sources say (minecraft.wiki MSA page, lighty-auth docs, a prismarine issue thread — secondary sources, re-verify before relying):
@@ -31,9 +31,9 @@ What sources say (minecraft.wiki MSA page, lighty-auth docs, a prismarine issue 
 
 **Plan:**
 1. [ ] Owner registers an Azure app (public client, consumers) and submits it for Mojang approval — *owner action, takes time; instances can't do this*.
-2. [ ] Keep **device code** as the working flow for now (already implemented, no redirect/webview complexity). Make the UX better: open `verification_uri_complete` if available, copy code to clipboard, show expiry, cancel button that actually stops polling.
+2. [~] Keep **device code** as the working flow for now (already implemented, no redirect/webview complexity). Make the UX better: open `verification_uri_complete` if available, copy code to clipboard, show expiry, cancel button that actually stops polling.
 3. [ ] Later, optional convenience: browser auth-code flow with loopback redirect (no code typing). Only after step 1 is approved.
-4. [ ] Put client ID in one constant/config; until approval, dev builds may keep the current one, **release builds must not**.
+4. [~] Put client ID in one constant/config; until approval, dev builds may keep the current one, **release builds must not**.
 5. [ ] Close or rebase PR #1 (it describes a WebView flow not present in master).
 
 ## Known issues found in original audit
@@ -112,43 +112,49 @@ Reviewed the current text source across the Rust backend, TypeScript pages, CSS,
 
 ## Phases
 
-### Phase 0 — Make it solid (CURRENT)
-- [ ] Auth plan steps 2, 4, 5 (step 1 is owner's)
-- [ ] Robust auth error handling (Xbox/XSTS/MC codes → friendly messages; ownership check)
-- [ ] Token storage hardening and frontend token redaction
-- [ ] Fix HTML injection surfaces and set a restrictive CSP
-- [ ] Fix `tauri.conf.json` duplicate key; sync versions to one source
-- [ ] Make mod build fail hard; remove zero-byte placeholder behavior
-- [ ] Harden the existing release copy script and remove machine-specific paths
-- [ ] Add PR CI: `tsc`, `vite build`, `cargo check`/`clippy`, Gradle build of mod
-- [ ] Remove committed generated JAR/classes and stray `mod/src-tauri/resources`, `mod/bin` after confirming no build dependency
-- [ ] README + `CLAUDE.md` pointer (`CLAUDE.md` done)
-- [ ] Public-release legal/branding check: Mojang/Minecraft brand & EULA usage guidelines, no "official" claims `[verify]`
-- [ ] Finish critical launcher correctness issues above
+The checklist below tracks the integration branch for PR #31. Earlier audits describe earlier commits. A checked box means the implementation exists. Runtime verification is tracked separately.
 
-### Phase 1 — Launcher core
-- [ ] Split `launcher/mod.rs` into modules (versions, libraries, natives, fabric, launch args)
-- [ ] Reliable downloads: resume, hash verification, parallelism, progress events
-- [ ] Java: detect/download correct runtime per MC version and platform
-- [ ] Instances: create/edit/delete/duplicate, per-instance RAM/JVM args
-- [ ] Crash handling: capture game log, surface crash in UI
+### Phase 0. Foundation
 
-### Phase 2 — Mods & content
-- [ ] Modrinth: search, install with dependencies, update check
-- [ ] Per-instance mod management (enable/disable/remove)
-- [ ] Blossom mod version compatibility matrix and release artifacts
+- [x] Integrate the credential store, summary-only account data, command permissions, CSP, input validation, strict mod build and release checks from the #19 to #28 stack.
+- [x] Add device-code copy, expiry, cancellation and service-specific errors. Accept Microsoft device-login and link paths.
+- [x] Provide a build-time app ID and require a configured ID in the publishing workflow.
+- [x] Pin npm and Cargo dependency graphs. Audit the committed files in CI. Include both launcher test suites and compile Fabric separately.
+- [x] Add setup instructions, compatibility guidance and branding disclaimer.
+- [ ] Register the Perch public application, obtain service approval, verify login, refresh, ownership errors, cancellation and credential migration on a fresh Windows account.
+- [ ] Verify production WebView permissions, release provenance and legal requirements. Retire overlapping PRs after review.
 
-### Phase 3 — Blossom mod features
-- [ ] In-game menu + settings persistence (sync with `cmd_get/save_mod_config`)
-- [ ] Cosmetics (capes via `CapeManager`) — backend/source `[?]`
-- [ ] New modules `[?]` (owner to prioritize)
+### Phase 1. Launcher
 
-### Phase 4 — Distribution
-- [ ] Auto-updater (Tauri updater against `blossom-client-releases`) — important for public release
-- [ ] Code signing (SmartScreen) `[?]`
-- [ ] Role of `blossom-bootstrap` `[?]`
-- [ ] Linux/macOS `[?]`
+- [x] Duplicate profiles without sharing world directories. Preserve per-profile memory, JVM arguments, keybinds and custom mod references.
+- [x] Split launch argument resolution and managed mod synchronization into separate Rust modules. Handle quoted arguments, conditional arrays, matching OS rules and inherited Fabric arguments.
+- [x] Reuse verified client and library files, check version and asset-index hashes, deduplicate assets and limit concurrent work to 16. Limit intermediate progress reports to ten per second.
+- [x] Retain download progress during navigation and expose abnormal exits in the launcher.
+- [~] Windows runtime discovery and provisioning exist. Test Java 25 selection, older profiles and offline recovery.
+- [ ] Resume partial downloads, finish legacy native classifier extraction and separate library and version resolution. Add bounded redacted startup diagnostics for early failures.
+- [ ] Benchmark cold and warm starts, RAM, frame time percentiles and 1% lows on the same machine and world.
 
+### Phase 2. Mods
+
+- [x] Add filtered search, required dependency resolution, pinned-version conflicts and explicit update checks for locally recorded Modrinth installs.
+- [x] Add enable, disable and remove controls. Reconcile only profile-owned copies on launch. Reject collisions with manually managed files.
+- [ ] Verify upgrades from older unmanaged copies and test dependency conflicts across real mod packs. Add import of existing JAR metadata.
+- [ ] Publish a tested version matrix and corresponding Fabric artifacts.
+
+### Phase 3. In-game HUD
+
+- [x] Add persistent drag and keyboard positioning for 21 elements. Save normalized positions under config/perch-hud.properties.
+- [x] Add coordinates, direction, speed, health, hunger, saturation, tool durability, armor durability, movement state, chunk, rotation, XP level, ping, local clock, session duration and JVM heap usage. These 16 additions default to off.
+- [x] Cache labels, sample telemetry on ticks and time mouse indicators independently of render rate.
+- [ ] Verify all widgets, capes and bindings in Fabric 26.1.2. Test resolution changes, F1, respawns, server changes and disconnects.
+- [ ] Evaluate potion timers, configurable crosshairs, inventory preview, waypoint management, HUD presets and accessible color controls.
+
+### Phase 4. Distribution
+
+- [ ] Signed updater, installer signing and protected production environment. Verify installation, uninstall, update and rollback on Windows.
+- [?] Decide bootstrap ownership, other operating systems and cosmetics hosting.
+
+## Historical audit evidence
 
 ## Full verification pass — 2026-12-12
 

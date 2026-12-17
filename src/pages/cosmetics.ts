@@ -14,13 +14,13 @@ export async function renderCosmeticsPage() {
   if (accounts.length === 0) {
     container.innerHTML = `
       <div class="page-header">
-        <h1 class="page-title">Cosmetics</h1>
+        <h1 class="page-title">Capes</h1>
         <div class="page-subtitle">Custom cape per account, rendered in-game via Fabric mixin</div>
       </div>
       <div class="empty-state">
         <div class="empty-icon">✿</div>
         <div class="empty-title">No accounts added</div>
-        <div class="empty-sub">Login via the sidebar first.</div>
+        <div class="empty-sub">Select your account at the top left to sign in.</div>
       </div>
     `;
     return;
@@ -28,7 +28,7 @@ export async function renderCosmeticsPage() {
 
   container.innerHTML = `
     <div class="page-header">
-      <h1 class="page-title">Cosmetics</h1>
+      <h1 class="page-title">Capes</h1>
       <div class="page-subtitle">Custom cape per account, rendered in-game via Fabric mixin</div>
     </div>
 
