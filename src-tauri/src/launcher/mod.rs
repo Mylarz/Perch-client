@@ -1,5 +1,5 @@
 // Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
-// Supports Vanilla, Fabric, and Forge with per-instance memory limits
+// Supports Vanilla and Fabric with per-instance memory limits
 
 mod arguments;
 mod managed_mods;
@@ -128,6 +128,14 @@ struct FabricLoaderVersion {
 #[derive(Debug, Deserialize)]
 struct FabricLoader {
     version: String,
+    stable: bool,
+}
+
+fn stable_loader(loaders: &[FabricLoaderVersion]) -> Option<&str> {
+    loaders
+        .iter()
+        .find(|entry| entry.loader.stable)
+        .map(|entry| entry.loader.version.as_str())
 }
 
 // ─── Launch Options ───────────────────────────────────────────────────────────
@@ -320,12 +328,12 @@ impl GameLauncher {
         managed_mods::sync(&game_dir, &instance).await?;
 
         // ── 6. Resolve Java ───────────────────────────────────────────────────
-        let _ = app.emit("launch_status", "Resolving Java runtime...");
         let java_ver = version_profile
             .java_version
             .as_ref()
             .map(|j| j.major_version)
             .unwrap_or(21);
+        let _ = app.emit("launch_status", format!("Resolving Java {java_ver}..."));
         let java_exe = Self::resolve_java(app, &config, java_ver).await?;
 
         // ── 7. Build classpath ────────────────────────────────────────────────
@@ -531,12 +539,9 @@ impl GameLauncher {
                 .error_for_status()?
                 .json()
                 .await?;
-            loaders
-                .first()
-                .ok_or_else(|| anyhow!("No Fabric loaders for {}", mc_version))?
-                .loader
-                .version
-                .clone()
+            stable_loader(&loaders)
+                .ok_or_else(|| anyhow!("No stable Fabric loader for {}", mc_version))?
+                .to_owned()
         };
 
         validate_path_component(&loader_ver, "Fabric loader version")?;
@@ -568,15 +573,18 @@ impl GameLauncher {
 
         // Fabric profile inherits from vanilla — merge them
         let mut fabric: VersionProfile = serde_json::from_str(&profile_json)?;
-        if let Some(inherits) = &fabric.inherits_from.clone() {
-            let vanilla = Self::fetch_vanilla_profile(http, data_dir, inherits).await?;
+        if fabric.inherits_from.as_deref() != Some(mc_version) {
+            bail!("Fabric profile does not target Minecraft {}", mc_version);
+        }
+        {
+            let vanilla = Self::fetch_vanilla_profile(http, data_dir, mc_version).await?;
             // Merge vanilla libraries into fabric
             fabric.libraries.extend(vanilla.libraries);
             // Use vanilla downloads for client jar
             if fabric.downloads.is_none() {
                 fabric.downloads = vanilla.downloads;
             }
-            fabric.java_version = fabric.java_version.or(vanilla.java_version);
+            fabric.java_version = vanilla.java_version.or(fabric.java_version);
             if fabric.assets.is_empty() {
                 fabric.assets = vanilla.assets;
             }
@@ -827,11 +835,11 @@ impl GameLauncher {
         if let Some(path) = &config.java_path {
             if !path.is_empty() {
                 if let Some(major) = java_major_for_path(path).await {
-                    if major >= required_version {
+                    if major == required_version {
                         return Ok(path.clone());
                     }
                     tracing::warn!(
-                        "Configured Java is version {}, but Minecraft requires at least {}",
+                        "Configured Java is version {}, but this profile requests Java {}",
                         major,
                         required_version
                     );
@@ -841,10 +849,27 @@ impl GameLauncher {
             }
         }
 
-        // 2. Detect a suitable runtime from PATH and known install locations.
+        // Reuse the verified download for this major when switching profiles.
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        {
+            let cached = app
+                .path()
+                .app_data_dir()?
+                .join("java")
+                .join(format!("jdk-{required_version}"))
+                .join("bin")
+                .join("java.exe");
+            if let Some(path) = cached.to_str() {
+                if java_major_for_path(path).await == Some(required_version) {
+                    return Ok(path.to_owned());
+                }
+            }
+        }
+
+        // Newer JDKs can break older loaders and JVM flags.
         let installs = java::detect_java().await;
         for install in &installs {
-            if java_major(&install.version).is_some_and(|major| major >= required_version) {
+            if java_major(&install.version) == Some(required_version) {
                 return Ok(install.path.clone());
             }
         }
@@ -1158,6 +1183,32 @@ async fn java_major_for_path(path: &str) -> Option<u8> {
 #[cfg(test)]
 mod java_runtime_selection_tests {
     use super::*;
+
+    #[test]
+    fn skips_preview_loaders_and_requires_a_stable_candidate() {
+        let loaders: Vec<FabricLoaderVersion> = serde_json::from_str(
+            r#"[
+                {"loader":{"version":"preview","stable":false}},
+                {"loader":{"version":"recommended","stable":true}}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(stable_loader(&loaders), Some("recommended"));
+        assert_eq!(stable_loader(&loaders[..1]), None);
+    }
+
+    #[test]
+    fn bundled_jar_stays_on_its_fabric_target() {
+        let mut profile = Instance::default();
+        assert!(supports_perch(&profile));
+        for version in ["1.19", "1.20.1", "1.21.11", "26.2"] {
+            profile.version = version.into();
+            assert!(!supports_perch(&profile));
+        }
+        profile.version = "26.1.2".into();
+        profile.loader = LoaderType::Vanilla;
+        assert!(!supports_perch(&profile));
+    }
 
     #[test]
     fn parses_legacy_and_modern_java_major_versions() {

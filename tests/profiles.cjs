@@ -28,3 +28,61 @@ async function checkProfiles() {
   console.log('Concurrent profile changes and removal passed')
 }
 checkProfiles()
+
+const releases = [...Array.from({ length: 45 }, (_, i) => '26.' + (46 - i)),
+  '26.1.2', '1.21.11', '1.20.1', '1.19', '1.18.2', '1.8.9', '26.2', '../bad']
+const manifest = { versions: releases.map(id => ({ type: 'release', id })) }
+manifest.versions.push({ type: 'snapshot', id: '27.1' })
+const options = Array.from(context.releaseOptions(manifest))
+assert.deepEqual(options, releases.slice(0, 49))
+assert.deepEqual(Array.from(context.releaseOptions(null, '1.18.2')), ['26.1.2', '1.18.2'])
+assert.deepEqual(Array.from(context.releaseOptions(null)), ['26.1.2'])
+
+async function switchVersion() {
+  const elements = new Map()
+  class Field {
+    style = {}
+    events = {}
+    addEventListener(event, callback) { this.events[event] = callback }
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, new Field())
+      return elements.get(selector)
+    }
+    get valueAsNumber() { return Number(this.value) }
+    add(option) { if (option.selected) this.value = option.value }
+    append() {}
+    before() {}
+    after() {}
+  }
+  let saved
+  const editor = vm.createContext({
+    document: { createElement: () => new Field() },
+    Option: class { constructor(label, value, _, selected) { Object.assign(this, { value, selected }) } },
+    crypto: { randomUUID: () => 'new' },
+    mountModal: () => () => {},
+    showToast: (message, type) => { if (type === 'error') throw Error(message) },
+    reloadConfig: async () => {},
+    invoke: async (command, args) => {
+      assert.equal(command, 'cmd_create_instance')
+      saved = args.instance
+    }
+  })
+  vm.runInContext(stripTypeScriptTypes(source), editor)
+  editor.openInstanceModal({ ...original, memory_mb: 4096, loader_version: 'old',
+    game_dir: 'old-worlds', custom_mods: ['a.jar'], disabled_mods: ['b.jar'] }, () => {})
+  const version = elements.get('#inst-version')
+  assert.equal(version.value, '26.1.2')
+  version.value = '1.20.1'
+  version.events.change()
+  const save = elements.get('#btn-inst-save')
+  assert.equal(save.textContent, 'Create Instance')
+  await save.events.click()
+  assert.equal(saved.id, 'new')
+  assert.equal(saved.version, '1.20.1')
+  assert.equal(saved.game_dir, null)
+  assert.equal(saved.loader_version, null)
+  assert.equal(saved.custom_mods.length + saved.disabled_mods.length, 0)
+  assert.equal(saved.memory_mb, 4096)
+  console.log('Version switch creates an isolated profile')
+}
+switchVersion()

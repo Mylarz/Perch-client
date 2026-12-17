@@ -8,6 +8,21 @@ import type { Instance, LoaderType, VersionManifest } from '../types';
 let versions: VersionManifest | null = null;
 let systemRamMb: number = 16384; // updated once on first load
 
+const hudVersion = '26.1.2';
+
+function releaseOptions(manifest: VersionManifest | null, current?: string): string[] {
+  const ids = new Set<string>();
+  for (const { id, type } of manifest?.versions ?? []) {
+    if (type !== 'release' || !/^\d+\.\d+(?:\.\d+)?$/.test(id)) continue;
+    const [major, minor] = id.split('.').map(Number);
+    // Earlier releases need separate extraction of native classifiers.
+    if (major > 1 || (major === 1 && minor >= 19)) ids.add(id);
+  }
+  ids.add(hudVersion);
+  if (current) ids.add(current);
+  return [...ids];
+}
+
 export async function renderInstancesPage() {
   const container = document.getElementById('page-instances')!;
 
@@ -56,7 +71,9 @@ export async function renderInstancesPage() {
 
 function renderInstanceCard(instance: Instance): HTMLElement {
   const loaderClass = instance.loader.toLowerCase();
-  const modCount = Object.values(instance.mods).filter(Boolean).length;
+  const modules = instance.loader === 'Fabric' && instance.version === hudVersion
+    ? Object.values(instance.mods).filter(Boolean).length + ' modules'
+    : 'No bundled HUD';
 
   const card = document.createElement('div');
   card.className = 'instance-card';
@@ -82,7 +99,7 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   body.className = 'instance-card-body';
   const stats = document.createElement('div');
   stats.className = 'instance-stat';
-  stats.textContent = `${instance.memory_mb} MB RAM · ${modCount} modules`;
+  stats.textContent = `${instance.memory_mb} MB RAM · ${modules}`;
 
   const actions = document.createElement('div');
   actions.className = 'instance-actions';
@@ -212,19 +229,9 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   nameInput.value = existing?.name ?? '';
 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
-  const availableVersions = (versions?.versions ?? []).filter(version => version.type === 'release').slice(0, 40);
-  if (!existing && !availableVersions.some(v => v.id === '26.1.2')) {
-    versionSelect.add(new Option('26.1.2', '26.1.2'));
-  }
-  if (existing && !availableVersions.some(v => v.id === existing.version)) {
-    versionSelect.add(new Option(existing.version, existing.version, true, true));
-  }
-  for (const version of availableVersions) {
-    const option = document.createElement('option');
-    option.value = version.id;
-    option.textContent = version.id;
-    option.selected = (existing?.version ?? '26.1.2') === version.id;
-    versionSelect.appendChild(option);
+  for (const id of releaseOptions(versions, existing?.version)) {
+    const label = id === versions?.latest.release ? id + ' (latest release)' : id;
+    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? hudVersion)));
   }
 
   const loaderSelect = overlay.querySelector('#inst-loader') as HTMLSelectElement;
@@ -232,11 +239,27 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
 
   const hint = document.createElement('small');
   hint.style.color = 'var(--text-muted)';
+  const separate = document.createElement('label');
+  const fresh = document.createElement('input');
+  fresh.type = 'checkbox';
+  fresh.checked = true;
+  separate.append(fresh, ' Create a separate profile with fresh worlds and mods');
+  const footer = overlay.querySelector('.modal-footer')!;
+  footer.before(separate);
+  const targetChanged = () => !!existing &&
+    (existing.version !== versionSelect.value || existing.loader !== loaderSelect.value);
+  const saveButton = overlay.querySelector('#btn-inst-save') as HTMLButtonElement;
   const updateHint = () => {
-    hint.textContent = loaderSelect.value === 'Fabric' && versionSelect.value === '26.1.2'
+    separate.hidden = !targetChanged();
+    const reuse = targetChanged() && !fresh.checked;
+    saveButton.textContent = !existing || (targetChanged() && fresh.checked)
+      ? 'Create Instance' : 'Save Changes';
+    hint.textContent = loaderSelect.value === 'Fabric' && versionSelect.value === hudVersion
       ? 'Includes Perch modules and Fabric API.'
-      : 'Bundled Perch modules require Fabric 26.1.2.';
+      : 'Launcher only. Perch modules require Fabric 26.1.2.';
+    if (reuse) hint.textContent += ' Back up worlds and check mods before switching.';
   };
+  fresh.addEventListener('change', updateHint);
   loaderSelect.after(hint);
   loaderSelect.addEventListener('change', updateHint);
   versionSelect.addEventListener('change', updateHint);
@@ -250,9 +273,6 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
 
   const javaArgsInput = overlay.querySelector('#inst-jvmargs') as HTMLInputElement;
   javaArgsInput.value = existing?.java_args ?? '';
-
-  const saveButton = overlay.querySelector('#btn-inst-save') as HTMLButtonElement;
-  saveButton.textContent = existing ? 'Save Changes' : 'Create Instance';
 
   const cancel = overlay.querySelector<HTMLButtonElement>('#btn-inst-cancel')!;
   const close = mountModal(overlay, 'instance-modal-title', nameInput, () => {
@@ -282,14 +302,16 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       return;
     }
 
+    const fork = targetChanged() && fresh.checked;
     const instance: Instance = {
-      id: existing?.id ?? crypto.randomUUID(),
-      name,
+      id: fork ? crypto.randomUUID() : existing?.id ?? crypto.randomUUID(),
+      name: fork && name === existing?.name
+        ? Array.from(name).slice(0, 40).join('') + ' ' + version + ' ' + loader : name,
       version,
       loader,
       loader_version: existing?.loader === loader && existing.version === version
         ? existing.loader_version : null,
-      game_dir: existing?.game_dir ?? null,
+      game_dir: fork ? null : existing?.game_dir ?? null,
       mods: existing?.mods ?? {
         free_camera: true,
         cps_counter: true,
@@ -307,13 +329,13 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       },
       java_args,
       memory_mb,
-      custom_mods: existing?.custom_mods ?? [],
-      disabled_mods: existing?.disabled_mods ?? [],
+      custom_mods: fork ? [] : existing?.custom_mods ?? [],
+      disabled_mods: fork ? [] : existing?.disabled_mods ?? [],
     };
 
     cancel.disabled = saveButton.disabled = true;
     try {
-      if (existing) {
+      if (existing && !fork) {
         await invoke('cmd_update_instance', { instance: await mergeProfileEdits(existing, instance) });
         showToast('Instance updated', 'success');
       } else {
