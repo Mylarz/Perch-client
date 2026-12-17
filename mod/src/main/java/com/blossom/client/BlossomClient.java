@@ -9,7 +9,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -90,21 +90,54 @@ public class BlossomClient implements ClientModInitializer {
             fpsTpsDisplay.tick(client);
         });
 
-        // Register HUD overlay using the 26.1.2 HudElement API
+        HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (g, delta) -> {
+            Minecraft mc = Minecraft.getInstance();
+            int style = HudLayout.crosshair();
+            if (style == 0 || mc.player == null || mc.player.isSpectator() || !mc.options.getCameraType().isFirstPerson()) {
+                vanilla.extractRenderState(g, delta);
+                return;
+            }
+            int x = g.guiWidth() / 2, y = g.guiHeight() / 2, ink = HudLayout.ink();
+            if (style == 1) {
+                g.fill(x - 1, y - 1, x + 2, y + 2, ink);
+            } else if (style == 2) {
+                g.fill(x - 6, y, x - 1, y + 1, ink);
+                g.fill(x + 2, y, x + 7, y + 1, ink);
+                g.fill(x, y - 6, x + 1, y - 1, ink);
+                g.fill(x, y + 2, x + 1, y + 7, ink);
+            } else {
+                g.fill(x - 2, y - 3, x + 3, y - 2, ink);
+                g.fill(x - 2, y + 3, x + 3, y + 4, ink);
+                g.fill(x - 3, y - 2, x - 2, y + 3, ink);
+                g.fill(x + 3, y - 2, x + 4, y + 3, ink);
+            }
+        });
+
         HudElementRegistry.addLast(
             Identifier.fromNamespaceAndPath("blossom", "main"),
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
                 if (client.options.hideGui || client.player == null ||
-                    client.screen instanceof com.blossom.client.gui.HudEditorScreen) return;
-                int w = ctx.guiWidth(), h = ctx.guiHeight();
-                if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
-                if (config.cpsCounter) cpsCounter.render(ctx, HudLayout.left(1, w), HudLayout.top(1, h));
-                if (config.comboCounter && comboCounter.getCombo() > 1)
-                    comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
-                if (config.reachDisplay) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
-                telemetry.render(ctx, client);
-                if (config.keystrokesHud) keystrokesHud.render(ctx, client);
+                    client.screen instanceof com.blossom.client.gui.HudEditorScreen) {
+                    telemetry.pause();
+                    return;
+                }
+                float scale = HudLayout.scale();
+                int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
+                long now = System.nanoTime();
+                Telemetry.beginFrame(client, now);
+                if (scale != 1) ctx.pose().pushMatrix().scale(scale, scale);
+                try {
+                    if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
+                    if (config.cpsCounter) cpsCounter.render(ctx, HudLayout.left(1, w), HudLayout.top(1, h));
+                    if (config.comboCounter && comboCounter.getCombo() > 1)
+                        comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
+                    if (config.reachDisplay) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
+                    telemetry.render(ctx, client, w, h, now);
+                    if (config.keystrokesHud) keystrokesHud.render(ctx, client);
+                } finally {
+                    if (scale != 1) ctx.pose().popMatrix();
+                }
             }
         );
 

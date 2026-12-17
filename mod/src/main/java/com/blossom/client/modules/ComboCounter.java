@@ -42,7 +42,7 @@ public class ComboCounter {
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled || combo < 2) return y;
         Font font = Minecraft.getInstance().font;
-        int next = HudLine.draw(ctx, font, currentLabel, x, y);
-        return bestCombo > 1 ? HudLine.draw(ctx, font, bestLabel, x, next) : next;
+        int next = HudLine.draw(ctx, font, currentLabel, x, y, 2);
+        return bestCombo > 1 ? HudLine.draw(ctx, font, bestLabel, x, next, com.blossom.client.HudLayout.COUNT + 0) : next;
     }
 }

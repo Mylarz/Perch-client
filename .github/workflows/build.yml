@@ -102,6 +102,12 @@ jobs:
       - name: Build frontend
         run: npm run build:frontend
 
+      - name: Check frame statistics
+        run: |
+          javac -d "$env:RUNNER_TEMP" tests/FrameSamplesTest.java mod/src/main/java/com/blossom/client/modules/FrameSamples.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -ea -cp "$env:RUNNER_TEMP" FrameSamplesTest
+
       - name: Compile Fabric mod
         run: npm run build:mod
 

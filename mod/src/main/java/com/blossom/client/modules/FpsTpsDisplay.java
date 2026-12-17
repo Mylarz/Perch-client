@@ -52,6 +52,6 @@ public class FpsTpsDisplay {
             String value = available ? String.format("%.1f", smoothedTps) : "n/a";
             label = "FPS  " + fps + "    TPS  " + value;
         }
-        return HudLine.draw(ctx, font, label, x, y);
+        return HudLine.draw(ctx, font, label, x, y, 0);
     }
 }

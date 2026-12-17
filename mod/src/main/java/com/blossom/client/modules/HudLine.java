@@ -1,16 +1,36 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.HudLayout;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 final class HudLine {
     private HudLine() {}
 
-    static int draw(GuiGraphicsExtractor ctx, Font font, String text, int x, int y) {
-        int width = font.width(text) + 8;
-        x = Math.min(x, Math.max(0, ctx.guiWidth() - width));
-        ctx.fill(x, y, x + width, y + font.lineHeight + 4, 0xED111111);
-        ctx.text(font, text, x + 4, y + 2, 0xFFF9F9F9, false);
+    // One slot per line, including secondary lines for combo, reach and effects.
+    private static final String[] labels = new String[HudLayout.COUNT + 8];
+    private static final int[] widths = new int[labels.length];
+    private static Font lastFont;
+    private static long nextCheck;
+
+    static void begin(Font font, long now) {
+        if (font != lastFont || now >= nextCheck) {
+            java.util.Arrays.fill(labels, null);
+            lastFont = font;
+            nextCheck = now + 2_000_000_000L;
+        }
+    }
+
+    static int draw(GuiGraphicsExtractor ctx, Font font, String text, int x, int y, int slot) {
+        if (!text.equals(labels[slot])) {
+            labels[slot] = text;
+            widths[slot] = font.width(text) + 8;
+        }
+        int width = widths[slot];
+        x = Math.min(x, Math.max(0, HudLayout.view(ctx.guiWidth()) - width));
+        int color = HudLayout.background();
+        if (color != 0) ctx.fill(x, y, x + width, y + font.lineHeight + 4, color);
+        ctx.text(font, text, x + 4, y + 2, HudLayout.ink(), color == 0);
         return y + font.lineHeight + 5;
     }
 }

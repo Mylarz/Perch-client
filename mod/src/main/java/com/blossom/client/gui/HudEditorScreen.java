@@ -25,24 +25,30 @@ public final class HudEditorScreen extends Screen {
             g.centeredText(font, Component.literal("Drag or use arrows   /   Tab to cycle"), width / 2, middle - 11, 0xFFF7F7F7);
             g.centeredText(font, Component.literal("R resets selected   /   Esc saves"), width / 2, middle + 2, 0xFFFAFAFA);
         }
+        float scale = HudLayout.scale();
+        g.pose().pushMatrix().scale(scale, scale);
         for (int n = 1; n <= HudLayout.COUNT; n++) {
             int i = (selected + n) % HudLayout.COUNT;
             if (!HudLayout.editable(i)) continue;
-            int x = HudLayout.left(i, width), y = HudLayout.top(i, height);
+            int x = HudLayout.left(i, viewWidth()), y = HudLayout.top(i, viewHeight());
             int w = HudLayout.WIDTH[i], h = HudLayout.HEIGHT[i];
             g.fill(x, y, x + w, y + h, selected == i ? 0xFFFAFAFA : 0xFF888888);
             g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF161616);
             g.centeredText(font, Component.literal(HudLayout.LABEL[i]), x + w / 2, y + (h - font.lineHeight) / 2, 0xFFFFFFFF);
         }
+        g.pose().popMatrix();
     }
+
+    private int viewWidth() { return HudLayout.view(width); }
+    private int viewHeight() { return HudLayout.view(height); }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
         if (event.button() != 0) return false;
         for (int n = 0; n < HudLayout.COUNT; n++) {
             int i = (selected + HudLayout.COUNT - n) % HudLayout.COUNT;
             if (!HudLayout.editable(i)) continue;
-            int dx = (int)event.x() - HudLayout.left(i, width);
-            int dy = (int)event.y() - HudLayout.top(i, height);
+            int dx = (int)(event.x() / HudLayout.scale()) - HudLayout.left(i, viewWidth());
+            int dy = (int)(event.y() / HudLayout.scale()) - HudLayout.top(i, viewHeight());
             if (dx >= 0 && dy >= 0 && dx < HudLayout.WIDTH[i] && dy < HudLayout.HEIGHT[i]) {
                 selected = i;
                 offsetX = dx;
@@ -56,7 +62,8 @@ public final class HudEditorScreen extends Screen {
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (!moving || event.button() != 0) return false;
-        HudLayout.move(selected, (int)event.x() - offsetX, (int)event.y() - offsetY, width, height);
+        HudLayout.move(selected, HudLayout.snap((int)(event.x() / HudLayout.scale()) - offsetX),
+            HudLayout.snap((int)(event.y() / HudLayout.scale()) - offsetY), viewWidth(), viewHeight());
         return true;
     }
 
@@ -67,7 +74,7 @@ public final class HudEditorScreen extends Screen {
     }
 
     @Override public boolean keyPressed(KeyEvent event) {
-        int x = HudLayout.left(selected, width), y = HudLayout.top(selected, height);
+        int x = HudLayout.left(selected, viewWidth()), y = HudLayout.top(selected, viewHeight());
         switch (event.key()) {
             case GLFW.GLFW_KEY_TAB -> { do { selected = (selected + 1) % HudLayout.COUNT; } while (!HudLayout.editable(selected)); return true; }
             case GLFW.GLFW_KEY_R -> { HudLayout.reset(selected); return true; }
@@ -77,7 +84,7 @@ public final class HudEditorScreen extends Screen {
             case GLFW.GLFW_KEY_DOWN -> y++;
             default -> { return super.keyPressed(event); }
         }
-        HudLayout.move(selected, x, y, width, height);
+        HudLayout.move(selected, x, y, viewWidth(), viewHeight());
         return true;
     }
 }

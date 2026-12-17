@@ -30,8 +30,8 @@ public class KeystrokesHud {
         if (!enabled || client.player == null || client.screen != null) return;
 
         Font font   = client.font;
-        int screenW = ctx.guiWidth();
-        int screenH = ctx.guiHeight();
+        int screenW = HudLayout.view(ctx.guiWidth());
+        int screenH = HudLayout.view(ctx.guiHeight());
         int step    = KEY_SIZE + KEY_GAP;
         int baseX   = HudLayout.left(4, screenW);
         int baseY   = HudLayout.top(4, screenH);
@@ -48,20 +48,24 @@ public class KeystrokesHud {
         drawKey(ctx, font, baseX + step,         baseY + step, "S", s);
         drawKey(ctx, font, baseX + step * 2,     baseY + step, "D", d);
 
-        int lmbW = KEY_SIZE + 4;
-        drawWideKey(ctx, font, baseX,            baseY + step * 2, lmbW, "LMB", lmb);
-        drawWideKey(ctx, font, baseX + lmbW + KEY_GAP, baseY + step * 2, lmbW, "RMB", rmb);
+        int row = baseY + step * 2;
+        if (HudLayout.mouse()) {
+            drawWideKey(ctx, font, baseX, row, 28, "LMB", lmb);
+            drawWideKey(ctx, font, baseX + 30, row, 28, "RMB", rmb);
+            row += step;
+        }
+        if (HudLayout.space()) drawWideKey(ctx, font, baseX, row, 58, "Space", client.options.keyJump.isDown());
     }
 
     private void drawKey(GuiGraphicsExtractor ctx, Font font, int x, int y, String label, boolean pressed) {
         ctx.fill(x, y, x + KEY_SIZE, y + KEY_SIZE, pressed ? COLOR_ACTIVE : COLOR_INACTIVE);
         ctx.text(font, label, x + (KEY_SIZE - font.width(label)) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
-            pressed ? COLOR_TEXT_ON : COLOR_TEXT_OFF, false);
+            pressed ? COLOR_TEXT_ON : HudLayout.ink(), false);
     }
 
     private void drawWideKey(GuiGraphicsExtractor ctx, Font font, int x, int y, int w, String label, boolean pressed) {
         ctx.fill(x, y, x + w, y + KEY_SIZE, pressed ? COLOR_ACTIVE : COLOR_INACTIVE);
         ctx.text(font, label, x + (w - font.width(label)) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
-            pressed ? COLOR_TEXT_ON : COLOR_TEXT_OFF, false);
+            pressed ? COLOR_TEXT_ON : HudLayout.ink(), false);
     }
 }

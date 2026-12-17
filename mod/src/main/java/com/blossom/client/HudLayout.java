@@ -12,16 +12,21 @@ public final class HudLayout {
     private static final String[] KEYS = {
         "fps", "cps", "combo", "reach", "keys",
         "xyz", "direction", "speed", "health", "hunger", "saturation", "durability", "armor",
-        "movement", "chunk", "rotation", "level", "ping", "clock", "session", "heap"
+        "movement", "chunk", "rotation", "level", "ping", "clock", "session", "heap",
+        "inventory", "equipment", "effects", "biome", "dimension", "server", "players", "arrows",
+        "totems", "pearls", "rockets", "offhand", "lows", "framegraph", "weather", "portal"
     };
     public static final String[] LABEL = {
         "FPS / TPS", "CPS", "Combo", "Reach", "Keystrokes",
         "Coordinates", "Direction", "Speed", "Health", "Hunger", "Saturation", "Tool durability", "Armor durability",
-        "Movement", "Chunk", "Rotation", "XP level", "Ping", "Local clock", "Session time", "JVM memory"
+        "Movement", "Chunk", "Rotation", "XP level", "Ping", "Local clock", "Session time", "JVM memory",
+        "Inventory", "Equipment", "Potion timers", "Biome", "Dimension", "Server", "Player count", "Arrows",
+        "Totems", "Ender pearls", "Fireworks", "Offhand", "1% low / P99", "Frame times", "Weather", "Portal coords"
     };
     public static final int COUNT = KEYS.length;
     public static final int[] WIDTH = {
-        108, 80, 84, 98, 58, 158, 95, 106, 115, 91, 112, 124, 156, 80, 125, 114, 94, 86, 85, 118, 148
+        108, 80, 84, 98, 58, 158, 95, 106, 115, 91, 112, 124, 156, 80, 125, 114, 94, 86, 85, 118, 148,
+        164, 110, 150, 152, 136, 136, 94, 86, 86, 86, 94, 142, 164, 132, 112, 150
     };
     public static final int[] HEIGHT = new int[COUNT];
     private static final int[] x = new int[COUNT], y = new int[COUNT];
@@ -31,10 +36,38 @@ public final class HudLayout {
     static {
         java.util.Arrays.fill(HEIGHT, 14);
         HEIGHT[2] = HEIGHT[3] = 28;
-        HEIGHT[4] = 58;
+        HEIGHT[4] = 74;
+        HEIGHT[21] = 56;
+        HEIGHT[22] = 20;
+        HEIGHT[23] = 70;
+        HEIGHT[34] = 34;
     }
+    private static final int[] INK = {0xFFF9F9F9, 0xFFC4BAFF, 0xFF91F4CC, 0xFFFFCF85};
+    private static final int[] BG = {0xED111111, 0x89111111, 0};
+    private static final float[] SCALE = {1, .75f, 1.25f, 1.5f};
+    private static final String[][] CHOICES = {
+        {"White", "Lilac", "Mint", "Gold"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
+        {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"}
+    };
+    private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space"};
+    private static final int[] style = new int[STYLE.length];
+    private static int revision;
+    public static int revision() { return revision; }
+    public static int ink() { return INK[style[0]]; }
+    public static int background() { return BG[style[1]]; }
+    public static float scale() { return SCALE[style[2]]; }
+    public static int view(int length) { return (int)(length / scale()); }
+    public static int crosshair() { return style[3]; }
+    public static boolean mouse() { return style[5] == 0; }
+    public static boolean space() { return style[6] == 0; }
+    public static int snap(int v) {
+        int grid = style[4] * 4;
+        return grid == 0 ? v : Math.round((float)v / grid) * grid;
+    }
+    public static String choice(int i) { return CHOICES[i][style[i]]; }
+    public static void cycle(int i) { style[i] = (style[i] + 1) % CHOICES[i].length; revision++; }
     public static boolean enabled(int i) { return visible[i]; }
-    public static void toggle(int i) { visible[i] = !visible[i]; }
+    public static void toggle(int i) { visible[i] = !visible[i]; revision++; }
     public static boolean editable(int i) { return i < EXTRA || enabled(i); }
 
     public static void load(BlossomConfig config) {
@@ -52,6 +85,11 @@ public final class HudLayout {
             x[i] = read(p, KEYS[i] + ".x");
             y[i] = read(p, KEYS[i] + ".y");
         }
+        for (int i = 0; i < STYLE.length; i++) {
+            int value = read(p, "style." + STYLE[i]);
+            style[i] = value >= 0 && value < CHOICES[i].length ? value : 0;
+        }
+        revision++;
         config.fpsTpsDisplay = flag(p, 0, config.fpsTpsDisplay);
         config.cpsCounter = flag(p, 1, config.cpsCounter);
         config.comboCounter = flag(p, 2, config.comboCounter);
@@ -84,6 +122,7 @@ public final class HudLayout {
             p.setProperty(KEYS[i] + ".x", Integer.toString(x[i]));
             p.setProperty(KEYS[i] + ".y", Integer.toString(y[i]));
         }
+        for (int i = 0; i < STYLE.length; i++) p.setProperty("style." + STYLE[i], Integer.toString(style[i]));
         try {
             Files.createDirectories(FILE.getParent());
             Path tmp = Files.createTempFile(FILE.getParent(), "perch-hud-", ".tmp");
@@ -101,12 +140,16 @@ public final class HudLayout {
         return Math.clamp(units < 0 ? fallback : Math.round(units * space / 10000f), 0, Math.max(space, 0));
     }
     public static int left(int i, int w) {
-        return position(x[i], w - WIDTH[i], i == 4 || i >= 13 ? w - WIDTH[i] - 6 : 6);
+        return position(x[i], w - WIDTH[i], i >= 21 ? (w - WIDTH[i]) / 2 : i == 4 || i >= 13 ? w - WIDTH[i] - 6 : 6);
     }
     public static int top(int i, int h) {
         return position(y[i], h - HEIGHT[i], switch (i) {
-            case 0 -> 6; case 1 -> 22; case 2 -> 38; case 3 -> 68; case 4 -> h - 68;
-            default -> i < 13 ? 98 + (i - EXTRA) * 15 : 6 + (i - 13) * 15;
+            case 0 -> 6; case 1 -> 22; case 2 -> 38; case 3 -> 68; case 4 -> h - 82;
+            case 21 -> h - 118;
+            case 22 -> h - 142;
+            case 23 -> 5;
+            case 34 -> h - 182;
+            default -> i >= 24 ? 80 + (i - 24) * 15 : i < 13 ? 98 + (i - EXTRA) * 15 : 6 + (i - 13) * 15;
         });
     }
     private static int normalize(int v, int space) {
