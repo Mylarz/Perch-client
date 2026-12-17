@@ -2,6 +2,7 @@
 // Supports Vanilla, Fabric, and Forge with per-instance memory limits
 
 mod arguments;
+mod managed_mods;
 
 use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
@@ -314,20 +315,8 @@ impl GameLauncher {
             }
         }
 
-        // ── 5b. Copy user custom mods ─────────────────────────────────────────
-        if !instance.custom_mods.is_empty() {
-            let _ = app.emit("launch_status", "Copying custom mods...");
-            let mods_dir = game_dir.join("mods");
-            tokio::fs::create_dir_all(&mods_dir).await?;
-            for src_path in &instance.custom_mods {
-                let src = std::path::Path::new(src_path);
-                let filename = src.file_name().ok_or_else(|| anyhow!("Missing mod name"))?;
-                let dest = mods_dir.join(filename);
-                install_jar(src, &dest)
-                    .await
-                    .map_err(|e| anyhow!("Could not install {}: {e}", src.display()))?;
-            }
-        }
+        let _ = app.emit("launch_status", "Checking custom mods...");
+        managed_mods::sync(&game_dir, &instance).await?;
 
         // ── 6. Resolve Java ───────────────────────────────────────────────────
         let _ = app.emit("launch_status", "Resolving Java runtime...");

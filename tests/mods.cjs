@@ -5,29 +5,52 @@ const ts=require('node:module').stripTypeScriptTypes
 let a={id:'a',name:'Survival',loader:'Fabric',version:'26.1.2',custom_mods:[]}
 let b={...a,id:'b',name:'Creative',custom_mods:[]}
 let profiles=[a,b],failed=false
-const ctx=vm.createContext({URL,console,reloadConfig:async()=>{},invoke:async(cmd,args)=>{
+const catalog={}, storage=new Map()
+const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}
+const ctx=vm.createContext({URL,console,localStorage,confirm:()=>true,reloadConfig:async()=>{},invoke:async(cmd,args)=>{
+ if(cmd==='cmd_get_mod_versions')return catalog[args.projectId] || []
  if(cmd==='cmd_get_config')return {instances:structuredClone(profiles)}
  if(cmd==='cmd_update_instance'){let p=args.instance;profiles=profiles.map(i=>i.id===p.id?p:i);return}
  if(cmd==='cmd_download_mod_file'){if(failed)throw Error('offline');return 'cache/'+args.filename}
  throw Error(cmd)
 }})
 vm.runInContext(ts(src),ctx)
+async function installFile(profile,file){
+ const saved=await ctx.downloadFile(profile,file)
+ await ctx.mutateMods(profile, paths=>[...paths,saved])
+}
 const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+name+'.jar',hashes:{sha1:'a'.repeat(40)}})
 ;(async()=>{
  ctx.selectModsProfile('a')
- let download=ctx.installFile(a,f('one'))
+ let download=installFile(a,f('one'))
  ctx.selectModsProfile('b')
  await download
  assert.deepEqual(Array.from(profiles[0].custom_mods),['cache/one.jar'])
  assert.equal(profiles[1].custom_mods.length,0)
- await Promise.all(['two','three'].map(n=>ctx.installFile(a,f(n))))
+ await Promise.all(['two','three'].map(n=>installFile(a,f(n))))
  assert.equal(profiles[0].custom_mods.length,3)
- await ctx.installFile(a,f('two'));assert.equal(profiles[0].custom_mods.length,3)
- failed=true;await assert.rejects(ctx.installFile(b,f('retry')),/offline/);failed=false
- await ctx.installFile(b,f('retry'));assert.equal(profiles[1].custom_mods.length,1)
- await assert.rejects(ctx.installFile(a,{...f('other'),url:'https://example.com/file.jar'}),/Invalid/)
- await assert.rejects(ctx.installFile(a,f('../other')),/Invalid/)
+ await installFile(a,f('two'));assert.equal(profiles[0].custom_mods.length,3)
+ failed=true;await assert.rejects(installFile(b,f('retry')),/offline/);failed=false
+ await installFile(b,f('retry'));assert.equal(profiles[1].custom_mods.length,1)
+ await assert.rejects(installFile(a,{...f('other'),url:'https://example.com/file.jar'}),/Invalid/)
+ await assert.rejects(installFile(a,f('../other')),/Invalid/)
+ await ctx.mutateMods(b,p=>p,'cache/retry.jar')
+ assert.equal(profiles[1].disabled_mods.length,1)
+ await ctx.mutateMods(b,p=>p.filter(x=>x!=='cache/retry.jar'))
+ assert.equal(profiles[1].disabled_mods.length,0)
+ const build=(id,deps=[])=>({id,version_type:'release',loaders:['fabric'],game_versions:['26.1.2'],
+    files:[f(id)],dependencies:deps.map(project_id=>({project_id,dependency_type:'required'}))})
+ catalog.lib=[build('lib1',['root'])]
+ const root=build('r1',['lib','lib'])
+ assert.equal((await ctx.resolvePlan(b,'root',root)).size,2)
+ await ctx.applyPlan(b,'root',root)
+ assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r1.jar','cache/lib1.jar'])
+ await ctx.applyPlan(profiles[1],'root',build('r2',['lib']))
+ assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r2.jar','cache/lib1.jar'])
+ await assert.rejects(ctx.resolvePlan(b,'root',build('bad',['missing'])),/No compatible/)
+ root.dependencies[1].version_id='different'
+ await assert.rejects(ctx.resolvePlan(b,'root',root),/Conflicting/)
  profiles[0].version='1.21.4'
- await assert.rejects(ctx.installFile(a,f('old')),/Profile changed/)
+ await assert.rejects(installFile(a,f('old')),/Profile changed/)
  console.log('Profile routing, concurrent changes, retry, metadata and stale version checks passed')
 })()

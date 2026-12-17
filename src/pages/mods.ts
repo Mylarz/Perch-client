@@ -286,9 +286,10 @@ async function saveBlossomMods() {
 
 type Hit = { project_id: string; title: string; description: string; downloads: number; icon_url?: string };
 type Build = {
+  id: string; date_published: string; version_type: string;
   version_number: string; game_versions: string[]; loaders: string[];
   files: { primary: boolean; filename: string; url: string; hashes: { sha1: string } }[];
-  dependencies: { dependency_type: string; project_id?: string }[];
+  dependencies: { dependency_type: string; project_id?: string; version_id?: string }[];
 };
 let category = '';
 let ordering = 'relevance';
@@ -415,7 +416,11 @@ function buildRow(hit: Hit, inst: Instance) {
           button.disabled = true;
           button.textContent = 'Downloading…';
           try {
-            await installFile(inst, file);
+            if (!await applyPlan(inst, hit.project_id, v)) {
+              button.disabled = false;
+              button.textContent = 'Install';
+              return;
+            }
             button.textContent = 'Installed';
             showToast(hit.title + ' added to ' + inst.name, 'success');
           } catch (e) {
@@ -440,21 +445,113 @@ function buildRow(hit: Hit, inst: Instance) {
   return row;
 }
 
-function mutateMods(inst: Instance, change: (paths: string[]) => string[]) {
+function mutateMods(inst: Instance, change: (paths: string[]) => string[], toggle?: string, receipts?: Map<string, Receipt>) {
   const task = mutating.then(async () => {
     const config = await invoke<{instances: Instance[]}>('cmd_get_config');
     const fresh = config.instances.find(p => p.id === inst.id);
     if (!fresh || fresh.version !== inst.version || fresh.loader !== inst.loader)
       throw new Error('Profile changed. Reopen Mods and select a compatible version.');
     const paths = [...new Set(change(fresh.custom_mods ?? []))];
-    await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths}});
+    const disabled = new Set((fresh.disabled_mods ?? []).filter(p => paths.includes(p)));
+    if (toggle && paths.includes(toggle)) {
+      if (disabled.has(toggle)) disabled.delete(toggle);
+      else disabled.add(toggle);
+    }
+    receipts?.forEach((_, path) => disabled.delete(path));
+    await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths, disabled_mods: [...disabled]}});
+    receipts?.forEach((item, path) => {
+      try { localStorage.setItem('perch.mod.' + path, JSON.stringify(item)); }
+      catch { showToast('Installed. Local update history unavailable.', 'info'); }
+    });
     await reloadConfig();
   });
   mutating = task.catch(() => {});
   return task;
 }
 
-async function installFile(inst: Instance, file: Build['files'][number]) {
+type Receipt = { project: string; version: string; filename: string; published: string };
+type Plan = Map<string, Build>;
+
+function receipt(path: string): Receipt | null {
+  try {
+    const item = JSON.parse(localStorage.getItem('perch.mod.' + path) || 'null');
+    if (item && typeof item.filename === 'string' && typeof item.project === 'string' &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(item.project)) return item;
+  } catch { /* A missing display record does not disable a local mod. */ }
+  return null;
+}
+
+function primary(build: Build) {
+  return build.files.find(f => f.primary) ?? build.files[0];
+}
+
+async function compatible(inst: Instance, project: string) {
+  const loader = inst.loader.toLowerCase();
+  const builds = await invoke<Build[]>('cmd_get_mod_versions', {
+    projectId: project, gameVersion: inst.version, loader,
+  });
+  return builds.filter(b => b.loaders.includes(loader) && b.game_versions.includes(inst.version)
+    && primary(b)?.filename.toLowerCase().endsWith('.jar'))
+    .sort((a,b) => Date.parse(b.date_published) - Date.parse(a.date_published));
+}
+
+async function resolvePlan(inst: Instance, project: string, root: Build): Promise<Plan> {
+  const plan: Plan = new Map();
+  async function visit(id: string, build: Build) {
+    if (plan.size >= 24) throw new Error('Too many dependencies. Review this project manually.');
+    plan.set(id, build);
+    for (const dep of build.dependencies) {
+      if (dep.dependency_type !== 'required') continue;
+      const child = dep.project_id;
+      if (!child) throw new Error('A required dependency has no project ID.');
+      const pin = dep.version_id;
+      if (plan.has(child)) {
+        if (pin && plan.get(child)?.id !== pin) throw new Error('Conflicting versions for ' + child);
+        continue;
+      }
+      const versions = await compatible(inst, child);
+      const existing = inst.custom_mods.find(path => receipt(path)?.project === child);
+      const current = existing && receipt(existing)?.version;
+      const match = pin ? versions.find(v => v.id === pin)
+        : versions.find(v => v.id === current) ?? versions.find(v => v.version_type === 'release');
+      if (!match) throw new Error('No compatible dependency for ' + child);
+      await visit(child, match);
+    }
+  }
+  await visit(project, root);
+  for (const build of plan.values()) {
+    for (const d of build.dependencies) {
+      if (d.dependency_type !== 'incompatible' || !d.project_id) continue;
+      const other = plan.get(d.project_id)?.id ?? inst.custom_mods
+        .filter(p => !inst.disabled_mods?.includes(p)).map(receipt).find(r => r?.project === d.project_id)?.version;
+      if (other && (!d.version_id || d.version_id === other)) throw new Error('Incompatible mod: ' + d.project_id);
+    }
+  }
+  return plan;
+}
+
+async function applyPlan(inst: Instance, project: string, build: Build) {
+  const plan = await resolvePlan(inst, project, build);
+  const old = inst.custom_mods.filter(p => plan.has(receipt(p)?.project ?? ''));
+  const names = Array.from(plan.values(), b => primary(b).filename);
+  if ((plan.size > 1 || old.length) && !confirm('Install and enable in ' + inst.name +
+      ' replacing matching versions?\n' + names.join('\n'))) return false;
+  const results = new Map<string, Receipt>();
+  for (const [id, version] of plan) {
+    const file = primary(version);
+    const path = await downloadFile(inst, file);
+    results.set(path, {project:id, version:version.id, filename:file.filename, published:version.date_published});
+  }
+  await mutateMods(inst, paths => {
+    const matches = paths.filter(p => plan.has(receipt(p)?.project ?? ''));
+    if (matches.length !== old.length || matches.some(p => !old.includes(p)))
+      throw new Error('Installed versions changed. Reopen Mods and try again.');
+    return [...paths.filter(p => !old.includes(p)), ...results.keys()];
+  }, undefined, results);
+  return true;
+}
+
+async function downloadFile(inst: Instance, file: Build['files'][number]) {
   const key = JSON.stringify([inst.id,file.filename]);
   if (installingMods.has(key)) throw new Error('Already downloading this file.');
   if (new URL(file.url).origin !== 'https://cdn.modrinth.com' ||
@@ -465,7 +562,7 @@ async function installFile(inst: Instance, file: Build['files'][number]) {
     const saved = await invoke<string>('cmd_download_mod_file', {
       url: file.url, filename: file.filename, sha1: file.hashes.sha1,
     });
-    await mutateMods(inst, paths => [...paths, saved]);
+    return saved;
   } finally { installingMods.delete(key); }
 }
 
@@ -489,12 +586,37 @@ function renderInstalledTab(inst: Instance) {
     name.className = 'result-copy';
     name.textContent = path.split(/[\\/]/).pop() ?? path;
     name.title = path;
-    row.append(name,action('Remove', async () => {
+    const disabled = inst.disabled_mods?.includes(path);
+    const toggle = action(disabled ? 'Enable' : 'Disable', async () => {
+      toggle.disabled = true;
+      try {
+        await mutateMods(inst, paths => paths, path);
+        if (panel.isConnected) renderModsPage();
+      } catch (e) { showToast(String(e), 'error'); }
+      finally { toggle.disabled = false; }
+    });
+    row.append(name, toggle, action('Remove', async () => {
       try {
         await mutateMods(inst, paths => paths.filter(p => p !== path));
         if (panel.isConnected) renderModsPage();
       } catch (e) { showToast(String(e), 'error'); }
     }));
+    const metadata = receipt(path);
+    if (metadata) {
+      name.textContent = metadata.filename;
+      const update = action('Check update', async () => {
+        update.disabled = true;
+        try {
+          const builds = await compatible(inst, metadata.project);
+          const next = builds.find(b => b.version_type === 'release' &&
+            Date.parse(b.date_published) > Date.parse(metadata.published));
+          if (!next) { update.textContent = 'Up to date'; return; }
+          if (panel.isConnected && await applyPlan(inst, metadata.project, next)) await renderModsPage();
+        } catch (e) { showToast(String(e), 'error'); }
+        finally { update.disabled = false; }
+      });
+      row.append(update);
+    }
     panel.append(row);
   }
   if (!inst.custom_mods?.length) panel.append(action('Browse mods', () => { activeTab='browse'; renderModsPage(); }));

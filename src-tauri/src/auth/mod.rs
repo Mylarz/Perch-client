@@ -738,7 +738,24 @@ async fn read_auth_json<T: DeserializeOwned>(
 ) -> Result<T> {
     let status = response.status();
     if !allow_error_status && !status.is_success() {
-        bail!("Authentication service returned HTTP {}", status);
+        let endpoint = response.url().as_str();
+        match (endpoint, status.as_u16()) {
+            (_, 429) => bail!("Too many sign-in attempts. Wait a few minutes and retry."),
+            (_, 500..=599) => bail!("Sign-in service unavailable. Try again later."),
+            (MC_PROFILE_URL, 404) => {
+                bail!("No Minecraft Java profile found. Check your account and Java Edition access.")
+            }
+            (XBOX_AUTH_URL, 401 | 403) => {
+                bail!("Xbox sign-in failed. Check your Microsoft account and Xbox profile.")
+            }
+            (XSTS_AUTH_URL, 401 | 403) => {
+                bail!("Xbox denied access. Check Xbox account and family settings.")
+            }
+            (MC_AUTH_URL, 401 | 403) => {
+                bail!("Minecraft rejected the sign-in. Check the launcher app registration.")
+            }
+            _ => bail!("Authentication service returned HTTP {}", status),
+        }
     }
     if response
         .content_length()

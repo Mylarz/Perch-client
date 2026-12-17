@@ -40,6 +40,7 @@ export interface Instance {
   memory_mb: number;
   /** Paths to user-added .jar mods */
   custom_mods: string[];
+  disabled_mods?: string[];
 }
 
 export interface CosmeticsConfig {

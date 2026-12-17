@@ -61,6 +61,8 @@ pub struct Instance {
     /// Paths to user-added .jar mods to copy into mods/ on launch
     #[serde(default)]
     pub custom_mods: Vec<String>,
+    #[serde(default)]
+    pub disabled_mods: Vec<String>,
 }
 
 impl Default for Instance {
@@ -68,7 +70,7 @@ impl Default for Instance {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             name: "New Instance".to_string(),
-            version: "1.20.4".to_string(),
+            version: "26.1.2".to_string(),
             loader: LoaderType::Fabric,
             loader_version: None,
             game_dir: None,
@@ -77,6 +79,7 @@ impl Default for Instance {
             java_args: None,
             memory_mb: 2048,
             custom_mods: Vec::new(),
+            disabled_mods: Vec::new(),
         }
     }
 }
@@ -202,6 +205,14 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
 
     if instance.custom_mods.len() > MAX_CUSTOM_MODS_PER_INSTANCE {
         bail!("Too many custom mod files");
+    }
+    if instance.disabled_mods.len() > instance.custom_mods.len()
+        || instance
+            .disabled_mods
+            .iter()
+            .any(|path| !instance.custom_mods.contains(path))
+    {
+        bail!("Disabled mods must belong to this profile");
     }
     let mut names = HashSet::new();
     for path in &instance.custom_mods {

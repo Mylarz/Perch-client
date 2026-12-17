@@ -249,13 +249,7 @@ fn current_os_name() -> &'static str {
 }
 
 fn current_os_arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86" => "x86",
-        "x86_64" => "x86_64",
-        "aarch64" => "aarch64",
-        "arm" => "arm",
-        other => other,
-    }
+    std::env::consts::ARCH
 }
 
 fn current_os_version() -> Option<String> {

@@ -295,6 +295,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       java_args,
       memory_mb,
       custom_mods: existing?.custom_mods ?? [],
+      disabled_mods: existing?.disabled_mods ?? [],
     };
 
     saveButton.disabled = true;
