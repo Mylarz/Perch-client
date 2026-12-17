@@ -115,7 +115,7 @@ export async function renderHomePage() {
   root.querySelector('#perch-tip')!.textContent = bundled
     ? 'Open the in-game menu to move widgets and customize your HUD.'
     : 'Choose Fabric 26.1.2 for the built-in Perch HUD and modules.';
-  rail.textContent = bundled ? 'Configure modules ↗' : 'Manage profiles ↗';
+  rail.textContent = bundled ? 'Modules ↗' : 'Profiles ↗';
   rail.onclick = () => {
     if (!bundled) return navigateTo('instances');
     selectModsProfile(selected, 'modules');

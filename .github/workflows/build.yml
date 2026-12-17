@@ -161,16 +161,26 @@ jobs:
           Write-Host 'Verified Windows GUI subsystem'
           $app = Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -PassThru
           try {
-            for ($i = 0; $i -lt 60; $i++) {
+            $deadline = [Diagnostics.Stopwatch]::StartNew()
+            $stable = [Diagnostics.Stopwatch]::new()
+            $lastState = ''
+            do {
               Start-Sleep -Milliseconds 500
               $app.Refresh()
               if ($app.HasExited) { throw "Launcher exited during startup with $($app.ExitCode)" }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'Perch Client') { break }
-            }
-            Start-Sleep -Seconds 5
-            $app.Refresh()
-            if ($app.HasExited -or $app.MainWindowHandle -eq 0 -or $app.MainWindowTitle -ne 'Perch Client' -or !$app.Responding) {
-              throw 'No responsive Perch Client window'
+              $handle = $app.MainWindowHandle
+              $title = $app.MainWindowTitle
+              $ready = $handle -ne 0 -and $title -eq 'Perch Client' -and $app.Responding
+              $state = "handle=$handle title='$title' ready=$ready"
+              if ($state -ne $lastState) {
+                Write-Host "Perch startup at $($deadline.ElapsedMilliseconds) ms: $state"
+                $lastState = $state
+                $stable.Reset()
+              }
+              if ($ready) { $stable.Start() } else { $stable.Reset() }
+            } while ($stable.ElapsedMilliseconds -lt 5000 -and $deadline.ElapsedMilliseconds -lt 35000)
+            if ($stable.ElapsedMilliseconds -lt 5000) {
+              throw "Perch failed to stay responsive for five seconds: $lastState"
             }
             Write-Host "Verified installed JAR and responsive window $($app.MainWindowTitle)"
             Get-FileHash $setup[0].FullName | Format-List
