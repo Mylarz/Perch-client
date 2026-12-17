@@ -19,24 +19,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  resolve-locks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 24
-      - run: npm install --package-lock-only --ignore-scripts
-      - run: cargo tree --target x86_64-pc-windows-msvc --depth 1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: resolved-locks
-          path: |
-            package-lock.json
-            Cargo.lock
-
   dependency-audit:
     runs-on: ubuntu-latest
     steps:
