@@ -348,14 +348,6 @@ impl AuthManager {
         )
         .await?;
 
-        let uhs = xbox_res
-            .display_claims
-            .xui
-            .first()
-            .ok_or_else(|| anyhow!("No Xbox UHS"))?
-            .uhs
-            .clone();
-
         // Step 2: XSTS token
         let xsts_body = serde_json::json!({
             "Properties": {
@@ -371,6 +363,16 @@ impl AuthManager {
             false,
         )
         .await?;
+
+        // Use the hash issued for this relying party together with its XSTS token.
+        let uhs = xsts_res
+            .display_claims
+            .xui
+            .first()
+            .filter(|claim| !claim.uhs.is_empty())
+            .ok_or_else(|| anyhow!("Xbox returned no Minecraft user hash."))?
+            .uhs
+            .clone();
 
         // Step 3: Minecraft token
         let mc_body = serde_json::json!({
@@ -762,12 +764,32 @@ async fn wait_for_auth_cancel(mut receiver: watch::Receiver<bool>) {
     }
 }
 
+// Classify known errors without forwarding response text, tokens or identifiers.
+fn minecraft_login_error(status: u16, body: &[u8]) -> String {
+    let json = serde_json::from_slice::<serde_json::Value>(body).unwrap_or_default();
+    let invalid_app = ["errorMessage", "message", "error"].iter().any(|key| {
+        json[*key].as_str().is_some_and(|text| {
+            let lower = text.to_ascii_lowercase();
+            lower.contains("invalid app registration") || lower.contains("aka.ms/appreginfo")
+        })
+    });
+    let reason = if invalid_app {
+        "Invalid app registration. Perch needs Minecraft Java API approval. See https://aka.ms/AppRegInfo"
+    } else if status == 401 {
+        "Minecraft rejected the Xbox session. Generate a new login code and sign in again."
+    } else {
+        "Minecraft denied access. The response did not confirm an app registration problem."
+    };
+    format!("Minecraft login (HTTP {status}). {reason}")
+}
+
 async fn read_auth_json<T: DeserializeOwned>(
     response: Response,
     allow_error_status: bool,
 ) -> Result<T> {
     let status = response.status();
-    if !allow_error_status && !status.is_success() {
+    let mc_denied = response.url().as_str() == MC_AUTH_URL && matches!(status.as_u16(), 401 | 403);
+    if !allow_error_status && !status.is_success() && !mc_denied {
         let endpoint = response.url().as_str();
         if status.as_u16() == 400 && endpoint.ends_with("/devicecode") {
             bail!("Microsoft rejected the code request (400). Check the app ID, personal account support and public client flows in Entra.");
@@ -785,9 +807,6 @@ async fn read_auth_json<T: DeserializeOwned>(
             }
             (XSTS_AUTH_URL, 401 | 403) => {
                 bail!("Xbox denied access. Check Xbox account and family settings.")
-            }
-            (MC_AUTH_URL, 401 | 403) => {
-                bail!("Minecraft rejected the sign-in. Check the launcher app registration.")
             }
             _ => bail!("Authentication service returned HTTP {}", status),
         }
@@ -809,6 +828,9 @@ async fn read_auth_json<T: DeserializeOwned>(
         body.extend_from_slice(&chunk);
     }
 
+    if mc_denied {
+        bail!("{}", minecraft_login_error(status.as_u16(), &body));
+    }
     serde_json::from_slice(&body).map_err(Into::into)
 }
 
@@ -834,6 +856,26 @@ fn validate_verification_uri(value: &str) -> Result<()> {
 #[cfg(test)]
 mod oauth_validation_tests {
     use super::*;
+
+    #[test]
+    fn minecraft_login_reports_explicit_registration_errors_without_raw_text() {
+        let body = br#"{"errorMessage":"Invalid app registration, see private-value"}"#;
+        let message = minecraft_login_error(403, body);
+        assert!(message.contains("403"));
+        assert!(message.contains("Invalid app registration"));
+        assert!(!message.contains("private-value"));
+    }
+
+    #[test]
+    fn minecraft_login_distinguishes_session_and_unexplained_denials() {
+        let session = minecraft_login_error(401, b"");
+        assert!(session.contains("401"));
+        assert!(session.contains("Xbox session"));
+        let denied = minecraft_login_error(403, b"<html>private-value</html>");
+        assert!(denied.contains("403"));
+        assert!(!denied.contains("Invalid app registration"));
+        assert!(!denied.contains("private-value"));
+    }
 
     #[test]
     fn default_build_uses_perch_registration() {
