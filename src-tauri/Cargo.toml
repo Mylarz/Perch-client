@@ -25,20 +25,16 @@ reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
 futures = "0.3"
 futures-util = "0.3"
 anyhow = "1"
-thiserror = "1"
-keyring = "2"
+keyring = { version = "2.3.3", default-features = false, features = ["platform-windows", "platform-macos", "linux-no-secret-service"] }
 open = "5"
 sha1 = { version = "0.10", features = ["std"] }
 sha2 = "0.10"
 hex = "0.4"
-dirs = "5"
-chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 url = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-urlencoding = "2"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [features]
