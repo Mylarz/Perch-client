@@ -2,11 +2,11 @@
 
 Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 26.1.2 with Java 25. This project is unaffiliated with Mojang or Microsoft.
 
-## Microsoft setup for test builds
+## Microsoft sign-in
 
-Register Perch in Microsoft Entra with support for personal Microsoft accounts. Enable public client flows in Authentication. Use only the public Application (client) ID. Never provide a secret. In an unconfigured build, click the account button and enter the ID once on this machine. A valid ID enables code requests. Minecraft service access requires separate approval.
+Open the account menu and select Generate Login Code. Enter the code on the Microsoft page opened by Perch. Only use codes you generated yourself. Perch uses its own public application ID. No manual app setup or client secret is needed by players.
 
-For distribution set the GitHub variable PERCH_MS_CLIENT_ID for the build and the production-release environment. Configured builds ignore local overrides. Sign in again after changing the registration.
+The production-release workflow requires PERCH_MS_CLIENT_ID for the approved app. Changing the ID requires signing in again. Microsoft device-code issuance and Minecraft service access are separate checks.
 
 ## Play and customize
 

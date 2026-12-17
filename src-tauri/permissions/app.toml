@@ -2,7 +2,6 @@
 identifier = "allow-app-commands"
 description = "Allows the main launcher window to invoke the explicitly registered Perch Client application commands."
 commands.allow = [
-  "cmd_auth_configured",
     "cmd_start_auth",
   "cmd_cancel_auth",
   "cmd_get_accounts",

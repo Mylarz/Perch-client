@@ -123,23 +123,11 @@ async function openAuthModal() {
       <div class="modal-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
       <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account to play'}</div>
       <div id="auth-step-start">
-        <div id="auth-setup" hidden style="font-size:13px;line-height:1.55;margin-bottom:16px">
-          <strong>Set up Microsoft sign-in</strong>
-          <p style="margin:6px 0 12px;color:var(--text-secondary)">
-            This test build needs Perch’s own Microsoft Entra registration.
-            Use a personal-account app with public client flows enabled.
-            Enter only the public ID from your own registration. Never enter a secret or password.
-          </p>
-          <label for="auth-app-id">Application (client) ID</label>
-          <input id="auth-app-id" class="form-input" autocomplete="off" spellcheck="false"
-            maxlength="38" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            style="display:block;width:100%;margin-top:5px;padding:10px;background:#17171a;color:white;border:1px solid #555;border-radius:8px">
-        </div>
         <p id="auth-hint" style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;line-height:1.6">
-          Checking Microsoft sign-in settings…
+          Generate a code, then enter it on Microsoft’s sign-in page in your browser.
         </p>
         <p id="auth-failure" role="alert" hidden style="color:#ffbfbf;margin-bottom:12px;user-select:text;overflow-wrap:anywhere"></p>
-        <button class="btn btn-primary" id="btn-start-auth" disabled style="width:100%;justify-content:center">
+        <button class="btn btn-primary" id="btn-start-auth" style="width:100%;justify-content:center">
           Generate Login Code
         </button>
       </div>
@@ -176,10 +164,7 @@ async function openAuthModal() {
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
 
   const start = overlay.querySelector<HTMLButtonElement>('#btn-start-auth')!;
-  const setup = overlay.querySelector<HTMLElement>('#auth-setup')!;
-  const appId = overlay.querySelector<HTMLInputElement>('#auth-app-id')!;
   const failure = overlay.querySelector<HTMLElement>('#auth-failure')!;
-  const hint = overlay.querySelector<HTMLElement>('#auth-hint')!;
   const fail = (error: unknown) => {
     authStarted = false;
     overlay.querySelector<HTMLElement>('#auth-step-start')!.style.display = 'block';
@@ -190,31 +175,11 @@ async function openAuthModal() {
   overlay.addEventListener('perch-login-error', e => {
     if (authStarted) fail((e as CustomEvent).detail);
   });
-  const update = () => {
-    const id = appId.value.trim();
-    const valid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) && /[1-9a-f]/i.test(id);
-    start.disabled = !setup.hidden && !valid;
-    hint.textContent = start.disabled
-      ? 'A valid public application ID is required to request a code.'
-      : 'Generate a code to open Microsoft sign-in in your browser.';
-  };
-  try {
-    setup.hidden = await invoke<boolean>('cmd_auth_configured');
-    if (!setup.hidden) {
-      try { appId.value = localStorage.getItem('perch.publicAppId') || ''; } catch { /* optional */ }
-      appId.addEventListener('input', update);
-    }
-    update();
-  } catch {
-    hint.textContent = 'Could not load Microsoft settings. Restart Perch and try again.';
-    return;
-  }
   let attempt = 0;
   start.addEventListener('click', async () => {
     if (start.disabled || authStarted) return;
     const current = ++attempt;
     failure.hidden = true;
-    const clientId = setup.hidden ? null : appId.value.trim();
     overlay.querySelector<HTMLElement>('#auth-device-code')!.textContent = '——————';
     overlay.querySelector<HTMLElement>('#auth-expiry')!.textContent = 'Requesting a code…';
     overlay.querySelector<HTMLButtonElement>('#auth-copy')!.disabled = true;
@@ -228,11 +193,8 @@ async function openAuthModal() {
         verification_url: string;
         expires_in: number;
         interval: number;
-      }>('cmd_start_auth', { clientId });
+      }>('cmd_start_auth');
       if (!authStarted || current !== attempt || !overlay.isConnected) return;
-      if (clientId) {
-        try { localStorage.setItem('perch.publicAppId', clientId); } catch { /* optional */ }
-      }
       const code = overlay.querySelector<HTMLElement>('#auth-device-code')!;
       code.textContent = result.user_code;
       code.style.userSelect = 'text';

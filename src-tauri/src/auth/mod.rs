@@ -14,25 +14,21 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::watch;
 use url::Url;
 
+// Public native application identifier. No client secret is used.
+const PERCH_APP_ID: &str = "97ce59b6-3b85-4ec0-8f16-202b5cfd025e";
 const BUILD_ID: Option<&str> = option_env!("PERCH_MS_CLIENT_ID");
 
-fn registration(built: Option<&str>, local: &str) -> Result<String> {
-    let value = built.map(str::trim).filter(|id| !id.is_empty());
-    let id = value.unwrap_or_else(|| local.trim());
-    if id.is_empty() {
-        bail!("Perch needs its Microsoft application ID before requesting a login code.");
-    }
+fn registration(built: Option<&str>) -> Result<String> {
+    let id = built
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or(PERCH_APP_ID);
     let parsed = uuid::Uuid::parse_str(id)
-        .map_err(|_| anyhow!("Enter the public Application (client) ID from Microsoft Entra."))?;
+        .map_err(|_| anyhow!("Invalid Microsoft application ID in this build."))?;
     if parsed.is_nil() || id.len() != 36 {
-        bail!("Enter a valid Microsoft application ID.");
+        bail!("Invalid Microsoft application ID in this build.");
     }
     Ok(parsed.to_string())
-}
-
-#[tauri::command]
-pub fn cmd_auth_configured() -> bool {
-    registration(BUILD_ID, "").is_ok()
 }
 
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
@@ -410,7 +406,7 @@ impl AuthManager {
     }
 
     pub async fn refresh_account(http: &Client, account: &AuthAccount) -> Result<AuthAccount> {
-        let registered = registration(BUILD_ID, &account.client_id)?;
+        let registered = registration(BUILD_ID)?;
         if !account.client_id.eq_ignore_ascii_case(&registered) {
             bail!("The launcher registration changed. Sign in again.");
         }
@@ -451,11 +447,8 @@ pub struct DeviceCodeInfo {
 }
 
 #[tauri::command]
-pub async fn cmd_start_auth(
-    app: AppHandle,
-    client_id: Option<String>,
-) -> Result<DeviceCodeInfo, String> {
-    let id = registration(BUILD_ID, &client_id.unwrap_or_default()).map_err(|e| e.to_string())?;
+pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
+    let id = registration(BUILD_ID).map_err(|e| e.to_string())?;
     if AUTH_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -843,14 +836,17 @@ mod oauth_validation_tests {
     use super::*;
 
     #[test]
-    fn registration_requires_a_public_application_id() {
+    fn default_build_uses_perch_registration() {
+        assert_eq!(registration(None).unwrap(), PERCH_APP_ID);
+        assert_eq!(registration(Some(" ")).unwrap(), PERCH_APP_ID);
+    }
+
+    #[test]
+    fn registration_validates_build_overrides() {
         let id = "550e8400-e29b-41d4-a716-446655440000";
-        assert!(registration(None, "").is_err());
-        assert!(registration(None, "bad-id").is_err());
-        assert!(registration(None, "00000000-0000-0000-0000-000000000000").is_err());
-        assert_eq!(registration(Some(""), id).unwrap(), id);
-        assert_eq!(registration(Some(id), "ignored").unwrap(), id);
-        assert_eq!(registration(None, &format!(" {id} ")).unwrap(), id);
+        assert!(registration(Some("bad-id")).is_err());
+        assert!(registration(Some("00000000-0000-0000-0000-000000000000")).is_err());
+        assert_eq!(registration(Some(id)).unwrap(), id);
     }
 
     #[test]
