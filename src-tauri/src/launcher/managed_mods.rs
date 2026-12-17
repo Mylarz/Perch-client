@@ -2,19 +2,24 @@ use super::{install_jar, Instance};
 use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::Path;
 use tokio::fs;
-use tokio::io::AsyncReadExt;
 
 async fn digest(path: &Path) -> Result<String> {
-    let mut input = fs::File::open(path).await?;
-    if !input.metadata().await?.is_file() {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || hash_jar(&path)).await?
+}
+
+fn hash_jar(path: &Path) -> Result<String> {
+    let mut input = std::fs::File::open(path)?;
+    if !input.metadata()?.is_file() {
         bail!("Expected a regular mod file");
     }
     let mut hash = Sha256::new();
-    let mut buffer = vec![0; 65536];
+    let mut buffer = [0; 65536];
     loop {
-        let n = input.read(&mut buffer).await?;
+        let n = input.read(&mut buffer)?;
         if n == 0 {
             break;
         }

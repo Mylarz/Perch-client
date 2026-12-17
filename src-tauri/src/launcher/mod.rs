@@ -270,16 +270,17 @@ impl GameLauncher {
         let version_profile =
             Self::resolve_version_profile(&http, app, &data_dir, &instance).await?;
 
-        // ── 2. Download libraries ─────────────────────────────────────────────
-        let _ = app.emit("launch_status", "Downloading libraries...");
+        // Libraries and the client JAR have independent destinations. Wait for
+        // both branches so failed launches never leave detached file writers.
+        let _ = app.emit("launch_status", "Preparing libraries and Minecraft...");
         let libs_dir = data_dir.join("libraries");
-        let classpath =
-            Self::download_libraries(&http, &libs_dir, &version_profile.libraries).await?;
-
-        // ── 3. Download game JAR ──────────────────────────────────────────────
-        let _ = app.emit("launch_status", "Downloading game JAR...");
         let versions_dir = data_dir.join("versions");
-        let client_jar = Self::download_client_jar(&http, &versions_dir, &version_profile).await?;
+        let (libraries, client) = tokio::join!(
+            Self::download_libraries(&http, &libs_dir, &version_profile.libraries),
+            Self::download_client_jar(&http, &versions_dir, &version_profile),
+        );
+        let classpath = libraries?;
+        let client_jar = client?;
 
         // ── 4. Download & verify assets ──────────────────────────────────────
         let _ = app.emit("launch_status", "Checking assets...");
@@ -606,63 +607,44 @@ impl GameLauncher {
         libs_dir: &Path,
         libraries: &[Library],
     ) -> Result<Vec<String>> {
-        let mut classpath = Vec::new();
-        let mut handles = Vec::new();
-        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        let mut classpath = Vec::with_capacity(libraries.len());
+        let mut downloads = Vec::with_capacity(libraries.len());
 
+        // Resolve paths before starting any writes. Keep classpath order independent
+        // of completion order and create futures only as slots become available.
         for lib in libraries {
-            // Check OS rules
             if !Self::library_applies(lib) {
                 continue;
             }
 
-            if let Some(dl) = &lib.downloads {
-                if let Some(artifact) = &dl.artifact {
-                    let path_str = artifact.path.as_deref().unwrap_or("").to_string();
-                    if path_str.is_empty() {
-                        bail!("Required library artifact has no declared download path");
-                    }
-                    let relative_path = safe_relative_path(&path_str)?;
-                    let lib_path = libs_dir.join(relative_path);
-                    classpath.push(lib_path.to_string_lossy().to_string());
-
-                    let http = http.clone();
-                    let url = artifact.url.clone();
-                    let hash = artifact.sha1.clone();
-                    let sem = sem.clone();
-
-                    handles.push(tokio::spawn(async move {
-                        let _permit = sem
-                            .acquire()
-                            .await
-                            .map_err(|_| anyhow!("Library download semaphore was closed"))?;
-                        download_file_with_hash(&http, &url, &lib_path, hash.as_deref()).await
-                    }));
+            let (relative, url, hash) = if let Some(dl) = &lib.downloads {
+                let Some(artifact) = &dl.artifact else {
+                    continue;
+                };
+                let path = artifact.path.as_deref().unwrap_or_default();
+                if path.is_empty() {
+                    bail!("Required library artifact has no declared download path");
                 }
-            } else if let Some(url) = &lib.url {
-                // Maven-style lib with url base
-                let maven_path = Self::maven_path(&lib.name)?;
-                let relative_path = safe_relative_path(&maven_path)?;
-                let lib_path = libs_dir.join(relative_path);
-                let full_url = format!("{}{}", url, maven_path);
-                classpath.push(lib_path.to_string_lossy().to_string());
-
-                let http = http.clone();
-                let sem = sem.clone();
-                handles.push(tokio::spawn(async move {
-                    let _permit = sem
-                        .acquire()
-                        .await
-                        .map_err(|_| anyhow!("Library download semaphore was closed"))?;
-                    download_file_with_hash(&http, &full_url, &lib_path, None).await
-                }));
-            }
+                (
+                    safe_relative_path(path)?,
+                    artifact.url.clone(),
+                    artifact.sha1.clone(),
+                )
+            } else if let Some(base) = &lib.url {
+                let path = Self::maven_path(&lib.name)?;
+                (safe_relative_path(&path)?, format!("{base}{path}"), None)
+            } else {
+                continue;
+            };
+            let path = libs_dir.join(relative);
+            classpath.push(path.to_string_lossy().into_owned());
+            downloads.push((path, url, hash));
         }
 
-        for handle in handles {
-            handle.await??;
-        }
-
+        let requests = downloads.into_iter().map(|(path, url, hash)| async move {
+            download_file_with_hash(http, &url, &path, hash.as_deref()).await
+        });
+        assets::run_downloads(requests, 8, |_| {}).await?;
         Ok(classpath)
     }
 
@@ -1053,6 +1035,37 @@ fn safe_relative_path(value: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod library_path_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cached_libraries_preserve_manifest_order_across_multiple_windows() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        tokio::fs::create_dir(&dir).await.unwrap();
+        let mut libraries = Vec::new();
+        let mut expected = Vec::new();
+        for index in (0..21).rev() {
+            let name = format!("library-{index}.jar");
+            let path = dir.join(&name);
+            tokio::fs::write(&path, b"abc").await.unwrap();
+            expected.push(path.to_string_lossy().into_owned());
+            libraries.push(Library {
+                name: name.clone(),
+                rules: None,
+                url: None,
+                downloads: Some(LibraryDownloads {
+                    artifact: Some(Download {
+                        path: Some(name),
+                        url: format!("https://libraries.minecraft.net/{index}.jar"),
+                        sha1: Some("a9993e364706816aba3e25717850c26c9cd0d89d".into()),
+                    }),
+                }),
+            });
+        }
+        let paths = GameLauncher::download_libraries(&Client::new(), &dir, &libraries)
+            .await
+            .unwrap();
+        assert_eq!(paths, expected);
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
 
     #[test]
     fn heap_starts_small_and_respects_the_configured_limit() {

@@ -68,7 +68,7 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
             Ok(name)
         }
     });
-    run_downloads(requests, |name| {
+    run_downloads(requests, MAX_CONCURRENT, |name| {
         downloaded += 1;
         if downloaded == total || last_update.elapsed() >= Duration::from_millis(100) {
             let progress = DownloadProgress {
@@ -85,15 +85,16 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
 
 // Refill individual slots immediately. On failure, stop admitting work but let
 // active downloads finish their atomic writes and temporary-file cleanup.
-async fn run_downloads<T, F>(
+pub(crate) async fn run_downloads<T, F>(
     mut requests: impl Iterator<Item = F>,
+    limit: usize,
     mut completed: impl FnMut(T),
 ) -> Result<()>
 where
     F: std::future::Future<Output = Result<T>>,
 {
     let mut active = futures_util::stream::FuturesUnordered::new();
-    active.extend(requests.by_ref().take(MAX_CONCURRENT));
+    active.extend(requests.by_ref().take(limit.max(1)));
     while let Some(result) = active.next().await {
         match result {
             Ok(value) => completed(value),
@@ -388,7 +389,7 @@ mod download_validation_tests {
             }
         });
         let mut done = Vec::new();
-        let run = run_downloads(requests, |i| {
+        let run = run_downloads(requests, MAX_CONCURRENT, |i| {
             done.push(i);
             if i == MAX_CONCURRENT {
                 release.take().unwrap().send(()).unwrap();
@@ -414,7 +415,7 @@ mod download_validation_tests {
             counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(())
         });
-        assert!(run_downloads(requests, |_| {}).await.is_err());
+        assert!(run_downloads(requests, MAX_CONCURRENT, |_| {}).await.is_err());
         let count = finished.load(std::sync::atomic::Ordering::Relaxed);
         assert_eq!(count, MAX_CONCURRENT - 1);
     }
