@@ -415,7 +415,9 @@ mod download_validation_tests {
             counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(())
         });
-        assert!(run_downloads(requests, MAX_CONCURRENT, |_| {}).await.is_err());
+        assert!(run_downloads(requests, MAX_CONCURRENT, |_| {})
+            .await
+            .is_err());
         let count = finished.load(std::sync::atomic::Ordering::Relaxed);
         assert_eq!(count, MAX_CONCURRENT - 1);
     }
