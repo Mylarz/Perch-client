@@ -18,6 +18,14 @@ The production-release workflow requires PERCH_MS_CLIENT_ID for the approved app
 
 Duplicate copies settings and mod references into a new profile with its own directory. Worlds stay in the original directory. Perch preserves manual JARs. If a previous launcher copied a JAR with the original name into mods, move that copy to a backup outside mods before enabling its managed replacement. Disabled copies go to perch-disabled. Check local mods for duplicate dependencies before adding a Modrinth package.
 
+## Playing another release
+
+The profile editor lists stable Minecraft releases from 1.19 onward and labels the latest release from Mojang. Choose Vanilla or Fabric. Automatic Fabric selection requires a stable loader for the chosen game version. Only Fabric 26.1.2 receives the bundled Perch HUD. Earlier releases needing native library extraction are outside this port.
+
+Changing the game version or loader creates a separate profile by default. It keeps your controls and memory settings and starts with an empty game directory and mod list. If you reuse the existing profile, back up worlds first and check every mod for compatibility.
+
+Perch looks for the Java major requested by the game in your configured executable, its managed JDK directory on Windows x64, then system installations. Windows x64 downloads a missing supported runtime automatically.
+
 ## In-game performance
 
 Open Mods, choose a Fabric profile and select Performance. Sodium, Lithium and FerriteCore are preselected for a fresh profile. ImmediatelyFast and Entity Culling are optional. Review selection checks stable releases for the selected Minecraft version and loader, then lists required files before installation. Perch downloads from Modrinth after confirmation. No performance mods are bundled. Disable a mod under Installed and restart to compare. For a profile with shaders or a custom renderer, check compatibility before changing renderers.
