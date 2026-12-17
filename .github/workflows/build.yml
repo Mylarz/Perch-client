@@ -97,6 +97,7 @@ jobs:
       - name: Launcher state tests
         run: |
           node tests/home.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/mods.cjs
 
       - name: Build frontend
@@ -119,6 +120,41 @@ jobs:
 
       - name: Build Windows installer
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
+
+      - name: Install and open Perch on Windows
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS setup file' }
+          $dir = Join-Path $env:RUNNER_TEMP 'Perch Smoke Test'
+          $install = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$dir" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Installer exit code $($install.ExitCode)" }
+          $jar = Join-Path $dir 'resources/blossom-client-mod.jar'
+          if ((Get-FileHash $jar).Hash -ne (Get-FileHash 'src-tauri/resources/blossom-client-mod.jar').Hash) {
+            throw 'Installed mod differs from the built JAR'
+          }
+          $exe = @(Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -notmatch '^unins' })
+          if ($exe.Count -ne 1) { throw 'Expected one installed launcher' }
+          $app = Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -PassThru
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Launcher exited during startup with $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'Perch Client') { break }
+            }
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowHandle -eq 0 -or $app.MainWindowTitle -ne 'Perch Client' -or !$app.Responding) {
+              throw 'No responsive Perch Client window'
+            }
+            Write-Host "Verified installed JAR and responsive window $($app.MainWindowTitle)"
+            Get-FileHash $setup[0].FullName | Format-List
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

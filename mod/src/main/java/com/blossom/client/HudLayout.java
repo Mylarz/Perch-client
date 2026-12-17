@@ -36,7 +36,7 @@ public final class HudLayout {
     static {
         java.util.Arrays.fill(HEIGHT, 14);
         HEIGHT[2] = HEIGHT[3] = 28;
-        HEIGHT[4] = 74;
+        HEIGHT[4] = 78;
         HEIGHT[21] = 56;
         HEIGHT[22] = 20;
         HEIGHT[23] = 70;

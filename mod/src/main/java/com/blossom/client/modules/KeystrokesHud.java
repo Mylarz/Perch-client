@@ -13,11 +13,8 @@ public class KeystrokesHud {
     private long flashRmb = 0;
     private static final int KEY_SIZE = 18;
     private static final int KEY_GAP  = 2;
-    private static final int PADDING  = 10;
     private static final int COLOR_ACTIVE   = 0xFF555555;
-    private static final int COLOR_INACTIVE = 0xED111111;
     private static final int COLOR_TEXT_ON  = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_OFF = 0xFFEEEEEE;
 
     public KeystrokesHud(boolean enabled) { this.enabled = enabled; }
 
@@ -40,32 +37,26 @@ public class KeystrokesHud {
         boolean s   = client.options.keyDown.isDown();
         boolean a   = client.options.keyLeft.isDown();
         boolean d   = client.options.keyRight.isDown();
-        long now = System.nanoTime();
-        boolean lmb = client.options.keyAttack.isDown() || flashLmb - now > 0;
-        boolean rmb = client.options.keyUse.isDown() || flashRmb - now > 0;
-        drawKey(ctx, font, baseX + step,         baseY,        "W", w);
-        drawKey(ctx, font, baseX,                baseY + step, "A", a);
-        drawKey(ctx, font, baseX + step,         baseY + step, "S", s);
-        drawKey(ctx, font, baseX + step * 2,     baseY + step, "D", d);
+        drawKey(ctx, font, baseX + step, baseY, KEY_SIZE, "W", w, 0);
+        drawKey(ctx, font, baseX, baseY + step, KEY_SIZE, "A", a, 1);
+        drawKey(ctx, font, baseX + step, baseY + step, KEY_SIZE, "S", s, 2);
+        drawKey(ctx, font, baseX + step * 2, baseY + step, KEY_SIZE, "D", d, 3);
 
         int row = baseY + step * 2;
         if (HudLayout.mouse()) {
-            drawWideKey(ctx, font, baseX, row, 28, "LMB", lmb);
-            drawWideKey(ctx, font, baseX + 30, row, 28, "RMB", rmb);
+            long now = System.nanoTime();
+            drawKey(ctx, font, baseX, row, 28, "LMB", client.options.keyAttack.isDown() || flashLmb - now > 0, 4);
+            drawKey(ctx, font, baseX + 30, row, 28, "RMB", client.options.keyUse.isDown() || flashRmb - now > 0, 5);
             row += step;
         }
-        if (HudLayout.space()) drawWideKey(ctx, font, baseX, row, 58, "Space", client.options.keyJump.isDown());
+        if (HudLayout.space()) drawKey(ctx, font, baseX, row, 58, "Space", client.options.keyJump.isDown(), 6);
     }
 
-    private void drawKey(GuiGraphicsExtractor ctx, Font font, int x, int y, String label, boolean pressed) {
-        ctx.fill(x, y, x + KEY_SIZE, y + KEY_SIZE, pressed ? COLOR_ACTIVE : COLOR_INACTIVE);
-        ctx.text(font, label, x + (KEY_SIZE - font.width(label)) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
-            pressed ? COLOR_TEXT_ON : HudLayout.ink(), false);
-    }
-
-    private void drawWideKey(GuiGraphicsExtractor ctx, Font font, int x, int y, int w, String label, boolean pressed) {
-        ctx.fill(x, y, x + w, y + KEY_SIZE, pressed ? COLOR_ACTIVE : COLOR_INACTIVE);
-        ctx.text(font, label, x + (w - font.width(label)) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
-            pressed ? COLOR_TEXT_ON : HudLayout.ink(), false);
+    private void drawKey(GuiGraphicsExtractor ctx, Font font, int x, int y, int w, String label, boolean pressed, int slot) {
+        int bg = pressed ? COLOR_ACTIVE : HudLayout.background();
+        if (bg != 0) ctx.fill(x, y, x + w, y + KEY_SIZE, bg);
+        int width = HudLine.measure(font, label, HudLine.KEY_BASE + slot);
+        ctx.text(font, label, x + (w - width) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
+            pressed ? COLOR_TEXT_ON : HudLayout.ink(), bg == 0);
     }
 }

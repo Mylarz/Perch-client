@@ -17,7 +17,9 @@ public final class FrameSamples {
         label = "Sampling...";
     }
 
-    public void sample(long now) {
+    public void sample(long now) { sample(now, true); }
+
+    public void sample(long now, boolean statistics) {
         long dt = now - previous;
         if (previous != 0 && dt > 0) {
             intervals[cursor] = dt;
@@ -25,7 +27,7 @@ public final class FrameSamples {
             if (count < CAPACITY) count++;
         }
         previous = now;
-        if (count >= 100 && now - refreshed >= 1_000_000_000L) {
+        if (statistics && count >= 100 && (refreshed == 0 || now - refreshed >= 1_000_000_000L)) {
             refreshed = now;
             System.arraycopy(intervals, 0, sorted, 0, count);
             Arrays.sort(sorted, 0, count);
@@ -36,6 +38,13 @@ public final class FrameSamples {
             double p99 = Math.round(sorted[count - 1 - count / 100] / 100_000.0) / 10.0;
             label = "1% low " + low + "  P99 " + p99 + " ms";
         }
+    }
+
+    // Signed height keeps slow frames distinct even where the bars round to the same pixel.
+    public int bar(int age) {
+        long dt = recent(age);
+        int height = (int)Math.max(1L, Math.min(30L, dt / 1_000_000L));
+        return dt > 16_666_667L ? -height : height;
     }
 
     public String label() { return label; }

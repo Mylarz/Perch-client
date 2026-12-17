@@ -8,7 +8,8 @@ final class HudLine {
     private HudLine() {}
 
     // One slot per line, including secondary lines for combo, reach and effects.
-    private static final String[] labels = new String[HudLayout.COUNT + 8];
+    static final int KEY_BASE = HudLayout.COUNT + 8;
+    private static final String[] labels = new String[KEY_BASE + 7];
     private static final int[] widths = new int[labels.length];
     private static Font lastFont;
     private static long nextCheck;
@@ -21,12 +22,16 @@ final class HudLine {
         }
     }
 
-    static int draw(GuiGraphicsExtractor ctx, Font font, String text, int x, int y, int slot) {
+    static int measure(Font font, String text, int slot) {
         if (!text.equals(labels[slot])) {
             labels[slot] = text;
-            widths[slot] = font.width(text) + 8;
+            widths[slot] = font.width(text);
         }
-        int width = widths[slot];
+        return widths[slot];
+    }
+
+    static int draw(GuiGraphicsExtractor ctx, Font font, String text, int x, int y, int slot) {
+        int width = measure(font, text, slot) + 8;
         x = Math.min(x, Math.max(0, HudLayout.view(ctx.guiWidth()) - width));
         int color = HudLayout.background();
         if (color != 0) ctx.fill(x, y, x + width, y + font.lineHeight + 4, color);

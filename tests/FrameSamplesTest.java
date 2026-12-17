@@ -18,6 +18,17 @@ public class FrameSamplesTest {
         assert f.recent(1024) == 0;
         f.reset();
         assert f.count() == 0 && f.recent(0) == 0;
+        f.sample(t, false);
+        for (int i = 0; i < 1440; i++) f.sample(t += 6_944_444L, false);
+        assert f.count() == 1024 && f.label().equals("Sampling...");
+        for (int i = 0; i < 64; i++) assert f.bar(i) == 6;
+        f.sample(t += 16_666_667L, false);
+        f.sample(t += 16_666_668L, false);
+        f.sample(t += 80_000_000L, false);
+        assert f.bar(0) == -30 && f.bar(1) == -16 && f.bar(2) == 16;
+        f.sample(t += 500_000L, true);
+        assert f.bar(0) == 1 && !f.label().equals("Sampling...");
+        System.out.println("Graph-only mode, slow frames and bar limits passed");
         System.out.println("Stable cadence, outlier, wraparound and reset passed");
     }
 }

@@ -23,6 +23,7 @@ public class CpsCounter {
     public void recordRight() { if (enabled) rightClicks.addLast(System.nanoTime()); }
 
     public void tick() {
+        if (leftClicks.isEmpty() && rightClicks.isEmpty()) return;
         long cutoff = System.nanoTime() - 1_000_000_000L;
         while (!leftClicks.isEmpty()  && leftClicks.peekFirst()  < cutoff) leftClicks.pollFirst();
         while (!rightClicks.isEmpty() && rightClicks.peekFirst() < cutoff) rightClicks.pollFirst();

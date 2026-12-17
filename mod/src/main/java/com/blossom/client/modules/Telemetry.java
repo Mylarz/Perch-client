@@ -166,13 +166,13 @@ public final class Telemetry {
 
     public static void beginFrame(Minecraft mc, long now) { HudLine.begin(mc.font, now); }
 
-    public void pause() { if (frames.count() > 0) frames.reset(); }
+    public void pause() { frames.reset(); }
 
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
         if (lastWorld != client.level || client.player == null || size == 0) return;
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
             if (client.screen != null) frames.reset();
-            else frames.sample(now);
+            else frames.sample(now, HudLayout.enabled(33));
         }
         for (int n = 0; n < size; n++) {
             int i = enabled[n];
@@ -186,11 +186,16 @@ public final class Telemetry {
                 case 33 -> HudLine.draw(g, client.font, frames.label(), x, y, i);
                 case 34 -> {
                     if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
-                    for (int age = 0; age < Math.min(64, frames.count()); age++) {
-                        long dt = frames.recent(age);
-                        int left = x + 128 - 2 * age;
-                        int bar = (int)Math.clamp(dt / 1_000_000L, 1, 30);
-                        g.fill(left, y + 32 - bar, left + 2, y + 32, dt > 16_666_667L ? 0xFFFF9575 : HudLayout.ink());
+                    int limit = Math.min(64, frames.count());
+                    if (limit == 0) break;
+                    int right = x + 130, bar = frames.bar(0);
+                    for (int age = 1; age <= limit; age++) {
+                        int next = age < limit ? frames.bar(age) : 0;
+                        if (next == bar) continue;
+                        int left = x + 130 - 2 * age;
+                        g.fill(left, y + 32 - Math.abs(bar), right, y + 32, bar < 0 ? 0xFFFF9575 : HudLayout.ink());
+                        right = left;
+                        bar = next;
                     }
                 }
                 default -> {
