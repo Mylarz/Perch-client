@@ -13,8 +13,10 @@ final class HudLine {
     private static final int[] widths = new int[labels.length];
     private static Font lastFont;
     private static long nextCheck;
+    private static int viewWidth;
 
-    static void begin(Font font, long now) {
+    static void begin(Font font, long now, int width) {
+        viewWidth = width;
         if (font != lastFont || now >= nextCheck) {
             java.util.Arrays.fill(labels, null);
             lastFont = font;
@@ -26,13 +28,15 @@ final class HudLine {
         if (!text.equals(labels[slot])) {
             labels[slot] = text;
             widths[slot] = font.width(text);
+        } else if (labels[slot] != text) {
+            labels[slot] = text;
         }
         return widths[slot];
     }
 
     static int draw(GuiGraphicsExtractor ctx, Font font, String text, int x, int y, int slot) {
         int width = measure(font, text, slot) + 8;
-        x = Math.min(x, Math.max(0, HudLayout.view(ctx.guiWidth()) - width));
+        x = Math.min(x, Math.max(0, viewWidth - width));
         int color = HudLayout.background();
         if (color != 0) ctx.fill(x, y, x + width, y + font.lineHeight + 4, color);
         ctx.text(font, text, x + 4, y + 2, HudLayout.ink(), color == 0);

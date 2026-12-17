@@ -150,6 +150,7 @@ public final class HudLayout {
         return Math.clamp(units < 0 ? fallback : Math.round(units * space / 10000f), 0, Math.max(space, 0));
     }
     private static int layoutWidth = -1, layoutHeight, layoutRevision;
+    private static final int[] pixelX = new int[COUNT], pixelY = new int[COUNT];
     private static final int[] autoX = new int[COUNT], autoY = new int[COUNT];
 
     // Pack unset widgets along the edges once per layout change. Keep the hotbar and aim clear.
@@ -199,12 +200,18 @@ public final class HudLayout {
             }
             placed[i] = true;
         }
+        for (int i = 0; i < COUNT; i++) {
+            pixelX[i] = position(x[i], w - WIDTH[i], autoX[i]);
+            pixelY[i] = position(y[i], h - HEIGHT[i], autoY[i]);
+        }
     }
 
     public static int left(int i, int w) {
+        if (w == layoutWidth && layoutRevision == revision) return pixelX[i];
         return position(x[i], w - WIDTH[i], autoX[i]);
     }
     public static int top(int i, int h) {
+        if (h == layoutHeight && layoutRevision == revision) return pixelY[i];
         return position(y[i], h - HEIGHT[i], autoY[i]);
     }
     private static int normalize(int v, int space) {
@@ -213,6 +220,9 @@ public final class HudLayout {
     public static void move(int i, int px, int py, int w, int h) {
         x[i] = normalize(px, w - WIDTH[i]);
         y[i] = normalize(py, h - HEIGHT[i]);
+        // Dragging a widget must not repack the entire layout on every mouse move.
+        pixelX[i] = position(x[i], layoutWidth - WIDTH[i], autoX[i]);
+        pixelY[i] = position(y[i], layoutHeight - HEIGHT[i], autoY[i]);
     }
-    public static void reset(int i) { x[i] = y[i] = -1; layoutWidth = -1; }
+    public static void reset(int i) { x[i] = y[i] = -1; layoutWidth = layoutHeight = -1; }
 }

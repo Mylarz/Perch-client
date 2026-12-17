@@ -1,7 +1,19 @@
 import com.blossom.client.modules.FrameSamples;
 
+import com.blossom.client.modules.HudValues;
+
 public class FrameSamplesTest {
     public static void main(String[] args) {
+        HudValues values = new HudValues(37);
+        assert values.changed(5, 0, 0, 0);
+        assert !values.changed(5, 0, 0, 0);
+        assert values.changed(5, -1, 0, 0);
+        assert values.changed(5, -1, 65, 0);
+        assert values.changed(5, -1, 65, 1);
+        assert values.changed(6, 0);
+        assert !values.changed(5, -1, 65, 1);
+        values.reset();
+        assert values.changed(5, -1, 65, 1);
         FrameSamples f = new FrameSamples();
         long t = 1;
         f.sample(t);

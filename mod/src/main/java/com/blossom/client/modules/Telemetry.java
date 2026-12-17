@@ -18,6 +18,10 @@ public final class Telemetry {
     private final String[] lines = new String[HudLayout.COUNT];
     private final String[] effects = new String[5];
     private final int[] enabled = new int[HudLayout.COUNT];
+    private final HudValues values = new HudValues(HudLayout.COUNT);
+    private final int[] armorPercent = new int[4];
+    private final int[] drawable = new int[HudLayout.COUNT];
+    private int drawCount;
     private final int[] counts = new int[4];
     private final FrameSamples frames = new FrameSamples();
     private final EquipmentHud inventory = new EquipmentHud(), equipment = new EquipmentHud();
@@ -28,7 +32,9 @@ public final class Telemetry {
     private double lastX, lastZ;
 
     private void rebuild() {
-        size = 0;
+        size = drawCount = 0;
+        values.reset();
+        Arrays.fill(armorPercent, -1);
         counters = false;
         for (int i = HudLayout.EXTRA; i < lines.length; i++) {
             if (!HudLayout.enabled(i)) continue;
@@ -68,8 +74,9 @@ public final class Telemetry {
         boolean second = (ticks - 1) % 20 == 0;
         if (counters) {
             Arrays.fill(counts, 0);
+            var bag = p.getInventory();
             for (int slot = 0; slot <= 36; slot++) {
-                var stack = slot == 36 ? p.getOffhandItem() : p.getInventory().getItem(slot);
+                var stack = slot == 36 ? p.getOffhandItem() : bag.getItem(slot);
                 if (stack.isEmpty()) continue;
                 var type = stack.getItem();
                 if (type == Items.ARROW || type == Items.SPECTRAL_ARROW || type == Items.TIPPED_ARROW) counts[0] += stack.getCount();
@@ -82,43 +89,80 @@ public final class Telemetry {
             int i = enabled[n];
             if (!second && ((i >= 17 && i <= 20) || (i >= 24 && i <= 27) || i == 35)) continue;
             switch (i) {
-                case 5 -> lines[i] = "XYZ  " + p.getBlockX() + "  " + p.getBlockY() + "  " + p.getBlockZ();
-                case 6 -> lines[i] = "Facing  " + p.getDirection().getName();
-                case 7 -> {
-                    double distance = Math.hypot(p.getX() - lastX, p.getZ() - lastZ);
-                    lines[i] = "Speed  " + (Math.round(distance * 50) / 10.0) + " b/s";
-                    lastX = p.getX();
-                    lastZ = p.getZ();
+                case 5 -> {
+                    int x = p.getBlockX(), y = p.getBlockY(), z = p.getBlockZ();
+                    if (values.changed(i, x, y, z)) lines[i] = "XYZ  " + x + "  " + y + "  " + z;
                 }
-                case 8 -> lines[i] = "Health  " + Math.ceil(p.getHealth() * 2) / 2 + " / " + Math.round(p.getMaxHealth());
-                case 9 -> lines[i] = "Food  " + p.getFoodData().getFoodLevel() + " / 20";
-                case 10 -> lines[i] = "Saturation  " + Math.round(p.getFoodData().getSaturationLevel() * 10) / 10.0;
+                case 6 -> {
+                    var facing = p.getDirection();
+                    if (values.changed(i, facing.ordinal())) lines[i] = "Facing  " + facing.getName();
+                }
+                case 7 -> {
+                    double x = p.getX(), z = p.getZ();
+                    long speed = x == lastX && z == lastZ ? 0 : Math.round(Math.hypot(x - lastX, z - lastZ) * 50);
+                    if (values.changed(i, speed)) lines[i] = "Speed  " + speed / 10.0 + " b/s";
+                    lastX = x;
+                    lastZ = z;
+                }
+                case 8 -> {
+                    int halfHearts = (int)Math.ceil(p.getHealth() * 2), max = Math.round(p.getMaxHealth());
+                    if (values.changed(i, halfHearts, max)) lines[i] = "Health  " + halfHearts / 2.0 + " / " + max;
+                }
+                case 9 -> {
+                    int food = p.getFoodData().getFoodLevel();
+                    if (values.changed(i, food)) lines[i] = "Food  " + food + " / 20";
+                }
+                case 10 -> {
+                    int saturation = Math.round(p.getFoodData().getSaturationLevel() * 10);
+                    if (values.changed(i, saturation)) lines[i] = "Saturation  " + saturation / 10.0;
+                }
                 case 11 -> {
                     var held = p.getMainHandItem();
-                    lines[i] = held.isDamageableItem()
-                        ? "Tool  " + (held.getMaxDamage() - held.getDamageValue()) + " / " + held.getMaxDamage() : null;
+                    int max = held.isDamageableItem() ? held.getMaxDamage() : 0;
+                    int remaining = max == 0 ? 0 : max - held.getDamageValue();
+                    if (values.changed(i, remaining, max))
+                        lines[i] = max == 0 ? null : "Tool  " + remaining + " / " + max;
                 }
                 case 12 -> {
-                    StringBuilder armor = new StringBuilder("Armor");
-                    for (var slot : ARMOR) {
-                        var item = p.getItemBySlot(slot);
-                        armor.append("  ");
-                        if (item.isDamageableItem()) {
-                            armor.append(Math.round(100f * (item.getMaxDamage() - item.getDamageValue()) / item.getMaxDamage())).append('%');
-                        } else armor.append('-');
+                    boolean dirty = lines[i] == null;
+                    for (int j = 0; j < ARMOR.length; j++) {
+                        var item = p.getItemBySlot(ARMOR[j]);
+                        int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
+                        int percent = max == 0 ? -1 : Math.round(100f * (max - item.getDamageValue()) / max);
+                        dirty |= armorPercent[j] != percent;
+                        armorPercent[j] = percent;
                     }
-                    lines[i] = armor.toString();
+                    if (dirty) {
+                        StringBuilder armor = new StringBuilder("Armor");
+                        for (int percent : armorPercent) {
+                            armor.append("  ");
+                            if (percent >= 0) armor.append(percent).append('%');
+                            else armor.append('-');
+                        }
+                        lines[i] = armor.toString();
+                    }
                 }
                 case 13 -> lines[i] = p.isCrouching() ? "Sneaking" : p.isSprinting() ? "Sprinting" : "Walking";
-                case 14 -> lines[i] = "Chunk  " + (p.getBlockX() >> 4) + "  " + (p.getBlockZ() >> 4);
-                case 15 -> lines[i] = "Yaw  " + Math.floorMod(Math.round(p.getYRot()), 360) + "  Pitch  " + Math.round(p.getXRot());
-                case 16 -> lines[i] = "XP level  " + p.experienceLevel;
+                case 14 -> {
+                    int x = p.getBlockX() >> 4, z = p.getBlockZ() >> 4;
+                    if (values.changed(i, x, z)) lines[i] = "Chunk  " + x + "  " + z;
+                }
+                case 15 -> {
+                    int yaw = Math.floorMod(Math.round(p.getYRot()), 360), pitch = Math.round(p.getXRot());
+                    if (values.changed(i, yaw, pitch)) lines[i] = "Yaw  " + yaw + "  Pitch  " + pitch;
+                }
+                case 16 -> {
+                    if (values.changed(i, p.experienceLevel)) lines[i] = "XP level  " + p.experienceLevel;
+                }
                 case 17 -> {
                     var connection = client.getConnection();
                     var info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
                     lines[i] = info == null ? "Ping  n/a" : "Ping  " + info.getLatency() + " ms";
                 }
-                case 18 -> lines[i] = "Time  " + LocalTime.now().format(CLOCK);
+                case 18 -> {
+                    var time = LocalTime.now();
+                    if (values.changed(i, time.getHour(), time.getMinute())) lines[i] = "Time  " + time.format(CLOCK);
+                }
                 case 19 -> {
                     long seconds = (System.nanoTime() - started) / 1_000_000_000L;
                     lines[i] = "Session  " + seconds / 3600 + ":" + clock(seconds % 3600);
@@ -148,10 +192,10 @@ public final class Telemetry {
                     var connection = client.getConnection();
                     lines[i] = connection == null ? null : "Players  " + connection.getOnlinePlayers().size();
                 }
-                case 28 -> lines[i] = "Arrows  " + counts[0];
-                case 29 -> lines[i] = "Totems  " + counts[1];
-                case 30 -> lines[i] = "Pearls  " + counts[2];
-                case 31 -> lines[i] = "Rockets  " + counts[3];
+                case 28 -> { if (values.changed(i, counts[0])) lines[i] = "Arrows  " + counts[0]; }
+                case 29 -> { if (values.changed(i, counts[1])) lines[i] = "Totems  " + counts[1]; }
+                case 30 -> { if (values.changed(i, counts[2])) lines[i] = "Pearls  " + counts[2]; }
+                case 31 -> { if (values.changed(i, counts[3])) lines[i] = "Rockets  " + counts[3]; }
                 case 32 -> {
                     var item = p.getOffhandItem();
                     lines[i] = item.isEmpty() ? null : client.font.plainSubstrByWidth(item.getHoverName().getString(), 100) + " ×" + item.getCount();
@@ -159,13 +203,22 @@ public final class Telemetry {
                 case 35 -> lines[i] = client.level.isThundering() ? "Thunder" : client.level.isRaining() ? "Rain" : "Clear";
                 case 36 -> {
                     var dimension = client.level.dimension();
-                    if (dimension == Level.OVERWORLD)
-                        lines[i] = "Nether  " + Math.floorDiv(p.getBlockX(), 8) + "  " + Math.floorDiv(p.getBlockZ(), 8);
-                    else if (dimension == Level.NETHER)
-                        lines[i] = "Overworld  " + (p.getBlockX() * 8) + "  " + (p.getBlockZ() * 8);
-                    else lines[i] = null;
+                    if (dimension == Level.OVERWORLD) {
+                        int x = Math.floorDiv(p.getBlockX(), 8), z = Math.floorDiv(p.getBlockZ(), 8);
+                        if (values.changed(i, x, z)) lines[i] = "Nether  " + x + "  " + z;
+                    } else if (dimension == Level.NETHER) {
+                        int x = p.getBlockX() * 8, z = p.getBlockZ() * 8;
+                        if (values.changed(i, x, z)) lines[i] = "Overworld  " + x + "  " + z;
+                    } else lines[i] = null;
                 }
             }
+        }
+        // Exclude empty text widgets from the per-frame position and drawing loop.
+        drawCount = 0;
+        for (int n = 0; n < size; n++) {
+            int i = enabled[n];
+            if (lines[i] != null || i == 21 || i == 22 || (i == 23 && effects[0] != null) || i == 33 || i == 34)
+                drawable[drawCount++] = i;
         }
     }
 
@@ -173,26 +226,27 @@ public final class Telemetry {
         return (seconds < 600 ? "0" : "") + seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 
-    public static void beginFrame(Minecraft mc, long now) { HudLine.begin(mc.font, now); }
+    public static void beginFrame(Minecraft mc, long now, int width) { HudLine.begin(mc.font, now, width); }
 
-    public boolean active() { return size != 0; }
+    public boolean active() { return drawCount != 0; }
 
     public void pause() {
         if (lastPlayer == null) return;
         lastPlayer = null;
+        drawCount = 0;
         inventory.clear();
         equipment.clear();
         frames.reset();
     }
 
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
-        if (lastWorld != client.level || lastPlayer != client.player || size == 0 || revision != HudLayout.revision()) return;
+        if (lastWorld != client.level || lastPlayer != client.player || drawCount == 0 || revision != HudLayout.revision()) return;
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
             if (client.screen != null) frames.reset();
             else frames.sample(now, HudLayout.enabled(33));
         }
-        for (int n = 0; n < size; n++) {
-            int i = enabled[n];
+        for (int n = 0; n < drawCount; n++) {
+            int i = drawable[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
             switch (i) {
                 case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now);

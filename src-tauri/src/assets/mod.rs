@@ -7,7 +7,7 @@ use sha1::{Digest, Sha1};
 use std::path::Path;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 const MOJANG_RESOURCES: &str = "https://resources.download.minecraft.net";
 const MAX_CONCURRENT: usize = 16;
@@ -53,40 +53,57 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
         }
     }
 
-    // Keep at most one batch live. Finish pending writes before returning an error.
     let total = objects.len() as u64;
-    let mut queue = objects.into_iter();
     let mut downloaded = 0;
     let mut last_update = std::time::Instant::now();
-    loop {
-        let batch = queue.by_ref().take(MAX_CONCURRENT);
-        let requests = batch.map(|(hash, (name, size))| {
-            let http = &http;
-            async move {
-                let prefix = &hash[..2];
-                let path = assets_dir.join("objects").join(prefix).join(&hash);
-                let url = format!("{MOJANG_RESOURCES}/{prefix}/{hash}");
-                download_to_file(http, &url, &path, Some(size), Some(&hash), MAX_ASSET_BYTES)
-                    .await?;
-                Ok::<_, anyhow::Error>(name)
-            }
-        });
-        let results = futures::future::join_all(requests).await;
-        if results.is_empty() {
-            break;
+    let root = assets_dir.join("objects");
+    let requests = objects.into_iter().map(|(hash, (name, size))| {
+        let http = &http;
+        let root = &root;
+        async move {
+            let prefix = &hash[..2];
+            let path = root.join(prefix).join(&hash);
+            let url = format!("{MOJANG_RESOURCES}/{prefix}/{hash}");
+            download_to_file(http, &url, &path, Some(size), Some(&hash), MAX_ASSET_BYTES).await?;
+            Ok(name)
         }
-        for result in results {
-            let name = result?;
-            downloaded += 1;
-            if downloaded == total || last_update.elapsed() >= Duration::from_millis(100) {
-                let progress = DownloadProgress {
-                    downloaded,
-                    total,
-                    file: name.clone(),
-                };
-                let _ = app.emit("download_progress", progress);
-                last_update = std::time::Instant::now();
+    });
+    run_downloads(requests, |name| {
+        downloaded += 1;
+        if downloaded == total || last_update.elapsed() >= Duration::from_millis(100) {
+            let progress = DownloadProgress {
+                downloaded,
+                total,
+                file: name.clone(),
+            };
+            let _ = app.emit("download_progress", progress);
+            last_update = std::time::Instant::now();
+        }
+    })
+    .await
+}
+
+// Refill individual slots immediately. On failure, stop admitting work but let
+// active downloads finish their atomic writes and temporary-file cleanup.
+async fn run_downloads<T, F>(
+    mut requests: impl Iterator<Item = F>,
+    mut completed: impl FnMut(T),
+) -> Result<()>
+where
+    F: std::future::Future<Output = Result<T>>,
+{
+    let mut active = futures_util::stream::FuturesUnordered::new();
+    active.extend(requests.by_ref().take(MAX_CONCURRENT));
+    while let Some(result) = active.next().await {
+        match result {
+            Ok(value) => completed(value),
+            Err(error) => {
+                while active.next().await.is_some() {}
+                return Err(error);
             }
+        }
+        if let Some(request) = requests.next() {
+            active.push(request);
         }
     }
     Ok(())
@@ -228,7 +245,22 @@ async fn cached_file_matches(
     expected_size: Option<u64>,
     max_size: u64,
 ) -> Result<bool> {
-    let metadata = match tokio::fs::symlink_metadata(path).await {
+    // One blocking task per file, including hashing, rather than a pool hop
+    // for every metadata lookup, open and read on the async runtime.
+    let path = path.to_owned();
+    let hash = expected_hash.to_owned();
+    tokio::task::spawn_blocking(move || verify_cache(&path, &hash, expected_size, max_size)).await?
+}
+
+fn verify_cache(
+    path: &Path,
+    expected_hash: &str,
+    expected_size: Option<u64>,
+    max_size: u64,
+) -> Result<bool> {
+    use std::io::Read;
+
+    let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error.into()),
@@ -241,18 +273,18 @@ async fn cached_file_matches(
         return Ok(false);
     }
 
-    let file = tokio::fs::File::open(path).await?;
+    let file = std::fs::File::open(path)?;
     let mut reader = file.take(max_size + 1);
-    let mut buffer = vec![0; 65536];
+    let mut buffer = [0; 65536];
     let mut hasher = Sha1::new();
     loop {
-        let count = reader.read(&mut buffer).await?;
+        let count = reader.read(&mut buffer)?;
         if count == 0 {
             break;
         }
         hasher.update(&buffer[..count]);
     }
-    if reader.limit() == 0 {
+    if reader.limit() == 0 || max_size + 1 - reader.limit() != metadata.len() {
         return Ok(false);
     }
     Ok(hex::encode(hasher.finalize()) == expected_hash)
@@ -339,6 +371,52 @@ mod download_validation_tests {
         tokio::fs::write(&path, b"xyz").await.unwrap();
         assert!(!cached_file_matches(&path, hash, None, 3).await.unwrap());
         tokio::fs::remove_file(path).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rolling_queue_refills_before_slowest_request_finishes() {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let mut gate = Some(receive);
+        let mut release = Some(send);
+        let requests = (0..=MAX_CONCURRENT).map(|i| {
+            let wait = if i == 0 { gate.take() } else { None };
+            async move {
+                if let Some(wait) = wait {
+                    wait.await?;
+                }
+                Ok(i)
+            }
+        });
+        let mut done = Vec::new();
+        let run = run_downloads(requests, |i| {
+            done.push(i);
+            if i == MAX_CONCURRENT {
+                release.take().unwrap().send(()).unwrap();
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(3), run)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.len(), MAX_CONCURRENT + 1);
+        assert_eq!(done.last(), Some(&0));
+    }
+
+    #[tokio::test]
+    async fn failure_drains_active_writes_and_stops_admission() {
+        let finished = std::sync::atomic::AtomicUsize::new(0);
+        let counter = &finished;
+        let requests = (0..100).map(|i| async move {
+            if i == 0 {
+                bail!("first transfer failed");
+            }
+            tokio::task::yield_now().await;
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        });
+        assert!(run_downloads(requests, |_| {}).await.is_err());
+        let count = finished.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(count, MAX_CONCURRENT - 1);
     }
 
     #[test]

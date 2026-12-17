@@ -155,7 +155,7 @@ public class BlossomClient implements ClientModInitializer {
                 int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
                 long now = System.nanoTime();
                 HudLayout.prepare(w, h);
-                Telemetry.beginFrame(client, now);
+                Telemetry.beginFrame(client, now, w);
                 if (scale != 1) ctx.pose().pushMatrix().scale(scale, scale);
                 try {
                     if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
