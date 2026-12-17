@@ -1,5 +1,6 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.HudLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -13,10 +14,10 @@ public class KeystrokesHud {
     private static final int KEY_SIZE = 18;
     private static final int KEY_GAP  = 2;
     private static final int PADDING  = 10;
-    private static final int COLOR_ACTIVE   = 0xCCAA88FF;
-    private static final int COLOR_INACTIVE = 0x66FFFFFF;
+    private static final int COLOR_ACTIVE   = 0xFF555555;
+    private static final int COLOR_INACTIVE = 0xED111111;
     private static final int COLOR_TEXT_ON  = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_OFF = 0xAAFFFFFF;
+    private static final int COLOR_TEXT_OFF = 0xFFEEEEEE;
 
     public KeystrokesHud(boolean enabled) { this.enabled = enabled; }
 
@@ -32,8 +33,8 @@ public class KeystrokesHud {
         int screenW = ctx.guiWidth();
         int screenH = ctx.guiHeight();
         int step    = KEY_SIZE + KEY_GAP;
-        int baseX   = screenW - PADDING - KEY_SIZE * 3 - KEY_GAP * 2;
-        int baseY   = screenH - PADDING - KEY_SIZE * 3 - KEY_GAP * 2;
+        int baseX   = HudLayout.left(4, screenW);
+        int baseY   = HudLayout.top(4, screenH);
 
         boolean w   = client.options.keyUp.isDown();
         boolean s   = client.options.keyDown.isDown();

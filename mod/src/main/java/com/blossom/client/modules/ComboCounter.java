@@ -40,12 +40,7 @@ public class ComboCounter {
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled || combo < 2) return y;
         Font font = Minecraft.getInstance().font;
-        int color = combo < 5 ? 0xFFFFFF : combo < 10 ? 0xFFD700 : combo < 20 ? 0xFF8C00 : 0xFF3030;
-        ctx.text(font, String.format("§7Combo §r%d§7x", combo), x, y, color, true);
-        if (bestCombo > 1) {
-            ctx.text(font, String.format("§8Best: %dx", bestCombo), x, y + font.lineHeight + 1, 0x888888, true);
-            return y + font.lineHeight * 2 + 4;
-        }
-        return y + font.lineHeight + 2;
+        int next = HudLine.draw(ctx, font, "Combo  " + combo + "x", x, y);
+        return bestCombo > 1 ? HudLine.draw(ctx, font, "Best  " + bestCombo + "x", x, next) : next;
     }
 }

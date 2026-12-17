@@ -29,15 +29,15 @@ export async function renderInstancesPage() {
 
   container.innerHTML = `
     <div class="page-header">
-      <h1 class="page-title">Instances</h1>
-      <div class="page-subtitle">Manage your Minecraft instances</div>
+      <h1 class="page-title">Profiles</h1>
+      <div class="page-subtitle">Manage your Minecraft profiles</div>
     </div>
 
     <div class="instance-grid" id="instance-grid">
       ${instances.map(inst => renderInstanceCard(inst)).join('')}
       <div class="btn-new-instance" id="btn-new-instance">
         <span class="plus-icon">+</span>
-        <span>New Instance</span>
+        <span>New profile</span>
       </div>
     </div>
   `;
@@ -68,7 +68,7 @@ export async function renderInstancesPage() {
 
 function renderInstanceCard(inst: Instance) {
   const loaderClass = inst.loader.toLowerCase();
-  const modCount    = Object.values(inst.mods).filter(Boolean).length;
+  const modCount    = inst.custom_mods?.length ?? 0;
 
   return `
     <div class="instance-card">
@@ -80,7 +80,7 @@ function renderInstanceCard(inst: Instance) {
         </div>
       </div>
       <div class="instance-card-body">
-        <div class="instance-stat">${inst.memory_mb} MB RAM &nbsp;·&nbsp; ${modCount} modules</div>
+        <div class="instance-stat">${inst.memory_mb} MB RAM &nbsp;·&nbsp; ${modCount} custom mods</div>
         <div class="instance-actions">
           <button class="btn btn-secondary" id="inst-edit-${inst.id}">Edit</button>
           <button class="btn btn-danger"    id="inst-delete-${inst.id}">Delete</button>
@@ -90,24 +90,36 @@ function renderInstanceCard(inst: Instance) {
   `;
 }
 
-function openInstanceModal(existing: Instance | null) {
+export async function editFromHome(existing: Instance | null, onSaved: (id: string) => void) {
+  if (!versions?.versions.length) {
+    try { versions = await invoke<VersionManifest>('cmd_get_versions'); }
+    catch { showToast('Versions unavailable. Check your connection and retry.', 'error'); return; }
+  }
+  try { systemRamMb = await invoke<number>('cmd_get_system_ram'); } catch { /* use initial limit */ }
+  if (!versions?.versions.length) { showToast('No versions available. Retry later.', 'error'); return; }
+  openInstanceModal(existing, onSaved);
+}
+
+function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => void) {
   const versionOptions = (versions?.versions ?? [])
     .filter(v => v.type === 'release')
-    .slice(0, 40)
+    .filter((v, index) => index < 40 || v.id === existing?.version)
     .map(v => `<option value="${v.id}" ${existing?.version === v.id ? 'selected' : ''}>${v.id}</option>`)
     .join('');
 
+  const currentOption = existing && !(versions?.versions ?? []).some(v => v.type === 'release' && v.id === existing.version)
+    ? new Option(existing.version, existing.version, true, true) : null;
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
     <div class="modal" style="width:520px">
-      <div class="modal-title">${existing ? 'Edit Instance' : 'New Instance'}</div>
-      <div class="modal-subtitle">Configure your instance settings</div>
+      <div class="modal-title">${existing ? 'Edit profile' : 'New profile'}</div>
+      <div class="modal-subtitle">Choose a version, loader and memory limit</div>
 
       <div class="form-group">
-        <label class="form-label">Instance Name</label>
+        <label class="form-label">Profile name</label>
         <input class="input-field" id="inst-name" type="text" placeholder="My Instance"
-          value="${existing?.name ?? ''}" />
+          value="${(existing?.name ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" />
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
@@ -151,6 +163,7 @@ function openInstanceModal(existing: Instance | null) {
     </div>
   `;
 
+  if (currentOption) overlay.querySelector<HTMLSelectElement>('#inst-version')?.add(currentOption, 0);
   document.body.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add('open'));
 
@@ -213,7 +226,8 @@ function openInstanceModal(existing: Instance | null) {
       }
       await reloadConfig();
       close();
-      renderInstancesPage();
+      if (onSaved) onSaved(instance.id);
+      else renderInstancesPage();
     } catch (err: any) {
       showToast('Failed: ' + err, 'error');
     }

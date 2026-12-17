@@ -7,6 +7,10 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 public class FpsTpsDisplay {
 
     private boolean enabled;
+    private boolean available, cachedAvailable;
+    private int cachedFps = -1;
+    private double cachedTps = -1;
+    private String label = "";
     private long    lastTimePacket = 0;
     private double  smoothedTps    = 20.0;
     private static final double ALPHA = 0.2;
@@ -18,16 +22,22 @@ public class FpsTpsDisplay {
 
     public void recordTimeUpdate() {
         long now = System.currentTimeMillis();
-        if (lastTimePacket != 0) {
+        if (lastTimePacket != 0 && now > lastTimePacket && now - lastTimePacket <= 5000) {
             long delta = now - lastTimePacket;
             double rawTps = Math.min(20.0, 20000.0 / delta);
-            smoothedTps = ALPHA * rawTps + (1 - ALPHA) * smoothedTps;
+            smoothedTps = available ? ALPHA * rawTps + (1 - ALPHA) * smoothedTps : rawTps;
+            available = true;
+        } else {
+            available = false;
         }
         lastTimePacket = now;
     }
 
     public void tick(Minecraft client) {
-        if (System.currentTimeMillis() - lastTimePacket > 5000) smoothedTps = 20.0;
+        if (client.level == null || System.currentTimeMillis() - lastTimePacket > 5000) {
+            available = false;
+            lastTimePacket = 0;
+        }
     }
 
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
@@ -35,9 +45,13 @@ public class FpsTpsDisplay {
         Minecraft client = Minecraft.getInstance();
         Font font = client.font;
         int fps = client.getFps();
-        String fpsColor = fps >= 60 ? "§a" : fps >= 30 ? "§e" : "§c";
-        String tpsColor = smoothedTps >= 18 ? "§a" : smoothedTps >= 10 ? "§e" : "§c";
-        ctx.text(font, String.format("§7FPS %s%d  §7TPS %s%.1f", fpsColor, fps, tpsColor, smoothedTps), x, y, 0xFFFFFF, true);
-        return y + font.lineHeight + 2;
+        if (fps != cachedFps || cachedTps != smoothedTps || available != cachedAvailable) {
+            cachedFps = fps;
+            cachedTps = smoothedTps;
+            cachedAvailable = available;
+            String value = available ? String.format("%.1f", smoothedTps) : "n/a";
+            label = "FPS  " + fps + "    TPS  " + value;
+        }
+        return HudLine.draw(ctx, font, label, x, y);
     }
 }

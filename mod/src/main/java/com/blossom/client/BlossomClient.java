@@ -41,6 +41,9 @@ public class BlossomClient implements ClientModInitializer {
         LOGGER.info("[Blossom] Initializing...");
 
         config = BlossomConfig.load();
+        HudLayout.load(config);
+        KeyMapping menu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.perch.modules", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
 
         kbFreeCamera = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.freecamera", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F5, KeyMapping.Category.MISC));
@@ -59,6 +62,10 @@ public class BlossomClient implements ClientModInitializer {
         capeManager   = new CapeManager();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (menu.consumeClick()) {
+                if (client.screen == null && client.player != null)
+                    client.setScreen(new com.blossom.client.gui.BlossomMenuScreen());
+            }
             if (kbFreeCamera.consumeClick()) freeCamera.toggle();
             if (kbFullbright.consumeClick()) fullbright.toggle();
             if (kbComboReset.consumeClick()) comboCounter.reset();
@@ -74,12 +81,13 @@ public class BlossomClient implements ClientModInitializer {
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
                 if (client.options.hideGui) return;
-                int y = 2;
-                if (config.fpsTpsDisplay) y = fpsTpsDisplay.render(ctx, 2, y);
-                if (config.cpsCounter)    y = cpsCounter.render(ctx, 2, y);
+                if (client.screen instanceof com.blossom.client.gui.HudEditorScreen) return;
+                int w = ctx.guiWidth(), h = ctx.guiHeight();
+                if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
+                if (config.cpsCounter) cpsCounter.render(ctx, HudLayout.left(1, w), HudLayout.top(1, h));
                 if (config.comboCounter && comboCounter.getCombo() > 1)
-                                          y = comboCounter.render(ctx, 2, y);
-                if (config.reachDisplay)  y = reachDisplay.render(ctx, 2, y);
+                    comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
+                if (config.reachDisplay) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
                 if (config.keystrokesHud) keystrokesHud.render(ctx, client);
             }
         );
