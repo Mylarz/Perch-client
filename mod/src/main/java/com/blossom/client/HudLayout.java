@@ -47,9 +47,11 @@ public final class HudLayout {
     private static final float[] SCALE = {1, .75f, 1.25f, 1.5f};
     private static final String[][] CHOICES = {
         {"White", "Lilac", "Mint", "Gold"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
-        {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"}
+        {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"},
+        {"On", "Small", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}
     };
-    private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space"};
+    private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space",
+        "scoreboard", "boss", "effects", "titles", "heldTip"};
     private static final int[] style = new int[STYLE.length];
     private static int revision;
     public static int revision() { return revision; }
@@ -60,6 +62,11 @@ public final class HudLayout {
     public static int crosshair() { return style[3]; }
     public static boolean mouse() { return style[5] == 0; }
     public static boolean space() { return style[6] == 0; }
+    public static int scoreboard() { return style[7]; }
+    public static boolean bossBar() { return style[8] == 0; }
+    public static boolean vanillaEffects() { return style[9] == 0; }
+    public static boolean titles() { return style[10] == 0; }
+    public static boolean heldTip() { return style[11] == 0; }
     public static int snap(int v) {
         int grid = style[4] * 4;
         return grid == 0 ? v : Math.round((float)v / grid) * grid;
@@ -67,7 +74,10 @@ public final class HudLayout {
     public static String choice(int i) { return CHOICES[i][style[i]]; }
     public static void cycle(int i) { style[i] = (style[i] + 1) % CHOICES[i].length; revision++; }
     public static boolean enabled(int i) { return visible[i]; }
-    public static void toggle(int i) { visible[i] = !visible[i]; revision++; }
+    public static void toggle(int i) {
+        visible[i] = !visible[i];
+        revision++;
+    }
     public static boolean editable(int i) { return i < EXTRA || enabled(i); }
 
     public static void load(BlossomConfig config) {
@@ -139,18 +149,63 @@ public final class HudLayout {
     private static int position(int units, int space, int fallback) {
         return Math.clamp(units < 0 ? fallback : Math.round(units * space / 10000f), 0, Math.max(space, 0));
     }
+    private static int layoutWidth = -1, layoutHeight, layoutRevision;
+    private static final int[] autoX = new int[COUNT], autoY = new int[COUNT];
+
+    // Pack unset widgets along the edges once per layout change. Keep the hotbar and aim clear.
+    public static void prepare(int w, int h) {
+        if (layoutWidth == w && layoutHeight == h && layoutRevision == revision) return;
+        layoutWidth = w;
+        layoutHeight = h;
+        layoutRevision = revision;
+        boolean[] placed = new boolean[COUNT];
+        for (int i = 0; i < COUNT; i++) {
+            if (!editable(i)) continue;
+            if (x[i] >= 0 && y[i] >= 0) {
+                autoX[i] = position(x[i], w - WIDTH[i], 0);
+                autoY[i] = position(y[i], h - HEIGHT[i], 0);
+                placed[i] = true;
+            }
+        }
+        for (int i = 0; i < COUNT; i++) {
+            if (!editable(i) || placed[i]) continue;
+            int width = WIDTH[i], height = HEIGHT[i];
+            boolean right = i == 4 || i >= 13 && i < 21;
+            autoX[i] = right ? w - width - 6 : 6;
+            autoY[i] = 6;
+            find: for (int inset = 6; inset <= w / 2; inset += 16) {
+                for (int side = 0; side < 2; side++) {
+                    int px = (right == (side == 0)) ? w - inset - width : inset;
+                    if (px < 0 || px + width > w) continue;
+                    int py = 6;
+                    while (py + height <= h - 4) {
+                        int next = py;
+                        if (px < w / 2 + 12 && px + width > w / 2 - 12 &&
+                            py < h / 2 + 12 && py + height > h / 2 - 12) next = h / 2 + 12;
+                        if (py + height > h - 54 && px < w / 2 + 105 && px + width > w / 2 - 105) break;
+                        for (int j = 0; j < COUNT; j++) {
+                            if (!placed[j] || px >= autoX[j] + WIDTH[j] + 2 || px + width + 2 <= autoX[j]) continue;
+                            if (py < autoY[j] + HEIGHT[j] + 2 && py + height + 2 > autoY[j])
+                                next = Math.max(next, autoY[j] + HEIGHT[j] + 2);
+                        }
+                        if (py == next) {
+                            autoX[i] = px;
+                            autoY[i] = py;
+                            break find;
+                        }
+                        py = next;
+                    }
+                }
+            }
+            placed[i] = true;
+        }
+    }
+
     public static int left(int i, int w) {
-        return position(x[i], w - WIDTH[i], i >= 21 ? (w - WIDTH[i]) / 2 : i == 4 || i >= 13 ? w - WIDTH[i] - 6 : 6);
+        return position(x[i], w - WIDTH[i], autoX[i]);
     }
     public static int top(int i, int h) {
-        return position(y[i], h - HEIGHT[i], switch (i) {
-            case 0 -> 6; case 1 -> 22; case 2 -> 38; case 3 -> 68; case 4 -> h - 82;
-            case 21 -> h - 118;
-            case 22 -> h - 142;
-            case 23 -> 5;
-            case 34 -> h - 182;
-            default -> i >= 24 ? 80 + (i - 24) * 15 : i < 13 ? 98 + (i - EXTRA) * 15 : 6 + (i - 13) * 15;
-        });
+        return position(y[i], h - HEIGHT[i], autoY[i]);
     }
     private static int normalize(int v, int space) {
         return Math.clamp(Math.round(v * 10000f / Math.max(1, space)), 0, 10000);
@@ -159,5 +214,5 @@ public final class HudLayout {
         x[i] = normalize(px, w - WIDTH[i]);
         y[i] = normalize(py, h - HEIGHT[i]);
     }
-    public static void reset(int i) { x[i] = y[i] = -1; }
+    public static void reset(int i) { x[i] = y[i] = -1; layoutWidth = -1; }
 }

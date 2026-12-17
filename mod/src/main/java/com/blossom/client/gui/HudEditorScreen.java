@@ -25,6 +25,7 @@ public final class HudEditorScreen extends Screen {
             g.centeredText(font, Component.literal("Drag or use arrows   /   Tab to cycle"), width / 2, middle - 11, 0xFFF7F7F7);
             g.centeredText(font, Component.literal("R resets selected   /   Esc saves"), width / 2, middle + 2, 0xFFFAFAFA);
         }
+        HudLayout.prepare(viewWidth(), viewHeight());
         float scale = HudLayout.scale();
         g.pose().pushMatrix().scale(scale, scale);
         for (int n = 1; n <= HudLayout.COUNT; n++) {

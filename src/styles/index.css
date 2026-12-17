@@ -2097,3 +2097,24 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
   .flight button, .profile-picker { padding-inline: 8px; }
   .profile-picker small { font-size: 12px; }
 }
+
+#page-mods .tab-bar { flex-wrap: wrap; }
+#tab-performance { max-width: 760px; }
+#tab-performance p { color: #bcbcc9; font-size: 14px; line-height: 1.6; margin: 18px 0; }
+#tab-performance label {
+  display: grid;
+  grid-template-columns: 20px minmax(160px, 1fr) 2fr;
+  align-items: center;
+  padding: 18px 6px;
+  border-top: 1px solid #ffffff17;
+  gap: 12px;
+  cursor: pointer;
+}
+#tab-performance label:hover { background: #ffffff06; }
+#tab-performance input { width: 17px; height: 17px; accent-color: #c4baff; }
+#tab-performance label span { font-size: 13px; color: #aaaaba; }
+#tab-performance button { margin-top: 10px; }
+@media (max-width: 600px) {
+  #tab-performance label { grid-template-columns: 20px 1fr; gap: 6px 12px; }
+  #tab-performance label span { grid-column: 2; }
+}

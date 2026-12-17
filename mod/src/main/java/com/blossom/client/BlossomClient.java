@@ -90,6 +90,32 @@ public class BlossomClient implements ClientModInitializer {
             fpsTpsDisplay.tick(client);
         });
 
+        HudElementRegistry.replaceElement(VanillaHudElements.SCOREBOARD, vanilla -> (g, delta) -> {
+            int mode = HudLayout.scoreboard();
+            if (mode == 2) return;
+            if (mode == 0) {
+                vanilla.extractRenderState(g, delta);
+                return;
+            }
+            g.pose().pushMatrix().translate(g.guiWidth() * .25f, g.guiHeight() * .125f).scale(.75f, .75f);
+            try {
+                vanilla.extractRenderState(g, delta);
+            } finally {
+                g.pose().popMatrix();
+            }
+        });
+        HudElementRegistry.replaceElement(VanillaHudElements.BOSS_BAR, vanilla -> (g, delta) -> {
+            if (HudLayout.bossBar()) vanilla.extractRenderState(g, delta);
+        });
+        HudElementRegistry.replaceElement(VanillaHudElements.MOB_EFFECTS, vanilla -> (g, delta) -> {
+            if (HudLayout.vanillaEffects()) vanilla.extractRenderState(g, delta);
+        });
+        HudElementRegistry.replaceElement(VanillaHudElements.TITLE_AND_SUBTITLE, vanilla -> (g, delta) -> {
+            if (HudLayout.titles()) vanilla.extractRenderState(g, delta);
+        });
+        HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, vanilla -> (g, delta) -> {
+            if (HudLayout.heldTip()) vanilla.extractRenderState(g, delta);
+        });
         HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (g, delta) -> {
             Minecraft mc = Minecraft.getInstance();
             int style = HudLayout.crosshair();
@@ -125,6 +151,7 @@ public class BlossomClient implements ClientModInitializer {
                 float scale = HudLayout.scale();
                 int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
                 long now = System.nanoTime();
+                HudLayout.prepare(w, h);
                 Telemetry.beginFrame(client, now);
                 if (scale != 1) ctx.pose().pushMatrix().scale(scale, scale);
                 try {

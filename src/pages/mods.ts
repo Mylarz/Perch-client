@@ -27,7 +27,7 @@ const KEYBIND_META: Record<keyof KeybindConfig, { name: string }> = {
 // ── State ──────────────────────────────────────────────────────────────────────
 
 let selectedInstanceId: string | null = null;
-let activeTab: 'modules' | 'browse' | 'installed' = 'modules';
+let activeTab: 'modules' | 'browse' | 'installed' | 'performance' = 'modules';
 let searchQuery  = '';
 let installingMods = new Set<string>();
 
@@ -72,9 +72,9 @@ export async function renderModsPage() {
       </div>
 
       <div class="tab-bar">
-        ${(['modules', 'browse', 'installed'] as const).map(t => `
+        ${(['modules', 'browse', 'installed', 'performance'] as const).map(t => `
           <button class="tab-btn ${activeTab === t ? 'active' : ''}" data-tab="${t}">
-            ${t === 'modules' ? 'Modules' : t === 'browse' ? 'Browse' : 'Installed'}
+            ${t === 'modules' ? 'Modules' : t === 'browse' ? 'Browse' : t === 'performance' ? 'Performance' : 'Installed'}
           </button>`).join('')}
       </div>
 
@@ -82,6 +82,7 @@ export async function renderModsPage() {
     </div>
 
     <!-- Tab panels -->
+    <div id="tab-performance"></div>
     <div id="tab-modules"   style="display:${activeTab === 'modules'   ? 'block' : 'none'}"></div>
     <div id="tab-browse"    style="display:${activeTab === 'browse'    ? 'block' : 'none'}"></div>
     <div id="tab-installed" style="display:${activeTab === 'installed' ? 'block' : 'none'}"></div>
@@ -122,6 +123,7 @@ export async function renderModsPage() {
   }
   if (activeTab === 'browse')    renderBrowseTab(inst);
   if (activeTab === 'installed') renderInstalledTab(inst);
+  if (activeTab === 'performance') renderPerformance(inst);
 
 }
 
@@ -495,8 +497,11 @@ async function compatible(inst: Instance, project: string) {
     .sort((a,b) => Date.parse(b.date_published) - Date.parse(a.date_published));
 }
 
-async function resolvePlan(inst: Instance, project: string, root: Build): Promise<Plan> {
-  const plan: Plan = new Map();
+async function resolvePlan(inst: Instance, project: string, root: Build, plan: Plan = new Map()): Promise<Plan> {
+  if (plan.has(project)) {
+    if (plan.get(project)?.id !== root.id) throw new Error('Conflicting versions for ' + project);
+    return plan;
+  }
   async function visit(id: string, build: Build) {
     if (plan.size >= 24) throw new Error('Too many dependencies. Review this project manually.');
     plan.set(id, build);
@@ -532,9 +537,13 @@ async function resolvePlan(inst: Instance, project: string, root: Build): Promis
 
 async function applyPlan(inst: Instance, project: string, build: Build) {
   const plan = await resolvePlan(inst, project, build);
+  return installPlan(inst, plan, false);
+}
+
+async function installPlan(inst: Instance, plan: Plan, review: boolean) {
   const old = inst.custom_mods.filter(p => plan.has(receipt(p)?.project ?? ''));
   const names = Array.from(plan.values(), b => primary(b).filename);
-  if ((plan.size > 1 || old.length) && !confirm('Install and enable in ' + inst.name +
+  if ((review || plan.size > 1 || old.length) && !confirm('Install and enable in ' + inst.name +
       ' replacing matching versions?\n' + names.join('\n'))) return false;
   const results = new Map<string, Receipt>();
   for (const [id, version] of plan) {
@@ -620,4 +629,89 @@ function renderInstalledTab(inst: Instance) {
     panel.append(row);
   }
   if (!inst.custom_mods?.length) panel.append(action('Browse mods', () => { activeTab='browse'; renderModsPage(); }));
+}
+
+const performanceMods = [
+  { id: 'AANobbMI', name: 'Sodium', purpose: 'Chunk rendering', recommended: true },
+  { id: 'gvQqBUqZ', name: 'Lithium', purpose: 'Game logic and integrated server ticks', recommended: true },
+  { id: 'uXXizFIs', name: 'FerriteCore', purpose: 'Memory use', recommended: true },
+  { id: '5ZwdcRci', name: 'ImmediatelyFast', purpose: 'HUD and immediate rendering', recommended: false },
+  { id: 'NNAgCjsB', name: 'Entity Culling', purpose: 'Skip hidden entities and block entities', recommended: false },
+];
+
+async function performancePlan(inst: Instance, projects: string[]): Promise<Plan> {
+  if (inst.loader !== 'Fabric') throw new Error('Choose a Fabric profile.');
+  const selected = performanceMods.filter(mod => projects.includes(mod.id));
+  if (!selected.length) throw new Error('Select at least one mod.');
+  const roots = await Promise.all(selected.map(async mod => {
+    const versions = await compatible(inst, mod.id);
+    const build = versions.find(v => v.version_type === 'release');
+    if (!build) throw new Error('No stable ' + mod.name + ' build for ' + inst.version + '. Deselect it to continue.');
+    return [mod.id, build] as const;
+  }));
+  const plan: Plan = new Map();
+  for (const [id, root] of roots) {
+    await resolvePlan(inst, id, root, plan);
+  }
+  for (const path of inst.custom_mods) {
+    if (receipt(path) || inst.disabled_mods?.includes(path)) continue;
+    const name = (path.split(/[\\/]/).pop() || '').toLowerCase().replace(/[-_ ]/g, '');
+    const match = performanceMods.find(mod => plan.has(mod.id) &&
+      name.startsWith(mod.name.toLowerCase().replace(/ /g, '')));
+    if (match) throw new Error('Local ' + match.name + ' JAR detected. Deselect it or remove the local copy first.');
+  }
+  return plan;
+}
+
+function renderPerformance(inst: Instance) {
+  const panel = document.getElementById('tab-performance')!;
+  if (inst.loader !== 'Fabric') {
+    panel.textContent = 'Select a Fabric profile to use performance mods.';
+    return;
+  }
+  const header = document.createElement('p');
+  header.textContent = 'Choose optional Modrinth mods for ' + inst.name + ' · Fabric ' + inst.version +
+    '. Review the compatible releases before installing. Changes apply on the next launch.';
+  panel.append(header);
+  const checks = performanceMods.map(mod => {
+    const row = document.createElement('label');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.value = mod.id;
+    const installed = inst.custom_mods.find(path => receipt(path)?.project === mod.id);
+    check.checked = mod.recommended && !installed;
+    const name = document.createElement('strong');
+    name.textContent = mod.name;
+    const purpose = document.createElement('span');
+    purpose.textContent = installed ? (inst.disabled_mods?.includes(installed) ? 'Disabled' : 'Installed') +
+      ' · ' + mod.purpose : mod.purpose;
+    row.append(check, name, purpose);
+    panel.append(row);
+    return check;
+  });
+  const result = document.createElement('p');
+  result.setAttribute('role', 'status');
+  const review = action('Review selection', async () => {
+    review.disabled = true;
+    checks.forEach(c => c.disabled = true);
+    result.textContent = 'Checking stable releases and dependencies…';
+    try {
+      const plan = await performancePlan(inst, checks.filter(c => c.checked).map(c => c.value));
+      if (!panel.isConnected || !panel.closest('.page.active')) return;
+      result.textContent = 'Review the file list to continue.';
+      if (!await installPlan(inst, plan, true)) {
+        result.textContent = 'Cancelled. Your profile is unchanged.';
+        return;
+      }
+      showToast('Performance mods ready for the next launch.', 'success');
+      if (panel.isConnected) await renderModsPage();
+    } catch (e) {
+      result.textContent = String(e);
+    } finally {
+      review.disabled = false;
+      checks.forEach(c => c.disabled = false);
+    }
+  });
+  review.classList.add('download');
+  panel.append(review, result);
 }

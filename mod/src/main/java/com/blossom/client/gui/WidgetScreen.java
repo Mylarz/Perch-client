@@ -6,7 +6,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 public final class WidgetScreen extends Screen {
-    private static final String[] STYLES = {"Text", "Panel", "Scale", "Crosshair", "Snap", "Mouse keys", "Space key"};
+    private static final String[] STYLES = {"Text", "Panel", "Scale", "Crosshair", "Snap", "Mouse keys", "Space key",
+        "Scoreboard", "Boss bar", "Effect icons", "Titles", "Item tooltip"};
     private final int page;
 
     public WidgetScreen() { this(0); }

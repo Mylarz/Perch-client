@@ -143,11 +143,15 @@ The checklist below tracks the integration branch for PR #31. Earlier audits des
 
 ### Phase 3. In-game HUD
 
-- [x] Add persistent drag and keyboard positioning for 21 elements. Save normalized positions under config/perch-hud.properties.
+- [x] Add persistent drag and keyboard positioning for 37 elements. Save normalized positions under config/perch-hud.properties.
 - [x] Add coordinates, direction, speed, health, hunger, saturation, tool durability, armor durability, movement state, chunk, rotation, XP level, ping, local clock, session duration and JVM heap usage. These 16 additions default to off.
 - [x] Cache labels, sample telemetry on ticks and time mouse indicators independently of render rate.
 - [ ] Verify all widgets, capes and bindings in Fabric 26.1.2. Test resolution changes, F1, respawns, server changes and disconnects.
-- [ ] Evaluate potion timers, configurable crosshairs, inventory preview, waypoint management, HUD presets and accessible color controls.
+- [x] Add 27-slot inventory, equipment, potion timers, biome, dimension, server name, player count, arrows, totems, pearls, fireworks, offhand, 1% low and P99, frame graph, weather and portal conversions.
+- [x] Add HUD scaling and placement, grid snapping, palette and background controls, scoreboard size, vanilla layer switches and crosshair choices.
+- [x] Add a Fabric performance selection under Mods, using stable matching releases from Modrinth and explicit installation review.
+- [x] Avoid measuring unchanged text each frame and skip disabled telemetry. A synthetic counting-font test drew 16 labels across 1,440 frames at a simulated 144 Hz. Four labels changed every 36 frames. Width calls fell from 23,040 to 220. This measures calls only.
+- [ ] Verify remaining differences from NoRisk with a version-specific module list. Public UI references do not establish exhaustive coverage. Evaluate waypoint management, HUD presets and per-widget overrides.
 
 ### Phase 4. Distribution
 

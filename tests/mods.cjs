@@ -50,6 +50,27 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await assert.rejects(ctx.resolvePlan(b,'root',build('bad',['missing'])),/No compatible/)
  root.dependencies[1].version_id='different'
  await assert.rejects(ctx.resolvePlan(b,'root',root),/Conflicting/)
+ const sodium='AANobbMI', lithium='gvQqBUqZ'
+ catalog[sodium]=[{...build('preview'),version_type:'beta'},build('render',['shared'])]
+ catalog[lithium]=[build('logic',['shared'])]
+ catalog.shared=[build('shared1')]
+ const plan=await ctx.performancePlan(b,[sodium,lithium])
+ assert.deepEqual([...plan.keys()],[sodium,'shared',lithium])
+ await assert.rejects(ctx.performancePlan({...b,loader:'Vanilla'},[sodium]),/Fabric/)
+ await assert.rejects(ctx.performancePlan({...b,custom_mods:['C:/mods/sodium-fabric.jar']},[sodium]),/Local Sodium/)
+ await assert.rejects(ctx.performancePlan(b,['uXXizFIs']),/No stable/)
+ const before=JSON.stringify(profiles)
+ ctx.confirm=()=>false
+ assert.equal(await ctx.installPlan(b,plan,true),false)
+ assert.equal(JSON.stringify(profiles),before)
+ ctx.confirm=()=>true
+ failed=true
+ await assert.rejects(ctx.installPlan(b,plan,true),/offline/)
+ assert.equal(JSON.stringify(profiles),before)
+ failed=false
+ catalog[lithium][0].dependencies.push({dependency_type:'incompatible',project_id:sodium})
+ await assert.rejects(ctx.performancePlan(b,[sodium,lithium]),/Incompatible/)
+ console.log('Performance selections, dependencies, conflict, cancel and failed download passed')
  profiles[0].version='1.21.4'
  await assert.rejects(installFile(a,f('old')),/Profile changed/)
  console.log('Profile routing, concurrent changes, retry, metadata and stale version checks passed')

@@ -12,6 +12,21 @@ Perch is an independent Windows launcher for Minecraft Java Edition. The bundled
 
 Duplicate copies settings and mod references into a new profile with its own directory. Worlds stay in the original directory. Perch preserves manual JARs. If a previous launcher copied a JAR with the original name into mods, move that copy to a backup outside mods before enabling its managed replacement. Disabled copies go to perch-disabled. Check local mods for duplicate dependencies before adding a Modrinth package.
 
+## In-game performance
+
+Open Mods, choose a Fabric profile and select Performance. Sodium, Lithium and FerriteCore are preselected for a fresh profile. ImmediatelyFast and Entity Culling are optional. Review selection checks stable releases for the selected Minecraft version and loader, then lists required files before installation. Perch downloads from Modrinth after confirmation. No performance mods are bundled. Disable a mod under Installed and restart to compare. For a profile with shaders or a custom renderer, check compatibility before changing renderers.
+
+Use Right Shift, More HUD widgets, More to switch on the 1% low and frame time displays. The sample window holds up to 1,024 HUD frame intervals. The 1% low value is the reciprocal of the mean of the slowest 1% of those intervals. P99 shows the 99th percentile interval in milliseconds. Samples start after 100 intervals and refresh once per second. Menus reset the window. The optional graph shows the most recent 64 frames and highlights intervals longer than 16.7 ms.
+
+For comparisons use the same world, camera path, render distance, simulation distance, resource packs, frame limit and graphics settings. Let chunks finish loading first. Compare three runs of the same route before and after each change. These HUD intervals include game and rendering stalls. They are not independent GPU timings.
+
+## HUD controls
+
+- Basics and More contain the optional widgets. Equipment shows hands and armor. Inventory shows the 27 storage slots. Potion timers show up to five effects. The portal readout converts Overworld and Nether coordinates, including negative positions.
+- Style controls scale, panel opacity, text palette, crosshair, grid snap, mouse keys, jump indicator, scoreboard, boss bars, effect icons, titles and held-item tooltips. A custom crosshair replaces the vanilla crosshair layer including its attack indicator. Vanilla is the default.
+- Unplaced widgets use available edge space. Reset a widget with R. Use the smaller scale or disable widgets if the viewport is too small. Layouts are stored per game directory in config/perch-hud.properties.
+- Server name, coordinates and inventory are optional and visible to viewers when streaming. They start disabled.
+
 ## Development
 
 Use Node 24, Java 25, Gradle 9.4.1, Rust stable and the Windows Tauri toolchain. Run the following from the repository root.
