@@ -14,7 +14,7 @@ export async function renderSettingsPage() {
     discord_app_id: '',
   };
   const javaPath = appConfig?.java_path ?? '';
-  const accounts = appConfig?.accounts ?? [];
+
 
   container.innerHTML = `
     <div class="page-header">
@@ -53,7 +53,7 @@ export async function renderSettingsPage() {
               <div class="settings-row-sub">Hide launcher to tray when the game starts</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="setting-close">
+              <input type="checkbox" id="setting-close" aria-label="Minimize on launch">
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -64,7 +64,7 @@ export async function renderSettingsPage() {
               <div class="settings-row-sub">Show current Minecraft session in your Discord status, works instantly, no setup needed</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" id="setting-discord">
+              <input type="checkbox" id="setting-discord" aria-label="Discord Rich Presence">
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -92,49 +92,7 @@ export async function renderSettingsPage() {
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;
   (document.getElementById('setting-discord') as HTMLInputElement).checked = settings.discord_rpc;
 
-  const accountList = document.getElementById('account-list')!;
-  if (accounts.length === 0) {
-    const empty = document.createElement('div');
-    empty.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--text-muted);padding:8px 0';
-    empty.textContent = 'No accounts. Use the sidebar login button.';
-    accountList.appendChild(empty);
-  } else {
-    for (const account of accounts) {
-      const item = document.createElement('div');
-      item.className = 'account-list-item';
-
-      const avatar = document.createElement('div');
-      avatar.className = 'account-list-avatar';
-      avatar.textContent = account.username.charAt(0).toUpperCase() || '?';
-
-      const details = document.createElement('div');
-      details.style.cssText = 'flex:1;min-width:0';
-      const username = document.createElement('div');
-      username.style.cssText = 'font-weight:600;font-size:13px';
-      username.textContent = account.username;
-      const uuid = document.createElement('div');
-      uuid.style.cssText = 'font-family:var(--font-mono);font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-      uuid.textContent = account.uuid;
-      details.append(username, uuid);
-
-      const remove = document.createElement('button');
-      remove.className = 'btn btn-danger';
-      remove.textContent = 'Remove';
-      remove.addEventListener('click', async () => {
-        try {
-          await invoke('cmd_remove_account', { uuid: account.uuid });
-          await reloadConfig();
-          renderSettingsPage();
-          showToast('Account removed', 'info');
-        } catch (error) {
-          showToast('Remove failed: ' + error, 'error');
-        }
-      });
-
-      item.append(avatar, details, remove);
-      accountList.appendChild(item);
-    }
-  }
+  refreshAccounts();
 
   document.getElementById('btn-detect-java')?.addEventListener('click', async () => {
     const button = document.getElementById('btn-detect-java') as HTMLButtonElement;
@@ -143,6 +101,7 @@ export async function renderSettingsPage() {
 
     try {
       const installs = await invoke<Array<{ path: string; version: string; vendor: string }>>('cmd_detect_java');
+      if (!button.isConnected) return;
       const results = document.getElementById('java-results')!;
       results.replaceChildren();
 
@@ -156,11 +115,13 @@ export async function renderSettingsPage() {
         list.style.marginTop = '10px';
 
         for (const install of installs) {
-          const item = document.createElement('div');
+          const item = document.createElement('button');
+          item.type = 'button';
           item.className = 'java-result-item';
           item.title = 'Click to use this Java';
           item.addEventListener('click', () => {
             javaPathInput.value = install.path;
+            javaPathInput.focus();
           });
 
           const version = document.createElement('span');
@@ -188,7 +149,11 @@ export async function renderSettingsPage() {
     }
   });
 
-  document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
+  const save = document.getElementById('btn-save-settings') as HTMLButtonElement;
+  save.addEventListener('click', async () => {
+    if (save.disabled) return;
+    save.disabled = true;
+    save.textContent = 'Saving…';
     const config: AppConfigUpdate = {
       kind: 'settings',
       close_on_launch: (document.getElementById('setting-close') as HTMLInputElement).checked,
@@ -203,6 +168,60 @@ export async function renderSettingsPage() {
       showToast('Settings saved', 'success');
     } catch (error) {
       showToast('Save failed: ' + error, 'error');
+    } finally {
+      save.disabled = false;
+      save.textContent = 'Save Settings';
     }
   });
+}
+
+export function refreshAccounts() {
+  const accounts = appConfig?.accounts ?? [];
+  const accountList = document.getElementById('account-list')!;
+  accountList.replaceChildren();
+  if (accounts.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--text-muted);padding:8px 0';
+    empty.textContent = 'Use the account button at the top to sign in.';
+    accountList.appendChild(empty);
+  } else {
+    for (const account of accounts) {
+      const item = document.createElement('div');
+      item.className = 'account-list-item';
+
+      const avatar = document.createElement('div');
+      avatar.className = 'account-list-avatar';
+      avatar.textContent = account.username.charAt(0).toUpperCase() || '?';
+
+      const details = document.createElement('div');
+      details.style.cssText = 'flex:1;min-width:0';
+      const username = document.createElement('div');
+      username.style.cssText = 'font-weight:600;font-size:13px';
+      username.textContent = account.username;
+      const uuid = document.createElement('div');
+      uuid.style.cssText = 'font-family:var(--font-mono);font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      uuid.textContent = account.uuid;
+      details.append(username, uuid);
+
+      const remove = document.createElement('button');
+      remove.className = 'btn btn-danger';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', async () => {
+        if (remove.disabled || !confirm('Remove ' + account.username + ' from Perch on this device?')) return;
+        remove.disabled = true;
+        try {
+          await invoke('cmd_remove_account', { uuid: account.uuid });
+          await reloadConfig();
+          refreshAccounts();
+          showToast('Account removed', 'info');
+        } catch (error) {
+          remove.disabled = false;
+          showToast('Remove failed: ' + error, 'error');
+        }
+      });
+
+      item.append(avatar, details, remove);
+      accountList.appendChild(item);
+    }
+  }
 }

@@ -1,6 +1,7 @@
 // Instances Page — Create, edit, delete game instances
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
+import { mountModal } from '../utils/modal';
 import { showToast } from '../utils/toast';
 import type { Instance, LoaderType, VersionManifest } from '../types';
 
@@ -10,7 +11,6 @@ let systemRamMb: number = 16384; // updated once on first load
 export async function renderInstancesPage() {
   const container = document.getElementById('page-instances')!;
 
-  await loadOptions();
   const instances = appConfig?.instances ?? [];
   container.innerHTML = `
     <div class="page-header">
@@ -30,12 +30,12 @@ export async function renderInstancesPage() {
     grid.insertBefore(renderInstanceCard(instance), grid.lastElementChild);
   }
 
-  document.getElementById('btn-new-instance')?.addEventListener('click', () => openInstanceModal(null));
+  document.getElementById('btn-new-instance')?.addEventListener('click', () => prepareEditor(null, container));
 
   for (const instance of instances) {
     document.getElementById(`inst-edit-${instance.id}`)?.addEventListener('click', event => {
       event.stopPropagation();
-      openInstanceModal(instance);
+      void prepareEditor(instance, container);
     });
 
     document.getElementById(`inst-delete-${instance.id}`)?.addEventListener('click', async event => {
@@ -117,26 +117,44 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   return card;
 }
 
+let loading: Promise<void> | undefined;
+let editorRequest = 0;
+
 async function loadOptions() {
-  if (!versions) {
-    try {
-      versions = await invoke<VersionManifest>('cmd_get_versions');
-    } catch {
-      showToast('Version list unavailable. Reopen Instances to retry.', 'error');
-    }
-  }
-
-  try {
-    systemRamMb = await invoke<number>('cmd_get_system_ram');
-  } catch {
-    systemRamMb = 16384;
-  }
-
+  await Promise.all([
+    versions ? undefined : invoke<VersionManifest>('cmd_get_versions')
+      .then(result => { versions = result; })
+      .catch(() => showToast('Version list unavailable. Reopen the editor to retry.', 'error')),
+    invoke<number>('cmd_get_system_ram')
+      .then(ram => { systemRamMb = ram; })
+      .catch(() => { systemRamMb = 16384; }),
+  ]);
 }
 
-export async function editFromHome(profile: Instance | null, onSaved: (id: string) => void) {
-  await loadOptions();
-  if (!document.querySelector('.modal-overlay')) openInstanceModal(profile, onSaved);
+async function prepareEditor(profile: Instance | null, page: HTMLElement, onSaved?: (id: string) => void) {
+  const request = ++editorRequest;
+  const origin = page.firstElementChild;
+  loading ??= loadOptions().finally(() => { loading = undefined; });
+  await loading;
+  if (request !== editorRequest || page.firstElementChild !== origin ||
+      !page.classList.contains('active') || document.querySelector('.modal-overlay')) return;
+  openInstanceModal(profile, onSaved);
+}
+
+export function editFromHome(profile: Instance | null, onSaved: (id: string) => void) {
+  return prepareEditor(profile, document.getElementById('page-home')!, onSaved);
+}
+
+async function mergeProfileEdits(original: Instance, edited: Instance): Promise<Instance> {
+  const config = await invoke<{instances: Instance[]}>('cmd_get_config');
+  const latest = config.instances.find(item => item.id === original.id);
+  if (!latest) throw new Error('This profile was removed.');
+  const fields = ['name', 'version', 'loader', 'loader_version', 'memory_mb', 'java_args'] as const;
+  if (fields.some(key => latest[key] !== original[key])) {
+    throw new Error('Profile settings changed. Reopen the editor and try again.');
+  }
+  return { ...latest, name: edited.name, version: edited.version, loader: edited.loader,
+    loader_version: edited.loader_version, memory_mb: edited.memory_mb, java_args: edited.java_args };
 }
 
 function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => void) {
@@ -195,7 +213,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
   const availableVersions = (versions?.versions ?? []).filter(version => version.type === 'release').slice(0, 40);
-  if (!availableVersions.length && !existing) {
+  if (!existing && !availableVersions.some(v => v.id === '26.1.2')) {
     versionSelect.add(new Option('26.1.2', '26.1.2'));
   }
   if (existing && !availableVersions.some(v => v.id === existing.version)) {
@@ -236,20 +254,14 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   const saveButton = overlay.querySelector('#btn-inst-save') as HTMLButtonElement;
   saveButton.textContent = existing ? 'Save Changes' : 'Create Instance';
 
-  document.body.appendChild(overlay);
-  requestAnimationFrame(() => overlay.classList.add('open'));
-
-  const close = () => {
-    overlay.classList.remove('open');
-    setTimeout(() => overlay.remove(), 300);
-  };
-
-  overlay.querySelector('#btn-inst-cancel')?.addEventListener('click', close);
-  overlay.addEventListener('click', event => {
-    if (event.target === overlay) close();
+  const cancel = overlay.querySelector<HTMLButtonElement>('#btn-inst-cancel')!;
+  const close = mountModal(overlay, 'instance-modal-title', nameInput, () => {
+    if (!saveButton.disabled) close();
   });
+  cancel.addEventListener('click', close);
 
   saveButton.addEventListener('click', async () => {
+    if (saveButton.disabled || overlay.inert) return;
     const name = nameInput.value.trim();
     const version = versionSelect.value;
     const loader = loaderSelect.value as LoaderType;
@@ -264,8 +276,9 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
     }
     const java_args = javaArgsInput.value.trim() || null;
 
-    if (!name) {
-      showToast('Instance name is required', 'error');
+    if (!name || Array.from(name).length > 64) {
+      nameInput.focus();
+      showToast('Choose a name with 1 to 64 characters', 'error');
       return;
     }
 
@@ -298,10 +311,10 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       disabled_mods: existing?.disabled_mods ?? [],
     };
 
-    saveButton.disabled = true;
+    cancel.disabled = saveButton.disabled = true;
     try {
       if (existing) {
-        await invoke('cmd_update_instance', { instance });
+        await invoke('cmd_update_instance', { instance: await mergeProfileEdits(existing, instance) });
         showToast('Instance updated', 'success');
       } else {
         await invoke('cmd_create_instance', { instance });
@@ -312,7 +325,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       if (onSaved) onSaved(instance.id);
       else await renderInstancesPage();
     } catch (error) {
-      saveButton.disabled = false;
+      cancel.disabled = saveButton.disabled = false;
       showToast('Failed: ' + error, 'error');
     }
   });

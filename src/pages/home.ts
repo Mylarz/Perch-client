@@ -78,7 +78,7 @@ export async function renderHomePage() {
     renderHomePage();
     root.querySelector<HTMLSelectElement>('#perch-profiles')?.focus({preventScroll:true});
   }
-  selectModsProfile(selected);
+  if (root.classList.contains('active')) selectModsProfile(selected);
   root.querySelector<HTMLElement>('.play-as')!.hidden = users.length < 2;
   options.querySelector('strong span')!.textContent = current?.name ?? 'Welcome';
   picker.title = current?.name ?? "";
@@ -92,10 +92,13 @@ export async function renderHomePage() {
   if (!users.length) userSelect.add(new Option('Signed out', ''));
   const summary = root.querySelector<HTMLButtonElement>('#profile-mods')!;
   const files = current?.custom_mods ?? [];
+  const disabled = new Set(current?.disabled_mods);
+  const enabled = files.filter(path => !disabled.has(path)).length;
   summary.hidden = !current;
   summary.querySelector('span')!.textContent = files.length
     ? files.length + (files.length === 1 ? ' mod' : ' mods')
     : 'Add mods';
+  if (enabled < files.length) summary.querySelector('span')!.textContent = enabled + '/' + files.length + ' enabled';
   summary.title = files.length ? 'Manage installed mods' : 'Browse mods';
   summary.onclick = () => {
     if (!current) return;
@@ -120,7 +123,6 @@ export async function renderHomePage() {
   userSelect.onchange = () => { account = userSelect.value; message = ''; update(); };
   edit.onclick = async () => {
     await editFromHome(current ?? null, choose);
-    document.getElementById('inst-version')?.focus();
   };
   button.onclick = async () => {
     if (phase !== 'idle') return;

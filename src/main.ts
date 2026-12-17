@@ -6,7 +6,8 @@ import { renderHomePage, endSession } from './pages/home';
 import { renderInstancesPage } from './pages/instances';
 import { renderModsPage } from './pages/mods';
 import { renderCosmeticsPage } from './pages/cosmetics';
-import { renderSettingsPage } from './pages/settings';
+import { mountModal } from './utils/modal';
+import { renderSettingsPage, refreshAccounts } from './pages/settings';
 import { showToast } from './utils/toast';
 import type { AppConfig } from './types';
 
@@ -113,14 +114,14 @@ function updateAccountDisplay() {
 
 // ── Auth modal ────────────────────────────────────────────────────
 async function openAuthModal() {
-  if (document.getElementById('auth-modal-overlay')) return;
+  if (document.querySelector('.modal-overlay')) return;
   const isLoggedIn = !!appConfig?.active_account;
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.id = 'auth-modal-overlay';
   overlay.innerHTML = `
     <div class="modal">
-      <div class="modal-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
+      <div class="modal-title" id="auth-title">${isLoggedIn ? 'Add Account' : 'Microsoft Login'}</div>
       <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account to play'}</div>
       <div id="auth-step-start">
         <p id="auth-hint" style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;line-height:1.6">
@@ -147,8 +148,8 @@ async function openAuthModal() {
     </div>
   `;
 
-  document.body.appendChild(overlay);
-  requestAnimationFrame(() => overlay.classList.add('open'));
+  const start = overlay.querySelector<HTMLButtonElement>('#btn-start-auth')!;
+  const dismiss = mountModal(overlay, 'auth-title', start, () => close());
 
   let authStarted = false;
   const close = () => {
@@ -156,14 +157,15 @@ async function openAuthModal() {
       void invoke('cmd_cancel_auth').catch(error => console.error('Could not cancel sign-in:', error));
       authStarted = false;
     }
-    overlay.classList.remove('open');
-    setTimeout(() => overlay.remove(), 300);
+    dismiss();
   };
 
   overlay.querySelector('#btn-auth-cancel')?.addEventListener('click', close);
-  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  overlay.addEventListener('perch-login-success', () => {
+    authStarted = false;
+    dismiss();
+  });
 
-  const start = overlay.querySelector<HTMLButtonElement>('#btn-start-auth')!;
   const failure = overlay.querySelector<HTMLElement>('#auth-failure')!;
   const fail = (error: unknown) => {
     authStarted = false;
@@ -171,15 +173,20 @@ async function openAuthModal() {
     overlay.querySelector<HTMLElement>('#auth-step-code')!.style.display = 'none';
     failure.textContent = String(error);
     failure.hidden = false;
+    start.textContent = 'Try again';
+    start.focus();
   };
   overlay.addEventListener('perch-login-error', e => {
     if (authStarted) fail((e as CustomEvent).detail);
   });
   let attempt = 0;
   start.addEventListener('click', async () => {
-    if (start.disabled || authStarted) return;
+    if (overlay.inert || start.disabled || authStarted) return;
     const current = ++attempt;
     failure.hidden = true;
+    overlay.querySelector('#auth-copy')!.textContent = 'Copy code';
+    overlay.querySelector('#auth-address')!.textContent = 'Microsoft';
+    overlay.querySelector<HTMLButtonElement>('#btn-auth-cancel')!.focus();
     overlay.querySelector<HTMLElement>('#auth-device-code')!.textContent = '——————';
     overlay.querySelector<HTMLElement>('#auth-expiry')!.textContent = 'Requesting a code…';
     overlay.querySelector<HTMLButtonElement>('#auth-copy')!.disabled = true;
@@ -204,8 +211,9 @@ async function openAuthModal() {
       copy.onclick = async () => {
         try {
           await navigator.clipboard.writeText(result.user_code);
-          copy.textContent = 'Copied';
+          if (current === attempt) copy.textContent = 'Copied';
         } catch {
+          if (current !== attempt || !authStarted) return;
           window.getSelection()?.selectAllChildren(code);
           copy.textContent = 'Press Ctrl+C';
         }
@@ -247,21 +255,20 @@ async function setupEventListeners() {
     if (pctEl) pctEl.textContent = `${pct}%`;
   });
 
-  await listen<boolean>('game_exited', event => {
+  await listen<boolean>('game_exited', async event => {
     endSession();
     if (event.payload) showToast('Game session ended', 'info');
     else showToast('Minecraft exited unexpectedly. Check the instance logs/latest.log file.', 'error');
-    reloadConfig();
+    await reloadConfig();
+    if (currentPage === 'home') await renderHomePage();
   });
 
   await listen('auth_success', async () => {
     const overlay = document.getElementById('auth-modal-overlay');
-    if (overlay) {
-      overlay.classList.remove('open');
-      setTimeout(() => overlay.remove(), 300);
-    }
+    overlay?.dispatchEvent(new Event('perch-login-success'));
     await reloadConfig();
-    await PAGES['home']();
+    if (currentPage === 'settings') refreshAccounts();
+    if (currentPage === 'home' || currentPage === 'cosmetics') await PAGES[currentPage]();
     showToast('Microsoft Login Successful!', 'success');
   });
 

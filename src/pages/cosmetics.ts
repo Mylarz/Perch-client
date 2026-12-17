@@ -8,7 +8,7 @@ import type { AppConfigUpdate } from '../types';
 export async function renderCosmeticsPage() {
   const container = document.getElementById('page-cosmetics')!;
   const accounts = appConfig?.accounts ?? [];
-  const activeUuid = appConfig?.active_account ?? accounts[0]?.uuid ?? '';
+  const activeUuid = accounts.find(a => a.uuid === appConfig?.active_account)?.uuid ?? accounts[0]?.uuid ?? '';
   const capes = appConfig?.cosmetics?.capes ?? {};
 
   if (accounts.length === 0) {
@@ -20,7 +20,7 @@ export async function renderCosmeticsPage() {
       <div class="empty-state">
         <div class="empty-icon">✿</div>
         <div class="empty-title">No accounts added</div>
-        <div class="empty-sub">Select your account at the top left to sign in.</div>
+        <div class="empty-sub">Use the account button at the top to sign in.</div>
       </div>
     `;
     return;
@@ -69,7 +69,7 @@ export async function renderCosmeticsPage() {
             </div>
 
             <button class="btn btn-secondary" id="btn-upload-cape" style="width:100%;justify-content:center">
-              📁 Upload Local File
+              Choose local file
             </button>
 
             <div style="margin-top:14px;padding:12px 14px;background:rgba(168,85,247,0.04);
@@ -78,7 +78,7 @@ export async function renderCosmeticsPage() {
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>
                 Size: 64×32 px (classic) or 64×64 px<br>
-                Visible locally + to other Perch users.
+                Save changes for the selected account.
               </div>
             </div>
           </div>
@@ -124,10 +124,12 @@ export async function renderCosmeticsPage() {
 
   document.getElementById('btn-upload-cape')?.addEventListener('click', async () => {
     try {
+      const owner = accountSelect.value;
       const selected = await openDialog({
         multiple: false,
         filters: [{ name: 'Image', extensions: ['png', 'jpg', 'gif'] }],
       });
+      if (!accountSelect.isConnected || accountSelect.value !== owner || accountSelect.disabled) return;
       if (selected && typeof selected === 'string') {
         const fileUrl = `asset://localhost/${selected.replace(/\\/g, '/')}`;
         urlInput.value = selected;
@@ -194,11 +196,18 @@ function updatePreview(url: string) {
 async function saveCape(remove: boolean) {
   const accountSelect = document.getElementById('cape-account-select') as HTMLSelectElement;
   const uuid = accountSelect?.value;
-  if (!uuid || !appConfig) return;
+  if (!uuid || !appConfig || accountSelect.disabled) return;
+  const input = document.getElementById('cape-url-input') as HTMLInputElement;
+  const controls = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+    '#page-cosmetics input, #page-cosmetics select, #page-cosmetics button'
+  );
 
-  const url = remove
-    ? ''
-    : (document.getElementById('cape-url-input') as HTMLInputElement).value.trim();
+  const url = remove ? '' : input.value.trim();
+  if (!remove && !url) {
+    input.focus();
+    showToast('Choose a file or enter an image URL. Use Remove to clear a cape.', 'info');
+    return;
+  }
 
   const config: AppConfigUpdate = {
     kind: 'cape',
@@ -206,12 +215,18 @@ async function saveCape(remove: boolean) {
     source: url || null,
   };
 
+  controls.forEach(control => { control.disabled = true; });
   try {
     await invoke('cmd_save_config', { config });
     await reloadConfig();
     showToast(!url ? 'Cape removed' : 'Cape saved!', 'success');
-    if (!url) updatePreview('');
+    if (accountSelect.isConnected && accountSelect.value === uuid) {
+      input.value = url;
+      if (!url || /^https:/.test(url)) updatePreview(url);
+    }
   } catch (error) {
     showToast('Save failed: ' + error, 'error');
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
   }
 }

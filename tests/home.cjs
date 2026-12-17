@@ -1,7 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{stripTypeScriptTypes}=require('node:module')
 let src=fs.readFileSync(fs.existsSync('native/src/pages/home.ts')?'native/src/pages/home.ts':'src/pages/home.ts','utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'')
 let target=''
-const dom={},make=()=>({children:[],style:{},classList:{toggle(){}},setAttribute(){},add(o){this.children.push(o)},focus(){},insertBefore(el){this.children.push(el)},append(...nodes){this.children.push(...nodes)},querySelector:node,querySelectorAll:()=>[]})
+let visible=true
+const dom={},make=()=>({children:[],style:{},classList:{contains:()=>visible,toggle(){}},setAttribute(){},add(o){this.children.push(o)},focus(){},insertBefore(el){this.children.push(el)},append(...nodes){this.children.push(...nodes)},querySelector:node,querySelectorAll:()=>[]})
 const node=k=>dom[k]??=make()
 let appConfig={accounts:[{uuid:'A',username:'User'}],instances:[{name:'Test',id:'1',version:'26.1.2',loader:'Fabric'},{name:'Two',id:'2',version:'26.1.2',loader:'Vanilla'}],settings:{}}
 let calls=0
@@ -40,6 +41,14 @@ vm.runInContext(stripTypeScriptTypes(src),ctx)
  await pending
  assert.equal(b.textContent,'Play')
  assert.equal(b.disabled,false)
+ appConfig.instances[1].custom_mods=['a.jar','b.jar']
+ appConfig.instances[1].disabled_mods=['a.jar']
+ visible=false
+ target='other'
+ await ctx.renderHomePage()
+ assert.equal(target,'other')
+ assert.equal(node('span').textContent,'1/2 enabled')
+ visible=true
  appConfig.accounts=[];await ctx.renderHomePage();assert.equal(b.textContent,'Sign in')
  appConfig.instances=[];await ctx.renderHomePage();assert.equal(b.textContent,'Create profile')
  console.log('Launch handler checks passed')

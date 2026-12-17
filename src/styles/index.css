@@ -2118,3 +2118,11 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
   #tab-performance label { grid-template-columns: 20px 1fr; gap: 6px 12px; }
   #tab-performance label span { grid-column: 2; }
 }
+
+.java-result-item { width: 100%; text-align: left; }
+.toggle-switch input:focus-visible + .toggle-slider,
+.java-result-item:focus-visible,
+.modal :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay, .modal-overlay .modal { transition: none; }
+}
