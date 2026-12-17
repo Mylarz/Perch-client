@@ -9,6 +9,7 @@ public final class FrameSamples {
     // Only the largest ceil(n/100) intervals and the P99 boundary matter.
     private final long[] tail = new long[CAPACITY / 100 + 1];
     private final int[] bars = new int[64];
+    private final int[] ends = new int[bars.length];
     private long graphTime;
     private int graphSize;
     private long previous, refreshed;
@@ -65,13 +66,19 @@ public final class FrameSamples {
     public int prepareGraph(long now) {
         if (graphSize == 0 || now - graphTime >= 50_000_000L) {
             graphTime = now;
-            graphSize = Math.min(count, bars.length);
-            for (int i = 0; i < graphSize; i++) bars[i] = bar(i);
+            graphSize = 0;
+            int limit = Math.min(count, bars.length);
+            for (int i = 0; i < limit; i++) {
+                int height = bar(i);
+                if (graphSize == 0 || bars[graphSize - 1] != height) bars[graphSize++] = height;
+                ends[graphSize - 1] = (i + 1) * 2;
+            }
         }
         return graphSize;
     }
 
-    public int graphBar(int age) { return bars[age]; }
+    public int graphBar(int run) { return bars[run]; }
+    public int graphEnd(int run) { return ends[run]; }
 
     public String label() { return label; }
     public int count() { return count; }

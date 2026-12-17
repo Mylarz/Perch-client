@@ -204,15 +204,12 @@ public final class Telemetry {
                 case 34 -> {
                     if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
                     int limit = frames.prepareGraph(now);
-                    if (limit == 0) break;
-                    int right = x + 130, bar = frames.graphBar(0);
-                    for (int age = 1; age <= limit; age++) {
-                        int next = age < limit ? frames.graphBar(age) : 0;
-                        if (next == bar) continue;
-                        int left = x + 130 - 2 * age;
+                    int right = x + 130;
+                    for (int run = 0; run < limit; run++) {
+                        int bar = frames.graphBar(run);
+                        int left = x + 130 - frames.graphEnd(run);
                         g.fill(left, y + 32 - Math.abs(bar), right, y + 32, bar < 0 ? 0xFFFF9575 : HudLayout.ink());
                         right = left;
-                        bar = next;
                     }
                 }
                 default -> {

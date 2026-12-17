@@ -33,7 +33,7 @@ let installingMods = new Set<string>();
 
 // ── Entry point ────────────────────────────────────────────────────────────────
 
-export function selectModsProfile(id: string, tab: 'browse' | 'installed' = 'browse') {
+export function selectModsProfile(id: string, tab: typeof activeTab = 'browse') {
   selectedInstanceId = id;
   activeTab = tab;
 }

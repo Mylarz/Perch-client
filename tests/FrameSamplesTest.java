@@ -37,6 +37,12 @@ public class FrameSamplesTest {
         assert f.prepareGraph(55_000_001) == 2 && f.graphBar(0) == -30;
         f.reset();
         assert f.prepareGraph(55_000_002) == 0;
+        for (int i = 0; i <= 64; i++) f.sample(1L + i * 5_000_000L, false);
+        assert f.prepareGraph(400_000_000L) == 1;
+        assert f.graphEnd(0) == 128 && f.graphBar(0) == 5;
+        f.sample(340_000_001L, false);
+        assert f.prepareGraph(450_000_000L) == 2;
+        assert f.graphEnd(0) == 2 && f.graphEnd(1) == 128;
         var random = new java.util.Random(27);
         for (int n = 100; n <= 1024; n++) {
             f.reset();
