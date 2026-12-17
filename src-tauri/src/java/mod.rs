@@ -46,12 +46,21 @@ struct AdoptiumVersion {
     semver: String,
 }
 
+pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
+    let command = tokio::process::Command::new(program);
+    #[cfg(windows)]
+    let mut command = command;
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    command
+}
+
 pub async fn detect_java() -> Vec<JavaInstall> {
     let mut installs = Vec::new();
 
     // Check PATH. A broken or malicious java shim must not hang the launcher.
     for candidate in &["java", "javaw"] {
-        let mut probe_command = tokio::process::Command::new(candidate);
+        let mut probe_command = background_command(candidate);
         probe_command.arg("-version");
         if let Ok(Ok(output)) =
             tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe_command.output()).await
@@ -89,7 +98,7 @@ pub async fn detect_java() -> Vec<JavaInstall> {
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let java_exe = entry.path().join("bin").join("java.exe");
                     if java_exe.is_file() {
-                        let mut probe_command = tokio::process::Command::new(&java_exe);
+                        let mut probe_command = background_command(&java_exe);
                         probe_command.arg("-version");
                         if let Ok(Ok(output)) =
                             tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe_command.output()).await
@@ -133,9 +142,9 @@ pub(crate) fn parse_java_version(text: &str) -> Option<String> {
 
 async fn which_java(cmd: &str) -> Result<String> {
     #[cfg(target_os = "windows")]
-    let mut command = tokio::process::Command::new("where");
+    let mut command = background_command("where");
     #[cfg(not(target_os = "windows"))]
-    let mut command = tokio::process::Command::new("which");
+    let mut command = background_command("which");
 
     let output = tokio::time::timeout(JAVA_PROBE_TIMEOUT, command.arg(cmd).output())
         .await
@@ -279,7 +288,7 @@ try {
 Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
 "#;
 
-            let status = tokio::process::Command::new("powershell.exe")
+            let status = background_command("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command", SAFE_EXTRACT_SCRIPT])
                 .env("PERCH_JAVA_ARCHIVE", &archive_path)
                 .env("PERCH_JAVA_DESTINATION", &extract_dir)

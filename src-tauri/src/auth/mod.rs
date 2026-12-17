@@ -14,10 +14,27 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::watch;
 use url::Url;
 
-pub(crate) const MS_CLIENT_ID: &str = match option_env!("PERCH_MS_CLIENT_ID") {
-    Some(id) => id,
-    None => "00000000402b5328",
-};
+const BUILD_ID: Option<&str> = option_env!("PERCH_MS_CLIENT_ID");
+
+fn registration(built: Option<&str>, local: &str) -> Result<String> {
+    let value = built.map(str::trim).filter(|id| !id.is_empty());
+    let id = value.unwrap_or_else(|| local.trim());
+    if id.is_empty() {
+        bail!("Perch needs its Microsoft application ID before requesting a login code.");
+    }
+    let parsed = uuid::Uuid::parse_str(id)
+        .map_err(|_| anyhow!("Enter the public Application (client) ID from Microsoft Entra."))?;
+    if parsed.is_nil() || id.len() != 36 {
+        bail!("Enter a valid Microsoft application ID.");
+    }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+pub fn cmd_auth_configured() -> bool {
+    registration(BUILD_ID, "").is_ok()
+}
+
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const XBOX_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
@@ -35,6 +52,8 @@ fn auth_cancel_sender() -> &'static watch::Sender<bool> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthAccount {
+    #[serde(default)]
+    pub client_id: String,
     pub uuid: String,
     pub username: String,
     #[serde(default, skip_serializing)]
@@ -211,9 +230,9 @@ fn remove_account_from_config(config: &mut config::AppConfig, uuid: &str) -> boo
 }
 
 impl AuthManager {
-    pub async fn start_device_auth(http: &Client) -> Result<DeviceCodeResponse> {
+    pub async fn start_device_auth(http: &Client, id: &str) -> Result<DeviceCodeResponse> {
         let params = [
-            ("client_id", MS_CLIENT_ID),
+            ("client_id", id),
             ("scope", "XboxLive.signin offline_access"),
         ];
 
@@ -236,6 +255,7 @@ impl AuthManager {
 
     pub async fn poll_device_auth(
         http: &Client,
+        id: &str,
         device_code: &str,
         interval: u64,
         expires_in: u64,
@@ -243,7 +263,7 @@ impl AuthManager {
     ) -> Result<(String, String)> {
         let params = [
             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ("client_id", MS_CLIENT_ID),
+            ("client_id", id),
             ("device_code", device_code),
         ];
 
@@ -298,7 +318,7 @@ impl AuthManager {
                     }
                     "authorization_declined" => bail!("Microsoft sign-in was declined"),
                     "expired_token" => bail!("Microsoft device authorization expired"),
-                    _ => bail!("Microsoft device authorization failed: {}", err),
+                    _ => bail!("Microsoft declined the request. Check the app registration."),
                 }
             }
 
@@ -311,6 +331,7 @@ impl AuthManager {
 
     pub async fn full_auth_flow(
         http: &Client,
+        id: &str,
         ms_access_token: &str,
         ms_refresh_token: &str,
     ) -> Result<AuthAccount> {
@@ -377,6 +398,7 @@ impl AuthManager {
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + mc_res.expires_in;
 
         Ok(AuthAccount {
+            client_id: id.to_string(),
             uuid: profile.id,
             username: profile.name,
             access_token: mc_res.access_token,
@@ -388,9 +410,14 @@ impl AuthManager {
     }
 
     pub async fn refresh_account(http: &Client, account: &AuthAccount) -> Result<AuthAccount> {
+        let registered = registration(BUILD_ID, &account.client_id)?;
+        if !account.client_id.eq_ignore_ascii_case(&registered) {
+            bail!("The launcher registration changed. Sign in again.");
+        }
+        let id = registered.as_str();
         let params = [
             ("grant_type", "refresh_token"),
-            ("client_id", MS_CLIENT_ID),
+            ("client_id", id),
             ("refresh_token", &account.refresh_token),
         ];
 
@@ -401,15 +428,15 @@ impl AuthManager {
             .await?;
         let token: TokenResponse = read_auth_json(response, true).await?;
 
-        if let Some(err) = &token.error {
-            return Err(anyhow!("Refresh error: {}", err));
+        if token.error.is_some() {
+            bail!("Microsoft could not renew the session. Sign in again.");
         }
 
         let access_token = token
             .access_token
             .ok_or_else(|| anyhow!("Microsoft returned no access token"))?;
         let refresh = token.refresh_token.unwrap_or(account.refresh_token.clone());
-        Self::full_auth_flow(http, &access_token, &refresh).await
+        Self::full_auth_flow(http, id, &access_token, &refresh).await
     }
 }
 
@@ -424,7 +451,11 @@ pub struct DeviceCodeInfo {
 }
 
 #[tauri::command]
-pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
+pub async fn cmd_start_auth(
+    app: AppHandle,
+    client_id: Option<String>,
+) -> Result<DeviceCodeInfo, String> {
+    let id = registration(BUILD_ID, &client_id.unwrap_or_default()).map_err(|e| e.to_string())?;
     if AUTH_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -450,7 +481,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
         }
     };
 
-    let code = match AuthManager::start_device_auth(&http).await {
+    let code = match AuthManager::start_device_auth(&http, &id).await {
         Ok(code) => code,
         Err(error) => {
             AUTH_ACTIVE.store(false, Ordering::SeqCst);
@@ -480,6 +511,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
         let cancel_flow = cancel_receiver.clone();
         match AuthManager::poll_device_auth(
             &http_clone,
+            &id,
             &device_code,
             interval,
             expires_in,
@@ -490,7 +522,7 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
             Ok((ms_access, ms_refresh)) => {
                 tracing::info!("Completing Microsoft/Minecraft authentication flow...");
                 let auth_result = tokio::select! {
-                    result = AuthManager::full_auth_flow(&http_clone, &ms_access, &ms_refresh) => result,
+                    result = AuthManager::full_auth_flow(&http_clone, &id, &ms_access, &ms_refresh) => result,
                     _ = wait_for_auth_cancel(cancel_flow.clone()) => Err(anyhow!("Authentication cancelled")),
                 };
                 match auth_result {
@@ -528,13 +560,13 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
                     }
                     Err(error) => {
                         tracing::error!("Full auth flow failed: {}", error);
-                        let _ = app_clone.emit("auth_error", "Authentication failed");
+                        let _ = app_clone.emit("auth_error", error.to_string());
                     }
                 }
             }
             Err(error) => {
                 tracing::info!("Device authentication ended: {}", error);
-                let _ = app_clone.emit("auth_error", "Login cancelled, expired, or failed");
+                let _ = app_clone.emit("auth_error", error.to_string());
             }
         }
         AUTH_ACTIVE.store(false, Ordering::SeqCst);
@@ -626,6 +658,7 @@ mod security_tests {
     #[test]
     fn account_summary_never_serializes_authentication_tokens() {
         let account = AuthAccount {
+            client_id: String::new(),
             uuid: "test-uuid".into(),
             username: "test-player".into(),
             access_token: "access-secret-value".into(),
@@ -662,6 +695,7 @@ mod account_state_tests {
 
     fn account(uuid: &str, active: bool) -> AuthAccount {
         AuthAccount {
+            client_id: String::new(),
             uuid: uuid.to_string(),
             username: uuid.to_string(),
             access_token: "access".to_string(),
@@ -742,6 +776,9 @@ async fn read_auth_json<T: DeserializeOwned>(
     let status = response.status();
     if !allow_error_status && !status.is_success() {
         let endpoint = response.url().as_str();
+        if status.as_u16() == 400 && endpoint.ends_with("/devicecode") {
+            bail!("Microsoft rejected the code request (400). Check the app ID, personal account support and public client flows in Entra.");
+        }
         match (endpoint, status.as_u16()) {
             (_, 429) => bail!("Too many sign-in attempts. Wait a few minutes and retry."),
             (_, 500..=599) => bail!("Sign-in service unavailable. Try again later."),
@@ -804,6 +841,17 @@ fn validate_verification_uri(value: &str) -> Result<()> {
 #[cfg(test)]
 mod oauth_validation_tests {
     use super::*;
+
+    #[test]
+    fn registration_requires_a_public_application_id() {
+        let id = "550e8400-e29b-41d4-a716-446655440000";
+        assert!(registration(None, "").is_err());
+        assert!(registration(None, "bad-id").is_err());
+        assert!(registration(None, "00000000-0000-0000-0000-000000000000").is_err());
+        assert_eq!(registration(Some(""), id).unwrap(), id);
+        assert_eq!(registration(Some(id), "ignored").unwrap(), id);
+        assert_eq!(registration(None, &format!(" {id} ")).unwrap(), id);
+    }
 
     #[test]
     fn only_trusted_microsoft_verification_urls_are_opened() {

@@ -387,7 +387,7 @@ impl GameLauncher {
         // ── 11. Spawn JVM process ─────────────────────────────────────────────
         let _ = app.emit("launch_status", "Launching Minecraft...");
 
-        let mut cmd = tokio::process::Command::new(&java_exe);
+        let mut cmd = java::background_command(&java_exe);
         cmd.args(&jvm_args)
             .arg(&version_profile.main_class)
             .args(&game_args)
@@ -1123,7 +1123,7 @@ async fn java_major_for_path(path: &str) -> Option<u8> {
 
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        tokio::process::Command::new(path).arg("-version").output(),
+        java::background_command(path).arg("-version").output(),
     )
     .await
     .ok()?

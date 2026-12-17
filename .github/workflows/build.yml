@@ -60,6 +60,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
+      PERCH_MS_CLIENT_ID: ${{ vars.PERCH_MS_CLIENT_ID }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -137,6 +138,11 @@ jobs:
           }
           $exe = @(Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -notmatch '^unins' })
           if ($exe.Count -ne 1) { throw 'Expected one installed launcher' }
+          if ($exe[0].Name -ne 'perch-client.exe') { throw 'Unexpected launcher name' }
+          $pe = [IO.File]::ReadAllBytes($exe[0].FullName)
+          $header = [BitConverter]::ToInt32($pe, 60)
+          if ([BitConverter]::ToUInt16($pe, $header + 92) -ne 2) { throw 'Launcher uses console subsystem' }
+          Write-Host 'Verified Windows GUI subsystem'
           $app = Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -PassThru
           try {
             for ($i = 0; $i -lt 60; $i++) {

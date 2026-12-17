@@ -1,5 +1,4 @@
 // Perch Client — Tauri Backend Entry Point
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
 mod auth;
@@ -89,6 +88,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             // Auth commands
+            auth::cmd_auth_configured,
             auth::cmd_start_auth,
             auth::cmd_cancel_auth,
             auth::cmd_get_accounts,

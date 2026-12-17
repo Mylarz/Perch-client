@@ -573,6 +573,7 @@ mod credential_serialization_tests {
     fn config_serialization_never_contains_account_tokens() {
         let mut config = AppConfig::default();
         config.accounts.push(AuthAccount {
+            client_id: String::new(),
             uuid: "test-account".to_string(),
             username: "test-player".to_string(),
             access_token: "access-secret-value".to_string(),

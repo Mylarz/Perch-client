@@ -1,5 +1,7 @@
 use super::*;
 use regex::Regex;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::process::Command as StdCommand;
 use std::sync::OnceLock;
 
@@ -102,7 +104,7 @@ impl GameLauncher {
             (concat!("$", "{auth_xuid}"), account.xuid.clone()),
             (concat!("$", "{user_type}"), "msa".to_string()),
             (concat!("$", "{user_properties}"), "{}".to_string()),
-            (concat!("$", "{clientid}"), crate::auth::MS_CLIENT_ID.into()),
+            (concat!("$", "{clientid}"), account.client_id.clone()),
             (
                 concat!("$", "{version_type}"),
                 profile
@@ -257,7 +259,11 @@ fn current_os_version() -> Option<String> {
     VERSION
         .get_or_init(|| {
             #[cfg(target_os = "windows")]
-            let output = StdCommand::new("cmd").args(["/C", "ver"]).output().ok();
+            let output = StdCommand::new("cmd")
+                .creation_flags(0x0800_0000)
+                .args(["/D", "/C", "ver"])
+                .output()
+                .ok();
             #[cfg(target_os = "macos")]
             let output = StdCommand::new("sw_vers")
                 .arg("-productVersion")
