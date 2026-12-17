@@ -123,9 +123,11 @@ jobs:
       - name: Check frame statistics
         run: |
           $modules = 'mod/src/main/java/com/blossom/client/modules'
-          javac -d "$env:RUNNER_TEMP" tests/FrameSamplesTest.java "$modules/FrameSamples.java" "$modules/HudValues.java"
+          javac -d "$env:RUNNER_TEMP" tests/FrameSamplesTest.java tests/SessionToolsTest.java "$modules/SessionTools.java" "$modules/FrameSamples.java" "$modules/HudValues.java"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -ea -cp "$env:RUNNER_TEMP" FrameSamplesTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -ea -cp "$env:RUNNER_TEMP" SessionToolsTest
 
       - name: Compile Fabric mod
         run: npm run build:mod

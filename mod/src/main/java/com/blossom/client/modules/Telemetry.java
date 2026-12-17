@@ -11,12 +11,16 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 
 public final class Telemetry {
+    public static final SessionTools TOOLS = new SessionTools();
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     private static final EquipmentSlot[] ARMOR = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
     private final String[] lines = new String[HudLayout.COUNT];
     private final String[] effects = new String[5];
+    private final Object[] effectTypes = new Object[effects.length];
+    private final String[] effectNames = new String[effects.length];
+    private final HudValues effectTimes = new HudValues(effects.length);
     private final int[] enabled = new int[HudLayout.COUNT];
     private final HudValues values = new HudValues(HudLayout.COUNT);
     private final int[] armorPercent = new int[4];
@@ -28,22 +32,27 @@ public final class Telemetry {
     private Object lastWorld, lastPlayer;
     private long started;
     private int ticks, size, revision = -1;
-    private boolean counters;
+    private boolean counters, basicCounts, heldStock;
+    private double lastY;
     private double lastX, lastZ;
 
     private void rebuild() {
         size = drawCount = 0;
         values.reset();
         Arrays.fill(armorPercent, -1);
-        counters = false;
+        basicCounts = false;
+        heldStock = HudLayout.enabled(SessionTools.STOCK);
         for (int i = HudLayout.EXTRA; i < lines.length; i++) {
             if (!HudLayout.enabled(i)) continue;
             enabled[size++] = i;
-            if (i >= 28 && i <= 31) counters = true;
+            if (i >= 28 && i <= 31) basicCounts = true;
         }
+        counters = basicCounts || heldStock || HudLayout.enabled(SessionTools.FREE);
         revision = HudLayout.revision();
         Arrays.fill(lines, null);
         Arrays.fill(effects, null);
+        Arrays.fill(effectTypes, null);
+        effectTimes.reset();
         inventory.clear();
         equipment.clear();
         frames.reset();
@@ -53,41 +62,64 @@ public final class Telemetry {
     public void tick(Minecraft client) {
         var p = client.player;
         if (p == null || client.level == null) {
-            if (lastWorld != null) pause();
+            if (lastWorld != null) {
+                pause();
+                TOOLS.clear();
+                TOOLS.reset();
+            }
             lastWorld = lastPlayer = null;
             started = 0;
             return;
+        }
+        if (lastWorld != client.level) {
+            TOOLS.clear();
+            lastWorld = client.level;
+            pause();
         }
         if (client.options.hideGui || client.screen instanceof com.blossom.client.gui.HudEditorScreen) {
             pause();
             return;
         }
-        if (lastWorld != client.level || lastPlayer != p || revision != HudLayout.revision()) {
-            lastWorld = client.level;
+        if (lastPlayer != p || revision != HudLayout.revision()) {
             lastPlayer = p;
             if (started == 0) started = System.nanoTime();
             lastX = p.getX();
+            lastY = p.getY();
             lastZ = p.getZ();
             rebuild();
         }
         if (size == 0 || (ticks++ & 3) != 0) return;
         boolean second = (ticks - 1) % 20 == 0;
+        int empty = 0, supply = 0;
         if (counters) {
             Arrays.fill(counts, 0);
             var bag = p.getInventory();
-            for (int slot = 0; slot <= 36; slot++) {
+            var held = heldStock ? p.getMainHandItem() : null;
+            var target = held == null || held.isEmpty() ? null : held.getItem();
+            int slots = basicCounts || target != null ? 37 : 36;
+            for (int slot = 0; slot < slots; slot++) {
                 var stack = slot == 36 ? p.getOffhandItem() : bag.getItem(slot);
-                if (stack.isEmpty()) continue;
+                if (stack.isEmpty()) {
+                    if (slot < 36) empty++;
+                    continue;
+                }
+                if (!basicCounts && target == null) continue;
                 var type = stack.getItem();
+                if (type == target) supply += stack.getCount();
+                if (!basicCounts) continue;
                 if (type == Items.ARROW || type == Items.SPECTRAL_ARROW || type == Items.TIPPED_ARROW) counts[0] += stack.getCount();
                 else if (type == Items.TOTEM_OF_UNDYING) counts[1] += stack.getCount();
                 else if (type == Items.ENDER_PEARL) counts[2] += stack.getCount();
                 else if (type == Items.FIREWORK_ROCKET) counts[3] += stack.getCount();
             }
         }
+        drawCount = 0;
         for (int n = 0; n < size; n++) {
             int i = enabled[n];
-            if (!second && ((i >= 17 && i <= 20) || (i >= 24 && i <= 27) || i == 35)) continue;
+            if (!second && ((i >= 17 && i <= 20) || (i >= 24 && i <= 27) || i == 35)) {
+                if (lines[i] != null) drawable[drawCount++] = i;
+                continue;
+            }
             switch (i) {
                 case 5 -> {
                     int x = p.getBlockX(), y = p.getBlockY(), z = p.getBlockZ();
@@ -157,7 +189,8 @@ public final class Telemetry {
                 case 17 -> {
                     var connection = client.getConnection();
                     var info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
-                    lines[i] = info == null ? "Ping  n/a" : "Ping  " + info.getLatency() + " ms";
+                    int latency = info == null ? -1 : info.getLatency();
+                    if (values.changed(i, latency)) lines[i] = latency < 0 ? "Ping  n/a" : "Ping  " + latency + " ms";
                 }
                 case 18 -> {
                     var time = LocalTime.now();
@@ -175,9 +208,21 @@ public final class Telemetry {
                     int used = 0;
                     for (var effect : p.getActiveEffects()) {
                         if (used == effects.length) break;
-                        String name = effect.getEffect().value().getDisplayName().getString();
-                        String remaining = effect.isInfiniteDuration() ? "∞" : clock((effect.getDuration() + 19L) / 20);
-                        effects[used++] = client.font.plainSubstrByWidth(name, 86) + " " + (effect.getAmplifier() + 1) + "  " + remaining;
+                        int slot = used++;
+                        var type = effect.getEffect().value();
+                        // Refresh translations after language/resource changes without
+                        // remeasuring every name for each timer update.
+                        boolean refresh = effectTypes[slot] != type || (ticks - 1) % 100 == 0;
+                        if (refresh) {
+                            effectTypes[slot] = type;
+                            effectNames[slot] = client.font.plainSubstrByWidth(type.getDisplayName().getString(), 86);
+                        }
+                        long seconds = effect.isInfiniteDuration() ? -1 : (effect.getDuration() + 19L) / 20;
+                        int level = effect.getAmplifier() + 1;
+                        if (effectTimes.changed(slot, seconds, level) || refresh || effects[slot] == null) {
+                            String remaining = seconds < 0 ? "∞" : clock(seconds);
+                            effects[slot] = effectNames[slot] + " " + level + "  " + remaining;
+                        }
                     }
                     Arrays.fill(effects, used, effects.length, null);
                 }
@@ -190,7 +235,8 @@ public final class Telemetry {
                 }
                 case 27 -> {
                     var connection = client.getConnection();
-                    lines[i] = connection == null ? null : "Players  " + connection.getOnlinePlayers().size();
+                    int players = connection == null ? -1 : connection.getOnlinePlayers().size();
+                    if (values.changed(i, players)) lines[i] = players < 0 ? null : "Players  " + players;
                 }
                 case 28 -> { if (values.changed(i, counts[0])) lines[i] = "Arrows  " + counts[0]; }
                 case 29 -> { if (values.changed(i, counts[1])) lines[i] = "Totems  " + counts[1]; }
@@ -211,12 +257,49 @@ public final class Telemetry {
                         if (values.changed(i, x, z)) lines[i] = "Overworld  " + x + "  " + z;
                     } else lines[i] = null;
                 }
+                case SessionTools.WATCH -> {
+                    long seconds = TOOLS.seconds(System.nanoTime());
+                    boolean running = TOOLS.running();
+                    if (values.changed(i, seconds, running ? 1 : 0))
+                        lines[i] = (running ? "Timer  " : "Paused  ") + seconds / 3600 + ":" + clock(seconds % 3600);
+                }
+                case SessionTools.MARK -> {
+                    int x = p.getBlockX(), z = p.getBlockZ();
+                    if (values.changed(i, x, z, TOOLS.revision())) lines[i] = TOOLS.guidance(x, z);
+                }
+                case SessionTools.FREE -> {
+                    if (values.changed(i, empty)) lines[i] = empty == 0 ? "Inventory full" : "Slots free  " + empty;
+                }
+                case SessionTools.STOCK -> {
+                    if (values.changed(i, supply)) lines[i] = supply == 0 ? null : "Held total  " + supply;
+                }
+                case SessionTools.TOOL -> {
+                    var item = p.getMainHandItem();
+                    int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
+                    int remaining = max == 0 ? 0 : max - item.getDamageValue();
+                    if (values.changed(i, remaining, max))
+                        lines[i] = SessionTools.worn(remaining, max) ? "Tool low  " + remaining + " left" : null;
+                }
+                case SessionTools.LOCAL -> {
+                    int x = p.getBlockX() & 15, z = p.getBlockZ() & 15;
+                    if (values.changed(i, x, z)) lines[i] = "Chunk XZ  " + x + "  " + z;
+                }
+                case SessionTools.COMPASS -> {
+                    int yaw = Math.floorMod(Math.round(p.getYRot()), 360);
+                    if (values.changed(i, yaw)) lines[i] = SessionTools.heading(yaw) + "  " + yaw + "°";
+                }
+                case SessionTools.HEALTH -> lines[i] = p.getHealth() <= 6 && p.getHealth() > 0 ? "Low health!" : null;
+                case SessionTools.CLIMB -> {
+                    double y = p.getY();
+                    long speed = Math.round((y - lastY) * 50);
+                    if (values.changed(i, speed)) lines[i] = "Vertical  " + speed / 10.0 + " b/s";
+                    lastY = y;
+                }
+                case SessionTools.AIR -> {
+                    int air = SessionTools.airPercent(p.getAirSupply(), p.getMaxAirSupply());
+                    if (values.changed(i, air)) lines[i] = air == 100 ? null : "Air  " + air + "%";
+                }
             }
-        }
-        // Exclude empty text widgets from the per-frame position and drawing loop.
-        drawCount = 0;
-        for (int n = 0; n < size; n++) {
-            int i = enabled[n];
             if (lines[i] != null || i == 21 || i == 22 || (i == 23 && effects[0] != null) || i == 33 || i == 34)
                 drawable[drawCount++] = i;
         }

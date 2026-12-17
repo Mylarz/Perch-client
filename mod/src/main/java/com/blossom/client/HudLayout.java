@@ -14,19 +14,24 @@ public final class HudLayout {
         "xyz", "direction", "speed", "health", "hunger", "saturation", "durability", "armor",
         "movement", "chunk", "rotation", "level", "ping", "clock", "session", "heap",
         "inventory", "equipment", "effects", "biome", "dimension", "server", "players", "arrows",
-        "totems", "pearls", "rockets", "offhand", "lows", "framegraph", "weather", "portal"
+        "totems", "pearls", "rockets", "offhand", "lows", "framegraph", "weather", "portal",
+        "stopwatch", "returnMark", "freeSlots", "heldStock", "toolAlert", "chunkLocal",
+        "compass8", "healthAlert", "verticalSpeed", "airPercent"
     };
     public static final String[] LABEL = {
         "FPS / TPS", "CPS", "Combo", "Reach", "Keystrokes",
         "Coordinates", "Direction", "Speed", "Health", "Hunger", "Saturation", "Tool durability", "Armor durability",
         "Movement", "Chunk", "Rotation", "XP level", "Ping", "Local clock", "Session time", "JVM memory",
         "Inventory", "Equipment", "Potion timers", "Biome", "Dimension", "Server", "Player count", "Arrows",
-        "Totems", "Ender pearls", "Fireworks", "Offhand", "1% low / P99", "Frame times", "Weather", "Portal coords"
+        "Totems", "Ender pearls", "Fireworks", "Offhand", "1% low / P99", "Frame times", "Weather", "Portal coords",
+        "Stopwatch", "Return marker", "Free slots", "Held supply", "Tool alert", "Chunk local",
+        "Compass", "Low health", "Vertical speed", "Air supply"
     };
     public static final int COUNT = KEYS.length;
     public static final int[] WIDTH = {
         108, 80, 84, 98, 58, 158, 95, 106, 115, 91, 112, 124, 156, 80, 125, 114, 94, 86, 85, 118, 148,
-        164, 110, 150, 152, 136, 136, 94, 86, 86, 86, 94, 142, 164, 132, 112, 150
+        164, 110, 150, 152, 136, 136, 94, 86, 86, 86, 94, 142, 164, 132, 112, 150,
+        128, 144, 106, 108, 132, 116, 92, 100, 124, 92
     };
     public static final int[] HEIGHT = new int[COUNT];
     private static final int[] x = new int[COUNT], y = new int[COUNT];
