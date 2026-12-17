@@ -14,7 +14,10 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::watch;
 use url::Url;
 
-const MS_CLIENT_ID: &str = "00000000402b5328"; // Xbox Live client ID (public)
+pub(crate) const MS_CLIENT_ID: &str = match option_env!("PERCH_MS_CLIENT_ID") {
+    Some(id) => id,
+    None => "00000000402b5328",
+};
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const XBOX_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";

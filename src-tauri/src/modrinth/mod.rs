@@ -82,6 +82,8 @@ pub async fn cmd_search_modrinth(
     game_version: String,
     loader: String,
     offset: u64,
+    category: Option<String>,
+    ordering: Option<String>,
 ) -> Result<SearchResponse, String> {
     validate_search_query(&query)?;
     validate_game_version(&game_version)?;
@@ -91,12 +93,22 @@ pub async fn cmd_search_modrinth(
     }
 
     let http = modrinth_client()?;
-    let facets = serde_json::json!([
-        ["project_type:mod"],
+    let order = ordering.as_deref().unwrap_or("relevance");
+    if !matches!(order, "relevance" | "downloads" | "updated" | "newest") {
+        return Err("Unsupported sort order".into());
+    }
+    let mut facets = vec![
+        ["project_type:mod".to_string()],
         [format!("versions:{}", game_version)],
-        [format!("categories:{}", loader)]
-    ])
-    .to_string();
+        [format!("categories:{}", loader)],
+    ];
+    if let Some(tag) = category.filter(|s| !s.is_empty()) {
+        if tag.len() > 40 || !tag.bytes().all(|c| c.is_ascii_lowercase() || c == b'-') {
+            return Err("Unsupported category".into());
+        }
+        facets.push([format!("categories:{tag}")]);
+    }
+    let facets = serde_json::json!(facets).to_string();
 
     let mut url = Url::parse(&format!("{}/search", API)).map_err(|error| error.to_string())?;
     url.query_pairs_mut()
@@ -104,7 +116,7 @@ pub async fn cmd_search_modrinth(
         .append_pair("facets", &facets)
         .append_pair("limit", "20")
         .append_pair("offset", &offset.to_string())
-        .append_pair("index", "relevance");
+        .append_pair("index", order);
 
     fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
 }

@@ -1,6 +1,8 @@
 // Game Launcher Module — Handles version resolution, library/asset download, JVM spawn
 // Supports Vanilla, Fabric, and Forge with per-instance memory limits
 
+mod arguments;
+
 use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -60,6 +62,8 @@ struct VersionProfile {
     downloads: Option<HashMap<String, Download>>,
     #[serde(rename = "inheritsFrom")]
     inherits_from: Option<String>,
+    #[serde(rename = "type")]
+    version_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,17 +96,21 @@ struct Download {
 struct LibraryRule {
     action: String,
     os: Option<OsRule>,
+    features: Option<HashMap<String, bool>>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
 struct OsRule {
     name: Option<String>,
+    arch: Option<String>,
+    version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct AssetIndexMeta {
     id: String,
     url: String,
+    sha1: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -347,31 +355,42 @@ impl GameLauncher {
         };
         let classpath_str = full_classpath.join(cp_sep);
 
-        // ── 8. Build JVM args (Aikar's flags + profile-specified) ────────────
-        let memory_mb = instance.memory_mb;
-        let mut jvm_args = Self::build_jvm_args(memory_mb, &instance.java_args);
-
-        // Append unconditional JVM args from the version profile (e.g. Fabric's -DFabricMcEmu)
-        if let Some(ref arguments) = version_profile.arguments {
-            if let Some(ref jvm) = arguments.jvm {
-                for arg in jvm {
-                    if let serde_json::Value::String(s) = arg {
-                        jvm_args.push(s.clone());
-                    }
-                }
-            }
-        }
-
-        // ── 9. Build game args ────────────────────────────────────────────────
         let natives_dir = data_dir.join("natives").join(&instance.version);
-        let game_args = Self::build_game_args(
+        // ── 8. Build JVM and game arguments using Mojang's rule evaluation ────
+        let replacements = Self::build_argument_replacements(
             &version_profile,
             &account,
             &game_dir,
             &assets_dir,
             &natives_dir,
             asset_index.id.as_str(),
+            &libs_dir,
+            &classpath_str,
+            cp_sep,
         );
+        let features = HashMap::new();
+        let memory_mb = instance.memory_mb;
+        let mut jvm_args = Self::build_jvm_args(
+            &version_profile,
+            memory_mb,
+            &instance.java_args,
+            &replacements,
+            &features,
+        )?;
+        if !jvm_args
+            .iter()
+            .any(|argument| argument == "-cp" || argument == "-classpath")
+        {
+            jvm_args.push("-cp".to_string());
+            jvm_args.push(classpath_str.clone());
+        }
+        if !jvm_args
+            .iter()
+            .any(|argument| argument.starts_with("-Djava.library.path="))
+        {
+            jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
+        }
+        let game_args = Self::build_game_args(&version_profile, &replacements, &features)?;
 
         // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
         tokio::fs::create_dir_all(&natives_dir).await?;
@@ -381,9 +400,6 @@ impl GameLauncher {
 
         let mut cmd = tokio::process::Command::new(&java_exe);
         cmd.args(&jvm_args)
-            .arg(format!("-Djava.library.path={}", natives_dir.display()))
-            .arg("-cp")
-            .arg(&classpath_str)
             .arg(&version_profile.main_class)
             .args(&game_args)
             .current_dir(&game_dir)
@@ -502,23 +518,8 @@ impl GameLauncher {
             .join(version)
             .join(format!("{}.json", version));
 
-        let profile_json = if profile_path.exists() {
-            tokio::fs::read_to_string(&profile_path).await?
-        } else {
-            let json = http
-                .get(&entry.url)
-                .send()
-                .await?
-                .error_for_status()?
-                .text()
-                .await?;
-            if let Some(parent) = profile_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::write(&profile_path, &json).await?;
-            json
-        };
-
+        download_file_with_hash(http, &entry.url, &profile_path, Some(&entry.sha1)).await?;
+        let profile_json = tokio::fs::read_to_string(&profile_path).await?;
         Ok(serde_json::from_str(&profile_json)?)
     }
 
@@ -592,15 +593,16 @@ impl GameLauncher {
             if fabric.asset_index.is_none() {
                 fabric.asset_index = vanilla.asset_index;
             }
-            // Merge game arguments — Fabric profile only has jvm args, not game args
-            if let Some(vanilla_args) = vanilla.arguments {
-                match fabric.arguments.as_mut() {
-                    Some(fab_args) if fab_args.game.is_none() => {
-                        fab_args.game = vanilla_args.game;
-                    }
-                    None => fabric.arguments = Some(vanilla_args),
-                    _ => {}
+            if let Some(mut base) = vanilla.arguments {
+                if let Some(extra) = fabric.arguments.take() {
+                    base.game
+                        .get_or_insert_with(Vec::new)
+                        .extend(extra.game.unwrap_or_default());
+                    base.jvm
+                        .get_or_insert_with(Vec::new)
+                        .extend(extra.jvm.unwrap_or_default());
                 }
+                fabric.arguments = Some(base);
             }
             if fabric.minecraft_arguments.is_none() {
                 fabric.minecraft_arguments = vanilla.minecraft_arguments;
@@ -675,45 +677,6 @@ impl GameLauncher {
         Ok(classpath)
     }
 
-    fn library_applies(lib: &Library) -> bool {
-        let rules = match &lib.rules {
-            Some(r) => r,
-            None => return true,
-        };
-
-        let current_os = if cfg!(target_os = "windows") {
-            "windows"
-        } else if cfg!(target_os = "macos") {
-            "osx"
-        } else {
-            "linux"
-        };
-
-        let mut allow = false;
-        for rule in rules {
-            match rule.action.as_str() {
-                "allow" => {
-                    if let Some(os) = &rule.os {
-                        if os.name.as_deref() == Some(current_os) {
-                            allow = true;
-                        }
-                    } else {
-                        allow = true;
-                    }
-                }
-                "disallow" => {
-                    if let Some(os) = &rule.os {
-                        if os.name.as_deref() == Some(current_os) {
-                            allow = false;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        allow
-    }
-
     fn maven_path(name: &str) -> Result<String> {
         // Supports group:artifact:version[:classifier][@extension].
         let (coordinates, extension) = name.split_once('@').unwrap_or((name, "jar"));
@@ -781,19 +744,10 @@ impl GameLauncher {
         assets_dir: &Path,
         meta: &AssetIndexMeta,
     ) -> Result<()> {
+        validate_path_component(&meta.id, "Asset index")?;
         let index_path = assets_dir.join("indexes").join(format!("{}.json", meta.id));
-
-        let index_json = if index_path.exists() {
-            tokio::fs::read_to_string(&index_path).await?
-        } else {
-            let json = http.get(&meta.url).send().await?.text().await?;
-            if let Some(parent) = index_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::write(&index_path, &json).await?;
-            json
-        };
-
+        download_file_with_hash(http, &meta.url, &index_path, Some(&meta.sha1)).await?;
+        let index_json = tokio::fs::read_to_string(&index_path).await?;
         let index: AssetIndex = serde_json::from_str(&index_json)?;
         assets::download_assets(app, assets_dir, &index).await
     }
@@ -932,8 +886,8 @@ impl GameLauncher {
         java::download_java(app, required_version).await
     }
 
-    fn build_jvm_args(memory_mb: u32, extra_args: &Option<String>) -> Vec<String> {
-        let mut args = vec![
+    fn heap_args(memory_mb: u32) -> Vec<String> {
+        vec![
             format!("-Xms{}M", (memory_mb / 2).min(512)),
             format!("-Xmx{}M", memory_mb),
             // Let the selected JVM size its collector and grow the heap on demand.
@@ -943,70 +897,7 @@ impl GameLauncher {
             "-Dlog4j2.formatMsgNoLookups=true".to_string(),
             // Disable remote class loading (security + avoids DNS lookups)
             "-Djava.rmi.server.useCodebaseOnly=true".to_string(),
-        ];
-
-        if let Some(extra) = extra_args {
-            for arg in extra.split_whitespace() {
-                args.push(arg.to_string());
-            }
-        }
-
-        args
-    }
-
-    fn build_game_args(
-        profile: &VersionProfile,
-        account: &crate::auth::AuthAccount,
-        game_dir: &Path,
-        assets_dir: &Path,
-        natives_dir: &Path,
-        asset_index_name: &str,
-    ) -> Vec<String> {
-        let replacements: HashMap<&str, String> = [
-            ("${auth_player_name}", account.username.clone()),
-            ("${version_name}", profile.id.clone()),
-            ("${game_directory}", game_dir.to_string_lossy().to_string()),
-            ("${assets_root}", assets_dir.to_string_lossy().to_string()),
-            ("${assets_index_name}", asset_index_name.to_string()),
-            ("${auth_uuid}", account.uuid.clone()),
-            ("${auth_access_token}", account.access_token.clone()),
-            ("${user_type}", "msa".to_string()),
-            ("${version_type}", "release".to_string()),
-            (
-                "${natives_directory}",
-                natives_dir.to_string_lossy().to_string(),
-            ),
-            ("${launcher_name}", "PerchClient".to_string()),
-            ("${launcher_version}", "1.0.0".to_string()),
         ]
-        .into_iter()
-        .collect();
-
-        let mut args = Vec::new();
-
-        if let Some(arguments) = &profile.arguments {
-            if let Some(game) = &arguments.game {
-                for arg in game {
-                    if let serde_json::Value::String(s) = arg {
-                        args.push(Self::replace_vars(s, &replacements));
-                    } // Skip conditional args for now
-                }
-            }
-        } else if let Some(mc_args) = &profile.minecraft_arguments {
-            for part in mc_args.split_whitespace() {
-                args.push(Self::replace_vars(part, &replacements));
-            }
-        }
-
-        args
-    }
-
-    fn replace_vars(s: &str, vars: &HashMap<&str, String>) -> String {
-        let mut result = s.to_string();
-        for (k, v) in vars {
-            result = result.replace(k, v);
-        }
-        result
     }
 }
 
@@ -1176,7 +1067,7 @@ mod library_path_tests {
 
     #[test]
     fn heap_starts_small_and_respects_the_configured_limit() {
-        let args = GameLauncher::build_jvm_args(8192, &None);
+        let args = GameLauncher::heap_args(8192);
         assert!(args.contains(&"-Xms512M".to_string()));
         assert!(args.contains(&"-Xmx8192M".to_string()));
         assert!(!args.iter().any(|arg| arg.contains("AlwaysPreTouch")));

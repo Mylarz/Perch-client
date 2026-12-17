@@ -5,11 +5,9 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::AsyncWriteExt;
-use tokio::sync::Semaphore;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const MOJANG_RESOURCES: &str = "https://resources.download.minecraft.net";
 const MAX_CONCURRENT: usize = 16;
@@ -36,59 +34,60 @@ pub struct DownloadProgress {
 }
 
 pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIndex) -> Result<()> {
-    let http = Arc::new(
-        Client::builder()
-            .user_agent("PerchClient/1.0")
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(DOWNLOAD_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?,
-    );
-    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
-    let total = index.objects.len() as u64;
-    let downloaded = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut handles: Vec<tokio::task::JoinHandle<Result<()>>> =
-        Vec::with_capacity(index.objects.len());
-
+    let http = Client::builder()
+        .user_agent("PerchClient/1.0")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(DOWNLOAD_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let mut objects = std::collections::HashMap::new();
     for (name, object) in &index.objects {
         let hash = normalize_sha1(&object.hash)?;
         if object.size > MAX_ASSET_BYTES {
             bail!("Asset {} exceeds the 100 MiB size limit", name);
         }
-
-        let http = http.clone();
-        let sem = semaphore.clone();
-        let assets_dir = assets_dir.to_path_buf();
-        let size = object.size;
-        let name = name.clone();
-        let app = app.clone();
-        let downloaded = downloaded.clone();
-
-        handles.push(tokio::spawn(async move {
-            let _permit = sem.acquire_owned().await?;
-            let prefix = &hash[..2];
-            let file_path = assets_dir.join("objects").join(prefix).join(&hash);
-
-            let url = format!("{}/{}/{}", MOJANG_RESOURCES, prefix, hash);
-            download_to_file(
-                &http,
-                &url,
-                &file_path,
-                Some(size),
-                Some(&hash),
-                MAX_ASSET_BYTES,
-            )
-            .await?;
-
-            emit_progress(&app, &downloaded, total, name);
-            Ok(())
-        }));
+        if let Some((_, size)) = objects.insert(hash, (name, object.size)) {
+            if size != object.size {
+                bail!("Conflicting sizes for the same asset");
+            }
+        }
     }
 
-    for handle in handles {
-        handle.await??;
+    // Keep at most one batch live. Finish pending writes before returning an error.
+    let total = objects.len() as u64;
+    let mut queue = objects.into_iter();
+    let mut downloaded = 0;
+    let mut last_update = std::time::Instant::now();
+    loop {
+        let batch = queue.by_ref().take(MAX_CONCURRENT);
+        let requests = batch.map(|(hash, (name, size))| {
+            let http = &http;
+            async move {
+                let prefix = &hash[..2];
+                let path = assets_dir.join("objects").join(prefix).join(&hash);
+                let url = format!("{MOJANG_RESOURCES}/{prefix}/{hash}");
+                download_to_file(http, &url, &path, Some(size), Some(&hash), MAX_ASSET_BYTES).await?;
+                Ok::<_, anyhow::Error>(name)
+            }
+        });
+        let results = futures::future::join_all(requests).await;
+        if results.is_empty() {
+            break;
+        }
+        for result in results {
+            let name = result?;
+            downloaded += 1;
+            if downloaded == total || last_update.elapsed() >= Duration::from_millis(100) {
+                let progress = DownloadProgress {
+                    downloaded,
+                    total,
+                    file: name.clone(),
+                };
+                let _ = app.emit("download_progress", progress);
+                last_update = std::time::Instant::now();
+            }
+        }
     }
-
     Ok(())
 }
 
@@ -124,10 +123,8 @@ async fn download_to_file(
     }
 
     if let Some(hash) = expected_hash {
-        if let Some(size) = expected_size {
-            if cached_file_matches(dest, hash, size, max_size).await? {
-                return Ok(());
-            }
+        if cached_file_matches(dest, hash, expected_size, max_size).await? {
+            return Ok(());
         }
     }
 
@@ -227,7 +224,7 @@ async fn download_to_file(
 async fn cached_file_matches(
     path: &Path,
     expected_hash: &str,
-    expected_size: u64,
+    expected_size: Option<u64>,
     max_size: u64,
 ) -> Result<bool> {
     let metadata = match tokio::fs::symlink_metadata(path).await {
@@ -237,15 +234,26 @@ async fn cached_file_matches(
     };
 
     if !metadata.file_type().is_file()
-        || metadata.len() != expected_size
+        || expected_size.is_some_and(|size| metadata.len() != size)
         || metadata.len() > max_size
     {
         return Ok(false);
     }
 
-    let data = tokio::fs::read(path).await?;
+    let file = tokio::fs::File::open(path).await?;
+    let mut reader = file.take(max_size + 1);
+    let mut buffer = vec![0; 65536];
     let mut hasher = Sha1::new();
-    hasher.update(&data);
+    loop {
+        let count = reader.read(&mut buffer).await?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    if reader.limit() == 0 {
+        return Ok(false);
+    }
     Ok(hex::encode(hasher.finalize()) == expected_hash)
 }
 
@@ -295,23 +303,6 @@ fn normalize_sha1(value: &str) -> Result<String> {
     Ok(value.to_ascii_lowercase())
 }
 
-fn emit_progress(
-    app: &AppHandle,
-    downloaded: &std::sync::atomic::AtomicU64,
-    total: u64,
-    file: String,
-) {
-    let count = downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let _ = app.emit(
-        "download_progress",
-        DownloadProgress {
-            downloaded: count,
-            total,
-            file,
-        },
-    );
-}
-
 // --- Tauri Commands ---
 
 #[tauri::command]
@@ -336,6 +327,18 @@ pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, S
 #[cfg(test)]
 mod download_validation_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cache_without_known_size_still_requires_matching_hash() {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        tokio::fs::write(&path, b"abc").await.unwrap();
+        let hash = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        assert!(cached_file_matches(&path, hash, None, 3).await.unwrap());
+        assert!(!cached_file_matches(&path, hash, Some(2), 3).await.unwrap());
+        tokio::fs::write(&path, b"xyz").await.unwrap();
+        assert!(!cached_file_matches(&path, hash, None, 3).await.unwrap());
+        tokio::fs::remove_file(path).await.unwrap();
+    }
 
     #[test]
     fn rejects_malformed_sha1_before_prefix_slicing() {

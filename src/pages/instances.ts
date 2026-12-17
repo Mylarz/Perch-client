@@ -10,20 +10,7 @@ let systemRamMb: number = 16384; // updated once on first load
 export async function renderInstancesPage() {
   const container = document.getElementById('page-instances')!;
 
-  if (!versions) {
-    try {
-      versions = await invoke<VersionManifest>('cmd_get_versions');
-    } catch {
-      showToast('Version list unavailable. Reopen Instances to retry.', 'error');
-    }
-  }
-
-  try {
-    systemRamMb = await invoke<number>('cmd_get_system_ram');
-  } catch {
-    systemRamMb = 16384;
-  }
-
+  await loadOptions();
   const instances = appConfig?.instances ?? [];
   container.innerHTML = `
     <div class="page-header">
@@ -31,10 +18,10 @@ export async function renderInstancesPage() {
       <div class="page-subtitle">Manage your Minecraft instances</div>
     </div>
     <div class="instance-grid" id="instance-grid">
-      <div class="btn-new-instance" id="btn-new-instance">
+      <button type="button" class="btn-new-instance" id="btn-new-instance">
         <span class="plus-icon">+</span>
         <span>New Instance</span>
-      </div>
+      </button>
     </div>
   `;
 
@@ -107,13 +94,52 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   remove.className = 'btn btn-danger';
   remove.id = `inst-delete-${instance.id}`;
   remove.textContent = 'Delete';
-  actions.append(edit, remove);
+  const duplicate = document.createElement('button');
+  duplicate.className = 'btn btn-secondary';
+  duplicate.textContent = 'Duplicate';
+  duplicate.title = 'Copy settings and mod references into a new profile without copying worlds';
+  duplicate.onclick = async () => {
+    duplicate.disabled = true;
+    try {
+      const copy = { ...instance, id: crypto.randomUUID(), game_dir: null,
+        name: instance.name.slice(0, 50).trimEnd() + ' (copy)' };
+      await invoke('cmd_create_instance', {instance: copy});
+      await reloadConfig();
+      await renderInstancesPage();
+      showToast('Profile copied. Worlds stay in the original profile.', 'success');
+    } catch (error) {
+      showToast('Copy failed: ' + error, 'error');
+    } finally { duplicate.disabled = false; }
+  };
+  actions.append(edit, duplicate, remove);
   body.append(stats, actions);
   card.append(head, body);
   return card;
 }
 
-function openInstanceModal(existing: Instance | null) {
+async function loadOptions() {
+  if (!versions) {
+    try {
+      versions = await invoke<VersionManifest>('cmd_get_versions');
+    } catch {
+      showToast('Version list unavailable. Reopen Instances to retry.', 'error');
+    }
+  }
+
+  try {
+    systemRamMb = await invoke<number>('cmd_get_system_ram');
+  } catch {
+    systemRamMb = 16384;
+  }
+
+}
+
+export async function editFromHome(profile: Instance | null, onSaved: (id: string) => void) {
+  await loadOptions();
+  if (!document.querySelector('.modal-overlay')) openInstanceModal(profile, onSaved);
+}
+
+function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => void) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
@@ -169,6 +195,9 @@ function openInstanceModal(existing: Instance | null) {
 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
   const availableVersions = (versions?.versions ?? []).filter(version => version.type === 'release').slice(0, 40);
+  if (!availableVersions.length && !existing) {
+    versionSelect.add(new Option('26.1.2', '26.1.2'));
+  }
   if (existing && !availableVersions.some(v => v.id === existing.version)) {
     versionSelect.add(new Option(existing.version, existing.version, true, true));
   }
@@ -176,7 +205,7 @@ function openInstanceModal(existing: Instance | null) {
     const option = document.createElement('option');
     option.value = version.id;
     option.textContent = version.id;
-    option.selected = existing?.version === version.id;
+    option.selected = (existing?.version ?? '26.1.2') === version.id;
     versionSelect.appendChild(option);
   }
 
@@ -279,7 +308,8 @@ function openInstanceModal(existing: Instance | null) {
       }
       await reloadConfig();
       close();
-      renderInstancesPage();
+      if (onSaved) onSaved(instance.id);
+      else await renderInstancesPage();
     } catch (error) {
       saveButton.disabled = false;
       showToast('Failed: ' + error, 'error');
