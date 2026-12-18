@@ -15,12 +15,40 @@ repositories {
 }
 
 // Keep the shared HUD sources in 26.x names. Only translate changed API calls
-// in the generated 1.21.11 source tree. Never modify the originals.
+// in generated sources. The input event and skin APIs changed in 1.21.9.
+def mc = project.minecraft_version
+def oldInput = mc in ['1.21.6', '1.21.7', '1.21.8']
 def legacySources = tasks.register('legacySources', Sync) {
     from 'src/main/java', 'src/26.1/java'
-    into layout.buildDirectory.dir('generated/sources/mc12111')
+    inputs.property 'minecraft', mc
+    into layout.buildDirectory.dir("generated/sources/mc${mc}")
     filteringCharset = 'UTF-8'
     filter { String line ->
+        if (mc != '1.21.11') {
+            line = line.replace('Identifier', 'ResourceLocation')
+                       .replace('.identifier()', '.location()')
+        }
+        if (oldInput) {
+            if (line.startsWith('import net.minecraft.client.input.') ||
+                line.startsWith('import net.minecraft.core.ClientAsset;')) return null
+            line = line.replace('KeyMapping.Category.MISC', 'KeyMapping.CATEGORY_MISC')
+                .replace('keyPressed(KeyEvent event)', 'keyPressed(int key, int scan, int mods)')
+                .replace('keyPressed(KeyEvent e)', 'keyPressed(int key, int scan, int mods)')
+                .replace('event.key()', 'key').replace('e.key()', 'key')
+                .replace('super.keyPressed(event)', 'super.keyPressed(key, scan, mods)')
+                .replace('super.keyPressed(e)', 'super.keyPressed(key, scan, mods)')
+                .replace('MouseButtonEvent event, boolean twice', 'MouseButtonEvent event')
+                .replace('MouseButtonEvent event', 'double mx, double my, int button')
+                .replace('event.x()', 'mx').replace('event.y()', 'my')
+                .replace('event.button()', 'button')
+                .replace('method = "onButton"', 'method = "onPress"')
+                .replace('MouseButtonInfo info, int action', 'int button, int action, int mods')
+                .replace('info.button()', 'button')
+                .replace('net.minecraft.world.entity.player.PlayerSkin', 'net.minecraft.client.resources.PlayerSkin')
+                .replace('ClientAsset.Texture cape = new ClientAsset.ResourceTexture(CapeManager.CAPE_ID, CapeManager.CAPE_ID);',
+                         'var cape = CapeManager.CAPE_ID;')
+                .replace('skin.body(), cape, skin.elytra()', 'skin.texture(), skin.textureUrl(), cape, skin.elytraTexture()')
+        }
         line.replace('GuiGraphicsExtractor', 'GuiGraphics')
             .replace('extractRenderState(', 'render(')
             .replace('.centeredText(', '.drawCenteredString(')

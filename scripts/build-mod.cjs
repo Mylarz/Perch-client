@@ -32,6 +32,11 @@ function assertJar(filePath) {
 }
 
 const targets = {
+  '1.21.6': '0.128.2+1.21.6',
+  '1.21.7': '0.129.0+1.21.7',
+  '1.21.8': '0.136.1+1.21.8',
+  '1.21.9': '0.134.1+1.21.9',
+  '1.21.10': '0.138.4+1.21.10',
   '1.21.11': '0.141.7+1.21.11',
   '26.2': '0.153.0+26.2',
   '26.1.1': '0.145.4+26.1.1',
@@ -76,7 +81,7 @@ function build(minecraft, api) {
     if (extract.status !== 0) throw new Error('Unable to read Fabric metadata');
     const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'fabric.mod.json'), 'utf8'));
     if (manifest.depends.minecraft !== minecraft ||
-        manifest.depends.java !== (minecraft === '1.21.11' ? '>=21' : '>=25') ||
+        manifest.depends.java !== (minecraft.startsWith('1.21.') ? '>=21' : '>=25') ||
         !manifest.jars?.some(({ file }) => file === 'META-INF/jars/fabric-api-' + api + '.jar' && entries.includes(file))) {
       throw new Error('Incorrect game or Fabric API in JAR for ' + minecraft);
     }

@@ -87,11 +87,11 @@ async function switchVersion() {
 }
 switchVersion()
 
-for (const target of ['1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']) {
+for (const target of ['1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']) {
   assert.equal(context.hasHud('Fabric', target), true)
   assert.equal(context.hasHud('Vanilla', target), false)
   assert.equal(context.hasHud('Forge', target), false)
 }
-for (const target of ['1.21.10', '1.21.11-pre1', '26.2.1', '26.2-pre1']) {
+for (const target of ['1.21.5', '1.21.9-rc1', '1.21.11-pre1', '26.2.1', '26.2-pre1']) {
   assert.equal(context.hasHud('Fabric', target), false)
 }

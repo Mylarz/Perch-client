@@ -60,6 +60,11 @@
       "resources/blossom-client-mod.jar",
       "resources/perch-26.1.jar",
       "resources/perch-26.1.1.jar",
+      "resources/perch-1.21.6.jar",
+      "resources/perch-1.21.7.jar",
+      "resources/perch-1.21.8.jar",
+      "resources/perch-1.21.9.jar",
+      "resources/perch-1.21.10.jar",
       "resources/perch-1.21.11.jar",
       "resources/perch-26.2.jar"
     ],
