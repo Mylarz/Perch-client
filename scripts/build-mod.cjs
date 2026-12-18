@@ -31,11 +31,25 @@ function assertJar(filePath) {
   }
 }
 
-function main() {
-  const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
-  console.log(`Building Fabric mod in ${modDir}`);
+const targets = {
+  '1.21.6': '0.128.2+1.21.6',
+  '1.21.7': '0.129.0+1.21.7',
+  '1.21.8': '0.136.1+1.21.8',
+  '1.21.9': '0.134.1+1.21.9',
+  '1.21.10': '0.138.4+1.21.10',
+  '1.21.11': '0.141.7+1.21.11',
+  '26.2': '0.153.0+26.2',
+  '26.1.1': '0.145.4+26.1.1',
+  '26.1': '0.145.0+26.1',
+  [readProperty('minecraft_version')]: readProperty('fabric_version'),
+};
 
-  const result = spawnSync(gradleCommand, ['--no-daemon', 'build'], {
+function build(minecraft, api) {
+  const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
+  console.log(`Building Perch for Fabric ${minecraft}`);
+
+  const result = spawnSync(gradleCommand, ['build', '--rerun-tasks',
+    '-Pminecraft_version=' + minecraft, '-Pfabric_version=' + api], {
     cwd: modDir,
     stdio: 'inherit',
     shell: process.platform === 'win32',
@@ -61,8 +75,24 @@ function main() {
     throw new Error('Bundled mod is missing Fabric API');
   }
 
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-'));
+  try {
+    const extract = spawnSync('jar', ['xf', builtJar, 'fabric.mod.json'], { cwd: temp });
+    if (extract.status !== 0) throw new Error('Unable to read Fabric metadata');
+    const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'fabric.mod.json'), 'utf8'));
+    if (manifest.depends.minecraft !== minecraft ||
+        manifest.depends.java !== (minecraft.startsWith('1.21.') ? '>=21' : '>=25') ||
+        !manifest.jars?.some(({ file }) => file === 'META-INF/jars/fabric-api-' + api + '.jar' && entries.includes(file))) {
+      throw new Error('Incorrect game or Fabric API in JAR for ' + minecraft);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+
   const resourceDir = path.join(root, 'src-tauri', 'resources');
-  const resourceJar = path.join(resourceDir, 'blossom-client-mod.jar');
+  const filename = minecraft === readProperty('minecraft_version')
+    ? 'blossom-client-mod.jar' : `perch-${minecraft}.jar`;
+  const resourceJar = path.join(resourceDir, filename);
   fs.mkdirSync(resourceDir, { recursive: true });
   fs.copyFileSync(builtJar, resourceJar);
   assertJar(resourceJar);
@@ -71,7 +101,13 @@ function main() {
 }
 
 try {
-  main();
+  if (process.argv[2] === '--api') {
+    const mc = process.argv[3];
+    if (!Object.hasOwn(targets, mc)) throw new Error('Unsupported Fabric target');
+    console.log(targets[mc]);
+  } else {
+    for (const [mc, api] of Object.entries(targets)) build(mc, api);
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

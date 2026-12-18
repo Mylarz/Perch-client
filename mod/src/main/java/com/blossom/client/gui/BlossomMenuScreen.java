@@ -1,5 +1,6 @@
 package com.blossom.client.gui;
 
+import com.blossom.client.GameGui;
 import com.blossom.client.BlossomClient;
 import com.blossom.client.HudLayout;
 import com.blossom.client.config.BlossomConfig;
@@ -35,10 +36,10 @@ public class BlossomMenuScreen extends Screen {
         int startY = panelY + 32;
 
         addRenderableWidget(Button.builder(Component.literal("Edit HUD layout"),
-            button -> this.minecraft.setScreen(new HudEditorScreen()))
+            button -> GameGui.open(minecraft, new HudEditorScreen()))
             .bounds(btnX, startY + ROW_H * 7, BTN_W, BTN_H).build());
         addRenderableWidget(Button.builder(Component.literal("More HUD widgets"),
-            button -> minecraft.setScreen(new WidgetScreen()))
+            button -> GameGui.open(minecraft, new WidgetScreen()))
             .bounds(btnX, startY + ROW_H * 8, BTN_W, BTN_H).build());
         addRow(btnX, startY,             "FPS & TPS Display", BlossomClient.fpsTpsDisplay,
             () -> { if (BlossomClient.fpsTpsDisplay  != null) BlossomClient.fpsTpsDisplay.toggle(); });
@@ -60,7 +61,7 @@ public class BlossomMenuScreen extends Screen {
         boolean on = isOn(module);
         addRenderableWidget(Button.builder(
             Component.literal("§f" + name + "   " + (on ? "§aON" : "§cOFF")),
-            btn -> { toggler.run(); syncConfig(); this.minecraft.setScreen(new BlossomMenuScreen()); }
+            btn -> { toggler.run(); syncConfig(); GameGui.open(minecraft, new BlossomMenuScreen()); }
         ).bounds(x, y, BTN_W, BTN_H).build());
     }
 

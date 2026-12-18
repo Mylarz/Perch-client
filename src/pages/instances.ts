@@ -1,3 +1,4 @@
+import { hasHud, hudRequirement } from '../hud';
 // Instances Page — Create, edit, delete game instances
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
@@ -8,7 +9,7 @@ import type { Instance, LoaderType, VersionManifest } from '../types';
 let versions: VersionManifest | null = null;
 let systemRamMb: number = 16384; // updated once on first load
 
-const hudVersion = '26.1.2';
+const defaultVersion = '26.1.2';
 
 function releaseOptions(manifest: VersionManifest | null, current?: string): string[] {
   const ids = new Set<string>();
@@ -18,7 +19,7 @@ function releaseOptions(manifest: VersionManifest | null, current?: string): str
     // Earlier releases need separate extraction of native classifiers.
     if (major > 1 || (major === 1 && minor >= 19)) ids.add(id);
   }
-  ids.add(hudVersion);
+  ids.add(defaultVersion);
   if (current) ids.add(current);
   return [...ids];
 }
@@ -71,7 +72,7 @@ export async function renderInstancesPage() {
 
 function renderInstanceCard(instance: Instance): HTMLElement {
   const loaderClass = instance.loader.toLowerCase();
-  const modules = instance.loader === 'Fabric' && instance.version === hudVersion
+  const modules = hasHud(instance.loader, instance.version)
     ? Object.values(instance.mods).filter(Boolean).length + ' modules'
     : 'No bundled HUD';
 
@@ -231,7 +232,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
   for (const id of releaseOptions(versions, existing?.version)) {
     const label = id === versions?.latest.release ? id + ' (latest release)' : id;
-    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? hudVersion)));
+    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? defaultVersion)));
   }
 
   const loaderSelect = overlay.querySelector('#inst-loader') as HTMLSelectElement;
@@ -254,9 +255,9 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
     const reuse = targetChanged() && !fresh.checked;
     saveButton.textContent = !existing || (targetChanged() && fresh.checked)
       ? 'Create Instance' : 'Save Changes';
-    hint.textContent = loaderSelect.value === 'Fabric' && versionSelect.value === hudVersion
+    hint.textContent = hasHud(loaderSelect.value, versionSelect.value)
       ? 'Includes Perch modules and Fabric API.'
-      : 'Launcher only. Perch modules require Fabric 26.1.2.';
+      : 'Launcher only. ' + hudRequirement;
     if (reuse) hint.textContent += ' Back up worlds and check mods before switching.';
   };
   fresh.addEventListener('change', updateHint);

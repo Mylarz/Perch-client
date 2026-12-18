@@ -1,0 +1,96 @@
+plugins {
+    id 'fabric-loom' version '1.17.3'
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    maven { url "https://maven.fabricmc.net/" }
+}
+
+// Keep the shared HUD sources in 26.x names. Only translate changed API calls
+// in generated sources. The input event and skin APIs changed in 1.21.9.
+def mc = project.minecraft_version
+def oldInput = mc in ['1.21.6', '1.21.7', '1.21.8']
+def legacySources = tasks.register('legacySources', Sync) {
+    from 'src/main/java', 'src/26.1/java'
+    inputs.property 'minecraft', mc
+    into layout.buildDirectory.dir("generated/sources/mc${mc}")
+    filteringCharset = 'UTF-8'
+    filter { String line ->
+        if (mc != '1.21.11') {
+            line = line.replace('Identifier', 'ResourceLocation')
+                       .replace('.identifier()', '.location()')
+        }
+        if (oldInput) {
+            if (line.startsWith('import net.minecraft.client.input.') ||
+                line.startsWith('import net.minecraft.core.ClientAsset;')) return null
+            line = line.replace('KeyMapping.Category.MISC', 'KeyMapping.CATEGORY_MISC')
+                .replace('keyPressed(KeyEvent event)', 'keyPressed(int key, int scan, int mods)')
+                .replace('keyPressed(KeyEvent e)', 'keyPressed(int key, int scan, int mods)')
+                .replace('event.key()', 'key').replace('e.key()', 'key')
+                .replace('super.keyPressed(event)', 'super.keyPressed(key, scan, mods)')
+                .replace('super.keyPressed(e)', 'super.keyPressed(key, scan, mods)')
+                .replace('MouseButtonEvent event, boolean twice', 'MouseButtonEvent event')
+                .replace('MouseButtonEvent event', 'double mx, double my, int button')
+                .replace('event.x()', 'mx').replace('event.y()', 'my')
+                .replace('event.button()', 'button')
+                .replace('method = "onButton"', 'method = "onPress"')
+                .replace('MouseButtonInfo info, int action', 'int button, int action, int mods')
+                .replace('info.button()', 'button')
+                .replace('net.minecraft.world.entity.player.PlayerSkin', 'net.minecraft.client.resources.PlayerSkin')
+                .replace('ClientAsset.Texture cape = new ClientAsset.ResourceTexture(CapeManager.CAPE_ID, CapeManager.CAPE_ID);',
+                         'var cape = CapeManager.CAPE_ID;')
+                .replace('skin.body(), cape, skin.elytra()', 'skin.texture(), skin.textureUrl(), cape, skin.elytraTexture()')
+        }
+        line.replace('GuiGraphicsExtractor', 'GuiGraphics')
+            .replace('extractRenderState(', 'render(')
+            .replace('.centeredText(', '.drawCenteredString(')
+            .replace('ctx.text(', 'ctx.drawString(')
+            .replace('.fakeItem(', '.renderFakeItem(')
+            .replace('.itemDecorations(', '.renderItemDecorations(')
+            .replace('VanillaHudElements.MOB_EFFECTS', 'VanillaHudElements.STATUS_EFFECTS')
+            .replace('.keymapping.v1.', '.keybinding.v1.')
+            .replace('KeyMappingHelper', 'KeyBindingHelper')
+            .replace('registerKeyMapping(', 'registerKeyBinding(')
+    }
+}
+sourceSets.main.java.setSrcDirs([legacySources])
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Provide the matching Fabric API on clean instances via Loom's nested JAR support.
+    include "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+}
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "minecraft", project.minecraft_version
+    filesMatching("fabric.mod.json") {
+        expand javaMajor: 21, version: project.version, minecraft: project.minecraft_version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+    from("LICENSE") {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}

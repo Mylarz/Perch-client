@@ -14,7 +14,7 @@ const ctx=vm.createContext({URL,console,localStorage,confirm:()=>true,reloadConf
  if(cmd==='cmd_download_mod_file'){if(failed)throw Error('offline');return 'cache/'+args.filename}
  throw Error(cmd)
 }})
-vm.runInContext(ts(src),ctx)
+vm.runInContext(ts(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + src),ctx)
 async function installFile(profile,file){
  const saved=await ctx.downloadFile(profile,file)
  await ctx.mutateMods(profile, paths=>[...paths,saved])

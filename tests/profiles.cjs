@@ -14,7 +14,7 @@ const context = vm.createContext({
     return { instances }
   }
 })
-vm.runInContext(stripTypeScriptTypes(source), context)
+vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + source), context)
 
 async function checkProfiles() {
   const merged = await context.mergeProfileEdits(original, edited)
@@ -67,7 +67,7 @@ async function switchVersion() {
       saved = args.instance
     }
   })
-  vm.runInContext(stripTypeScriptTypes(source), editor)
+  vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + source), editor)
   editor.openInstanceModal({ ...original, memory_mb: 4096, loader_version: 'old',
     game_dir: 'old-worlds', custom_mods: ['a.jar'], disabled_mods: ['b.jar'] }, () => {})
   const version = elements.get('#inst-version')
@@ -86,3 +86,12 @@ async function switchVersion() {
   console.log('Version switch creates an isolated profile')
 }
 switchVersion()
+
+for (const target of ['1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']) {
+  assert.equal(context.hasHud('Fabric', target), true)
+  assert.equal(context.hasHud('Vanilla', target), false)
+  assert.equal(context.hasHud('Forge', target), false)
+}
+for (const target of ['1.21.5', '1.21.9-rc1', '1.21.11-pre1', '26.2.1', '26.2-pre1']) {
+  assert.equal(context.hasHud('Fabric', target), false)
+}

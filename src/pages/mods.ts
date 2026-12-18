@@ -1,3 +1,4 @@
+import { hasHud, hudRequirement } from '../hud';
 // Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
@@ -115,11 +116,11 @@ export async function renderModsPage() {
   const inst = getSelectedInstance();
   if (!inst) return;
 
-  const supported = inst.loader === 'Fabric' && inst.version === '26.1.2';
+  const supported = hasHud(inst.loader, inst.version);
   document.getElementById('btn-save-mods')!.hidden = activeTab !== 'modules' || !supported;
   if (activeTab === 'modules') {
     if (supported) renderModulesTab(inst);
-    else document.getElementById('tab-modules')!.textContent = 'Perch modules require Fabric 26.1.2.';
+    else document.getElementById('tab-modules')!.textContent = hudRequirement;
   }
   if (activeTab === 'browse')    renderBrowseTab(inst);
   if (activeTab === 'installed') renderInstalledTab(inst);
