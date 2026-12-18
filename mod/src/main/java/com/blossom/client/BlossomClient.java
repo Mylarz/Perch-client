@@ -77,8 +77,8 @@ public class BlossomClient implements ClientModInitializer {
         capeManager   = new CapeManager();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (kbMenu.consumeClick() && client.player != null && client.screen == null) {
-                client.setScreen(new BlossomMenuScreen());
+            if (kbMenu.consumeClick() && client.player != null && GameGui.screen(client) == null) {
+                GameGui.open(client, new BlossomMenuScreen());
             }
             if (kbFreeCamera.consumeClick()) freeCamera.toggle();
             if (kbFullbright.consumeClick()) fullbright.toggle();
@@ -143,8 +143,8 @@ public class BlossomClient implements ClientModInitializer {
             Identifier.fromNamespaceAndPath("blossom", "main"),
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
-                if (client.options.hideGui || client.player == null ||
-                    client.screen instanceof com.blossom.client.gui.HudEditorScreen) {
+                if (GameGui.hidden(client) || client.player == null ||
+                    GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
                     telemetry.pause();
                     return;
                 }

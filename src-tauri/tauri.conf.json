@@ -57,7 +57,10 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "resources/blossom-client-mod.jar"
+      "resources/blossom-client-mod.jar",
+      "resources/perch-26.1.jar",
+      "resources/perch-26.1.1.jar",
+      "resources/perch-26.2.jar"
     ],
     "externalBin": [],
     "copyright": "",

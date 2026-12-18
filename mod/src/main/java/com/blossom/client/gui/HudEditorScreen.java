@@ -1,5 +1,6 @@
 package com.blossom.client.gui;
 
+import com.blossom.client.GameGui;
 import com.blossom.client.HudLayout;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -15,7 +16,7 @@ public final class HudEditorScreen extends Screen {
     public HudEditorScreen() { super(Component.literal("Perch HUD editor")); }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void removed() { HudLayout.save(); super.removed(); }
-    @Override public void onClose() { minecraft.setScreen(new BlossomMenuScreen()); }
+    @Override public void onClose() { GameGui.open(minecraft, new BlossomMenuScreen()); }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
         g.fill(0, 0, width, height, 0x44000000);

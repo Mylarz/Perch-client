@@ -1,5 +1,6 @@
 package com.blossom.client.mixin;
 
+import com.blossom.client.GameGui;
 import com.blossom.client.BlossomClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -33,7 +34,7 @@ public class MouseMixin {
         if (BlossomClient.freeCamera == null || !BlossomClient.freeCamera.isEnabled()) return;
 
         Minecraft client = Minecraft.getInstance();
-        if (client == null || client.player == null || client.screen != null) return;
+        if (client == null || client.player == null || GameGui.screen(client) != null) return;
 
         double rawSens = client.options.sensitivity().get();
         float sens = (float)(rawSens * 0.6 + 0.2);

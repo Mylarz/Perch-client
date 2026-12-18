@@ -1,5 +1,6 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.GameGui;
 import com.blossom.client.HudLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -24,7 +25,7 @@ public class KeystrokesHud {
     public void flashRmb() { flashRmb = System.nanoTime() + FLASH_DURATION; }
 
     public void render(GuiGraphicsExtractor ctx, Minecraft client, int screenW, int screenH, long now) {
-        if (!enabled || client.player == null || client.screen != null) return;
+        if (!enabled || client.player == null || GameGui.screen(client) != null) return;
 
         Font font   = client.font;
         int step    = KEY_SIZE + KEY_GAP;

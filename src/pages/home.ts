@@ -1,3 +1,4 @@
+import { hasHud, hudRequirement } from '../hud';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, navigateTo } from '../main';
 import { editFromHome } from './instances';
@@ -111,10 +112,10 @@ export async function renderHomePage() {
   const performance = root.querySelector<HTMLButtonElement>('#open-performance')!;
   const rail = root.querySelector<HTMLButtonElement>('#rail-action')!;
   const fabric = current?.loader === 'Fabric';
-  const bundled = fabric && current.version === '26.1.2';
+  const bundled = current && hasHud(current.loader, current.version);
   root.querySelector('#perch-tip')!.textContent = bundled
     ? 'Open the in-game menu to move widgets and customize your HUD.'
-    : 'Choose Fabric 26.1.2 for the built-in Perch HUD and modules.';
+    : hudRequirement;
   rail.textContent = bundled ? 'Modules ↗' : 'Profiles ↗';
   rail.onclick = () => {
     if (!bundled) return navigateTo('instances');

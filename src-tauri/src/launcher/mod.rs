@@ -177,8 +177,17 @@ async fn install_jar(source: &Path, destination: &Path) -> Result<()> {
     result
 }
 
-fn supports_perch(instance: &Instance) -> bool {
-    instance.loader == LoaderType::Fabric && instance.version == "26.1.2"
+fn bundled_jar(instance: &Instance) -> Option<&'static str> {
+    if instance.loader != LoaderType::Fabric {
+        return None;
+    }
+    match instance.version.as_str() {
+        "26.1" => Some("perch-26.1.jar"),
+        "26.1.1" => Some("perch-26.1.1.jar"),
+        "26.1.2" => Some("blossom-client-mod.jar"),
+        "26.2" => Some("perch-26.2.jar"),
+        _ => None,
+    }
 }
 
 pub struct GameLauncher;
@@ -306,14 +315,14 @@ impl GameLauncher {
             .get(&opts.account_uuid)
             .cloned()
             .unwrap_or_default();
-        if supports_perch(&instance) {
+        if let Some(resource) = bundled_jar(&instance) {
             let _ = app.emit("launch_status", "Installing Perch mods...");
             Self::inject_blossom_mods(
                 app,
                 &game_dir,
                 &instance.mods,
                 &instance.keybinds,
-                &instance.loader,
+                resource,
                 cape_url,
             )
             .await?;
@@ -736,17 +745,13 @@ impl GameLauncher {
         game_dir: &Path,
         mods_config: &ModConfig,
         keybinds: &KeybindConfig,
-        loader: &LoaderType,
+        resource: &str,
         cape_url: String,
     ) -> Result<()> {
-        if *loader != LoaderType::Fabric {
-            return Ok(()); // Only inject for Fabric instances
-        }
-
         let mods_dir = game_dir.join("mods");
         tokio::fs::create_dir_all(&mods_dir).await?;
 
-        let blossom_jar = Self::blossom_jar_path(app);
+        let blossom_jar = app.path().resource_dir()?.join("resources").join(resource);
         if Self::blossom_jar_valid(&blossom_jar) {
             let dest = mods_dir.join("blossom-client-mod.jar");
             install_jar(&blossom_jar, &dest).await?;
@@ -796,14 +801,6 @@ impl GameLauncher {
         tokio::fs::write(&mod_config_path, config_json).await?;
 
         Ok(())
-    }
-
-    fn blossom_jar_path(app: &AppHandle) -> PathBuf {
-        app.path()
-            .resource_dir()
-            .unwrap_or_default()
-            .join("resources")
-            .join("blossom-client-mod.jar")
     }
 
     fn blossom_jar_valid(path: &Path) -> bool {
@@ -1198,16 +1195,28 @@ mod java_runtime_selection_tests {
     }
 
     #[test]
-    fn bundled_jar_stays_on_its_fabric_target() {
-        let mut profile = Instance::default();
-        assert!(supports_perch(&profile));
-        for version in ["1.19", "1.20.1", "1.21.11", "26.2"] {
-            profile.version = version.into();
-            assert!(!supports_perch(&profile));
+    fn selects_only_the_matching_fabric_jar() {
+        for (version, file) in [
+            ("26.1", "perch-26.1.jar"),
+            ("26.1.1", "perch-26.1.1.jar"),
+            ("26.1.2", "blossom-client-mod.jar"),
+            ("26.2", "perch-26.2.jar"),
+        ] {
+            let mut profile = Instance {
+                version: version.into(),
+                ..Instance::default()
+            };
+            assert_eq!(bundled_jar(&profile), Some(file));
+            profile.loader = LoaderType::Vanilla;
+            assert_eq!(bundled_jar(&profile), None);
         }
-        profile.version = "26.1.2".into();
-        profile.loader = LoaderType::Vanilla;
-        assert!(!supports_perch(&profile));
+        for version in ["1.19", "1.21.11", "26.2.1", "26.2-pre1", "../26.2"] {
+            let profile = Instance {
+                version: version.into(),
+                ..Instance::default()
+            };
+            assert_eq!(bundled_jar(&profile), None);
+        }
     }
 
     #[test]

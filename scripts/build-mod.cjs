@@ -69,6 +69,19 @@ function build(minecraft, api) {
     throw new Error('Bundled mod is missing Fabric API');
   }
 
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-'));
+  try {
+    const extract = spawnSync('jar', ['xf', builtJar, 'fabric.mod.json'], { cwd: temp });
+    if (extract.status !== 0) throw new Error('Unable to read Fabric metadata');
+    const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'fabric.mod.json'), 'utf8'));
+    if (manifest.depends.minecraft !== minecraft ||
+        !manifest.jars?.some(({ file }) => file === 'META-INF/jars/fabric-api-' + api + '.jar' && entries.includes(file))) {
+      throw new Error('Incorrect game or Fabric API in JAR for ' + minecraft);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+
   const resourceDir = path.join(root, 'src-tauri', 'resources');
   const filename = minecraft === readProperty('minecraft_version')
     ? 'blossom-client-mod.jar' : `perch-${minecraft}.jar`;

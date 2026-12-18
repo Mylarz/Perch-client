@@ -14,6 +14,9 @@ repositories {
     maven { url "https://maven.fabricmc.net/" }
 }
 
+def guiVersion = project.minecraft_version == '26.2' ? '26.2' : '26.1'
+sourceSets.main.java.srcDir("src/${guiVersion}/java")
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -44,3 +47,20 @@ jar {
         rename { "${it}_${project.base.archivesName.get()}" }
     }
 }
+
+// Check the game's input and rendering hooks against each resolved client.
+tasks.register('inspectHudHooks', Exec) {
+    def cp = sourceSets.main.compileClasspath
+    doFirst {
+        def game = cp.files.find { it.name.startsWith('minecraft-') && it.name.endsWith('.jar') && !it.name.contains('libraries') }
+        if (game) {
+            commandLine 'javap', '-private', '-classpath', game.absolutePath,
+                'net.minecraft.client.MouseHandler', 'net.minecraft.client.player.AbstractClientPlayer',
+                'net.minecraft.client.gui.Gui', 'net.minecraft.world.entity.player.PlayerSkin'
+        } else {
+            commandLine 'javap', '-version'
+        }
+    }
+    ignoreExitValue = true
+}
+compileJava.dependsOn inspectHudHooks

@@ -1,5 +1,6 @@
 package com.blossom.client.gui;
 
+import com.blossom.client.GameGui;
 import com.blossom.client.HudLayout;
 import com.blossom.client.modules.SessionTools;
 import com.blossom.client.modules.Telemetry;
@@ -20,7 +21,7 @@ public final class WidgetScreen extends Screen {
     }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void removed() { if (dirty) HudLayout.save(); super.removed(); }
-    @Override public void onClose() { minecraft.setScreen(new BlossomMenuScreen()); }
+    @Override public void onClose() { GameGui.open(minecraft, new BlossomMenuScreen()); }
 
     private Component label(int i) {
         return Component.literal(HudLayout.LABEL[i] + (HudLayout.enabled(i) ? "  ON" : "  OFF"));
@@ -48,7 +49,7 @@ public final class WidgetScreen extends Screen {
         for (int n = 0; n < tabs.length; n++) {
             int target = n;
             var tab = Button.builder(Component.literal(tabs[n]),
-                b -> minecraft.setScreen(new WidgetScreen(target))).bounds(x + n * 76, y, 72, 20).build();
+                b -> GameGui.open(minecraft, new WidgetScreen(target))).bounds(x + n * 76, y, 72, 20).build();
             tab.active = n != page;
             addRenderableWidget(tab);
         }
@@ -95,7 +96,7 @@ public final class WidgetScreen extends Screen {
             addRenderableWidget(clear);
         }
         addRenderableWidget(Button.builder(Component.literal("Edit positions"),
-            b -> minecraft.setScreen(new HudEditorScreen())).bounds(x, y + 196, 148, 20).build());
+            b -> GameGui.open(minecraft, new HudEditorScreen())).bounds(x, y + 196, 148, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Done"),
             b -> onClose()).bounds(x + 152, y + 196, 148, 20).build());
     }

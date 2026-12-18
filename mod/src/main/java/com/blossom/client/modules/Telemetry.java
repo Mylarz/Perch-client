@@ -1,5 +1,6 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.GameGui;
 import com.blossom.client.HudLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -76,7 +77,7 @@ public final class Telemetry {
             lastWorld = client.level;
             pause();
         }
-        if (client.options.hideGui || client.screen instanceof com.blossom.client.gui.HudEditorScreen) {
+        if (GameGui.hidden(client) || GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
             pause();
             return;
         }
@@ -325,7 +326,7 @@ public final class Telemetry {
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
         if (lastWorld != client.level || lastPlayer != client.player || drawCount == 0 || revision != HudLayout.revision()) return;
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
-            if (client.screen != null) frames.reset();
+            if (GameGui.screen(client) != null) frames.reset();
             else frames.sample(now, HudLayout.enabled(33));
         }
         for (int n = 0; n < drawCount; n++) {
