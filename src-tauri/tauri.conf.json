@@ -60,6 +60,7 @@
       "resources/blossom-client-mod.jar",
       "resources/perch-26.1.jar",
       "resources/perch-26.1.1.jar",
+      "resources/perch-1.21.11.jar",
       "resources/perch-26.2.jar"
     ],
     "externalBin": [],

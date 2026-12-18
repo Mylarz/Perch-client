@@ -1,6 +1,6 @@
 # Perch Client
 
-Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 26.1, 26.1.1, 26.1.2 and 26.2 with Java 25. This project is unaffiliated with Mojang or Microsoft.
+Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2 and 26.2 with Java 25. This project is unaffiliated with Mojang or Microsoft.
 
 ## Microsoft sign-in
 
@@ -11,7 +11,7 @@ The production-release workflow requires PERCH_MS_CLIENT_ID for the approved app
 ## Play and customize
 
 1. Sign in with an account that has Minecraft Java Edition access.
-2. Select Create profile or open Profiles. Choose Fabric and Minecraft 26.1, 26.1.1, 26.1.2 or 26.2 to use the bundled HUD. Other versions do not receive the Perch mod. Forge is unsupported.
+2. Select Create profile or open Profiles. Choose Fabric and Minecraft 1.21.11, 26.1, 26.1.1, 26.1.2 or 26.2 to use the bundled HUD. Other versions do not receive the Perch mod. Forge is unsupported.
 3. Press Play. In a world, press Right Shift or your configured menu binding.
 4. Open More HUD widgets to turn on additional displays. Open Edit positions to drag them. Tab cycles through elements, arrows move the selected one, R resets its position and Esc saves.
 5. In Mods, select a profile before installing a JAR. Required dependencies appear in a confirmation prompt. Check update works for Modrinth installs recorded on this device. Perch applies mod changes on the next launch.

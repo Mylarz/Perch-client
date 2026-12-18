@@ -182,6 +182,7 @@ fn bundled_jar(instance: &Instance) -> Option<&'static str> {
         return None;
     }
     match instance.version.as_str() {
+        "1.21.11" => Some("perch-1.21.11.jar"),
         "26.1" => Some("perch-26.1.jar"),
         "26.1.1" => Some("perch-26.1.1.jar"),
         "26.1.2" => Some("blossom-client-mod.jar"),
@@ -1197,6 +1198,7 @@ mod java_runtime_selection_tests {
     #[test]
     fn selects_only_the_matching_fabric_jar() {
         for (version, file) in [
+            ("1.21.11", "perch-1.21.11.jar"),
             ("26.1", "perch-26.1.jar"),
             ("26.1.1", "perch-26.1.1.jar"),
             ("26.1.2", "blossom-client-mod.jar"),
@@ -1210,7 +1212,7 @@ mod java_runtime_selection_tests {
             profile.loader = LoaderType::Vanilla;
             assert_eq!(bundled_jar(&profile), None);
         }
-        for version in ["1.19", "1.21.11", "26.2.1", "26.2-pre1", "../26.2"] {
+        for version in ["1.19", "1.21.10", "26.2.1", "26.2-pre1", "../26.2"] {
             let profile = Instance {
                 version: version.into(),
                 ..Instance::default()
