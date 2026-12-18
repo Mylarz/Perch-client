@@ -94,7 +94,13 @@ function build(minecraft, api) {
 }
 
 try {
-  for (const [mc, api] of Object.entries(targets)) build(mc, api);
+  if (process.argv[2] === '--api') {
+    const mc = process.argv[3];
+    if (!Object.hasOwn(targets, mc)) throw new Error('Unsupported Fabric target');
+    console.log(targets[mc]);
+  } else {
+    for (const [mc, api] of Object.entries(targets)) build(mc, api);
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
