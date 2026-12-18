@@ -20,10 +20,11 @@ public final class PerchSmoke implements ClientModInitializer {
     }
 
     private void tick(Minecraft client) {
-        if (ticks == 0 && GameGui.screen(client) == null) return;
+        // Asset loading replaces the initial screen. Count only unobscured ticks.
+        if (GameGui.hasOverlay(client) || (ticks == 0 && GameGui.screen(client) == null)) return;
         if (++ticks % 20 != 0) return;
         if (expected != null && GameGui.screen(client) != expected)
-            throw new AssertionError("Lost " + expected.getClass().getName());
+            throw new AssertionError("Lost " + expected.getClass().getName() + " to " + GameGui.screen(client));
         switch (ticks) {
             case 20 -> expected = new BlossomMenuScreen();
             case 40 -> expected = new WidgetScreen();

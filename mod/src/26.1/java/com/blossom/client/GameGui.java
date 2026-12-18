@@ -14,6 +14,10 @@ public final class GameGui {
         client.setScreen(screen);
     }
 
+    public static boolean hasOverlay(Minecraft client) {
+        return client.getOverlay() != null;
+    }
+
     public static boolean hidden(Minecraft client) {
         return client.options.hideGui;
     }
