@@ -92,7 +92,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@d9c87d481d55275bb5441eef3fe0e46805f9ef70 # v3
         with:
-          gradle-version: 9.4.1
+          gradle-version: 9.5.1
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 

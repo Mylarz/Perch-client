@@ -31,11 +31,19 @@ function assertJar(filePath) {
   }
 }
 
-function main() {
-  const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
-  console.log(`Building Fabric mod in ${modDir}`);
+const targets = {
+  '26.2': '0.153.0+26.2',
+  '26.1.1': '0.145.4+26.1.1',
+  '26.1': '0.145.0+26.1',
+  [readProperty('minecraft_version')]: readProperty('fabric_version'),
+};
 
-  const result = spawnSync(gradleCommand, ['--no-daemon', 'build'], {
+function build(minecraft, api) {
+  const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
+  console.log(`Building Perch for Fabric ${minecraft}`);
+
+  const result = spawnSync(gradleCommand, ['build', '--rerun-tasks',
+    '-Pminecraft_version=' + minecraft, '-Pfabric_version=' + api], {
     cwd: modDir,
     stdio: 'inherit',
     shell: process.platform === 'win32',
@@ -62,7 +70,9 @@ function main() {
   }
 
   const resourceDir = path.join(root, 'src-tauri', 'resources');
-  const resourceJar = path.join(resourceDir, 'blossom-client-mod.jar');
+  const filename = minecraft === readProperty('minecraft_version')
+    ? 'blossom-client-mod.jar' : `perch-${minecraft}.jar`;
+  const resourceJar = path.join(resourceDir, filename);
   fs.mkdirSync(resourceDir, { recursive: true });
   fs.copyFileSync(builtJar, resourceJar);
   assertJar(resourceJar);
@@ -71,7 +81,7 @@ function main() {
 }
 
 try {
-  main();
+  for (const [mc, api] of Object.entries(targets)) build(mc, api);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
