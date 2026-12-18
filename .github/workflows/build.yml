@@ -48,6 +48,7 @@ jobs:
           api=$(node scripts/build-mod.cjs --api "$MC")
           xvfb-run -a gradle -p mod runClient "-Pminecraft_version=$MC" "-Pfabric_version=$api" | tee smoke.log
           grep -q PERCH_SCREEN_TEST_PASSED smoke.log
+          if grep -Fq "Mixin apply for mod blossom-client failed" smoke.log; then exit 1; fi
 
   play-layout:
     runs-on: ubuntu-latest

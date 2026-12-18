@@ -15,6 +15,6 @@ public final class GameGui {
     }
 
     public static boolean hidden(Minecraft client) {
-        return client.gui.hud().isHidden();
+        return client.gui.hud.isHidden();
     }
 }
