@@ -1,3 +1,4 @@
+import { preferences } from '../preferences';
 import { hasHud, hudRequirement } from '../hud';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, navigateTo } from '../main';
@@ -195,6 +196,7 @@ export async function renderHomePage() {
     if (phase !== 'idle') return;
     if (!selected) return editFromHome(null, choose);
     if (!account) return document.getElementById('account-badge')?.click();
+    if (preferences.confirmPlay === 'true' && !confirm('Launch ' + current?.name + ' (' + current?.version + ')?')) return;
     const opts: LaunchOptions = {
       instance_id: selected, account_uuid: account,
       close_launcher: appConfig?.settings.close_on_launch ?? false

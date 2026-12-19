@@ -1,4 +1,5 @@
 // Perch Client — Main TypeScript SPA Entry Point
+import { loadPreferences, preferences } from './preferences';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -65,6 +66,7 @@ function setupWindowControls() {
     if (e.button !== 0 || !(e.target instanceof Element)) return;
     if (e.target.closest('button, input, select, a, #account-badge, [role="button"]')) return;
     e.preventDefault();
+    if (e.detail === 2 && preferences.doubleClick === 'false') return;
     const action = e.detail === 2 ? invoke('cmd_maximize_window') : getCurrentWindow().startDragging();
     void action.catch(error => console.error('Window control failed', error));
   });
@@ -280,11 +282,23 @@ async function setupEventListeners() {
 
 // ── Bootstrap ─────────────────────────────────────────────────────
 async function init() {
+  loadPreferences();
   setupWindowControls();
+  document.addEventListener('keydown', event => {
+    if (preferences.shortcuts !== 'true' || !event.ctrlKey || event.altKey || event.shiftKey ||
+        event.defaultPrevented || document.querySelector('[aria-modal="true"], .modal-overlay, dialog[open]') ||
+        (event.target instanceof Element && event.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable]'))) return;
+    const target = event.key === ',' ? 'settings' : Object.keys(PAGES)[Number(event.key) - 1];
+    if (target) {
+      event.preventDefault();
+      navigateTo(target);
+    }
+  });
   setupNavigation();
   await reloadConfig();
   await setupEventListeners();
-  await PAGES['home']();
+  if (preferences.start === 'home') await PAGES.home();
+  else navigateTo(preferences.start);
 }
 
 document.addEventListener('DOMContentLoaded', init);

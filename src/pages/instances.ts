@@ -1,3 +1,4 @@
+import { preferences } from '../preferences';
 import { hasHud, hudRequirement } from '../hud';
 // Instances Page — Create, edit, delete game instances
 import { invoke } from '@tauri-apps/api/core';
@@ -230,13 +231,13 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   nameInput.value = existing?.name ?? '';
 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
-  for (const id of releaseOptions(versions, existing?.version)) {
+  for (const id of releaseOptions(versions, existing?.version ?? preferences.version)) {
     const label = id === versions?.latest.release ? id + ' (latest release)' : id;
-    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? defaultVersion)));
+    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? preferences.version)));
   }
 
   const loaderSelect = overlay.querySelector('#inst-loader') as HTMLSelectElement;
-  loaderSelect.value = existing?.loader ?? 'Fabric';
+  loaderSelect.value = existing?.loader ?? preferences.loader;
 
   const hint = document.createElement('small');
   hint.style.color = 'var(--text-muted)';
@@ -268,7 +269,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
 
   const ramInput = overlay.querySelector('#inst-ram') as HTMLInputElement;
   ramInput.max = String(systemRamMb);
-  ramInput.value = String(Math.min(existing?.memory_mb ?? 2048, systemRamMb));
+  ramInput.value = String(Math.min(existing?.memory_mb ?? Number(preferences.ram), systemRamMb));
   const ramTotal = overlay.querySelector('#inst-ram-total')!;
   ramTotal.textContent = ` · system total: ${systemRamMb.toLocaleString()} MB`;
 

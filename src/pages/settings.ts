@@ -1,4 +1,5 @@
-// Settings Page
+import { mountPreferences } from '../preferences';
+import '../styles/preferences.css';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
 import { showToast } from '../utils/toast';
@@ -19,10 +20,18 @@ export async function renderSettingsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Settings</h1>
-      <div class="page-subtitle">Launcher configuration</div>
+      <div class="page-subtitle"><span id="pref-status" role="status">Preferences save automatically on this device</span></div>
     </div>
 
-    <div style="max-width:640px;display:flex;flex-direction:column;gap:0">
+    <div class="pref-layout">
+      <aside>
+        <nav aria-label="Settings sections"></nav>
+        <button id="reset-prefs">Reset preferences</button>
+      </aside>
+      <div class="pref-panels"></div>
+    </div>
+    <div id="native-settings">
+      <p>Use Save Settings to apply Java, launch and Discord changes.</p>
       <div class="settings-card">
         <div class="settings-card-head">
           <div class="settings-head-icon">☕</div>
@@ -44,7 +53,7 @@ export async function renderSettingsPage() {
       <div class="settings-card">
         <div class="settings-card-head">
           <div class="settings-head-icon">⚙</div>
-          <div class="settings-head-title">Launcher Behavior</div>
+          <div class="settings-head-title">Launch &amp; Discord</div>
         </div>
         <div class="settings-card-body">
           <div class="settings-row">
@@ -61,7 +70,7 @@ export async function renderSettingsPage() {
           <div class="settings-row">
             <div class="settings-row-info">
               <div class="settings-row-label">Discord Rich Presence</div>
-              <div class="settings-row-sub">Show current Minecraft session in your Discord status, works instantly, no setup needed</div>
+              <div class="settings-row-sub">Show your current Minecraft session on Discord</div>
             </div>
             <label class="toggle-switch">
               <input type="checkbox" id="setting-discord" aria-label="Discord Rich Presence">
@@ -87,6 +96,7 @@ export async function renderSettingsPage() {
     </div>
   `;
 
+  mountPreferences(container);
   const javaPathInput = document.getElementById('java-path') as HTMLInputElement;
   javaPathInput.value = javaPath;
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;
@@ -199,6 +209,7 @@ export function refreshAccounts() {
       username.style.cssText = 'font-weight:600;font-size:13px';
       username.textContent = account.username;
       const uuid = document.createElement('div');
+      uuid.className = 'account-uuid';
       uuid.style.cssText = 'font-family:var(--font-mono);font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
       uuid.textContent = account.uuid;
       details.append(username, uuid);
