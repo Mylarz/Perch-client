@@ -43,7 +43,6 @@
 :root[data-pref-tone]:not([data-pref-tone=iris]) .play-hero {
   background:radial-gradient(ellipse at 68% 50%,color-mix(in srgb,var(--lilac) 32%,#0c0b15),#0c0b15 75%);
 }
-:root[data-pref-tone] #app .top-tabs .top-tab.active { box-shadow:inset 0 -2px var(--lilac); border-color:color-mix(in srgb,var(--lilac) 34%,transparent); }
 [data-pref-motion=true] *, [data-pref-motion=true] *::before, [data-pref-motion=true] *::after {
   transition:none !important; animation:none !important; scroll-behavior:auto !important;
 }

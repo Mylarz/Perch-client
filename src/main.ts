@@ -25,6 +25,56 @@ const PAGES: Record<string, () => Promise<void>> = {
   settings:  async () => renderSettingsPage(),
 };
 
+// Keep one lens alive across navigations so interrupted transitions retarget smoothly.
+function alignLens(bar: HTMLElement, tab: HTMLElement) {
+  bar.style.setProperty('--lens-x', tab.offsetLeft + 'px');
+  bar.style.setProperty('--lens-width', tab.offsetWidth + 'px');
+}
+
+function setupGlassBar() {
+  const bar = document.querySelector<HTMLElement>('.top-tabs')!;
+  const align = () => alignLens(bar, bar.querySelector<HTMLElement>('[aria-current="page"]')!);
+  align();
+  bar.classList.add('glass-ready');
+  const resize = new ResizeObserver(align);
+  resize.observe(bar);
+  bar.querySelectorAll('.top-tab').forEach(tab => resize.observe(tab));
+  requestAnimationFrame(() => bar.classList.add('glass-moving'));
+}
+
+let finishExit: (() => void) | undefined;
+
+function hidePage(panel: HTMLElement, scroll: number, direction: number) {
+  finishExit?.();
+  if (preferences.motion === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    panel.classList.remove('active');
+    return;
+  }
+  // An interrupted entry should fade from its current frame.
+  const frame = getComputedStyle(panel);
+  const opacity = frame.opacity;
+  const transform = frame.transform;
+  panel.style.setProperty('--exit-opacity', opacity);
+  panel.style.setProperty('--exit-transform', transform);
+  panel.classList.remove('active');
+  panel.inert = true;
+  panel.style.setProperty('--exit-offset', -scroll + 'px');
+  panel.style.setProperty('--exit-shift', -direction * 14 + 'px');
+  panel.classList.add('leaving');
+  const cleanup = () => {
+    clearTimeout(timer);
+    panel.classList.remove('leaving');
+    panel.inert = false;
+    panel.style.removeProperty('--exit-opacity');
+    panel.style.removeProperty('--exit-transform');
+    panel.style.removeProperty('--exit-offset');
+    panel.style.removeProperty('--exit-shift');
+    finishExit = undefined;
+  };
+  const timer = window.setTimeout(cleanup, 190);
+  finishExit = cleanup;
+}
+
 export function navigateTo(page: string) {
   if (page === currentPage) return;
 
@@ -33,18 +83,19 @@ export function navigateTo(page: string) {
   const next = tabs.findIndex(t => t.dataset.page === page);
   if (next < 0) return;
   const previous = tabs.findIndex(t => t.dataset.page === currentPage);
-  const old = document.getElementById('page-' + currentPage);
-  old?.classList.remove('active', 'tab-change');
-  bar.style.setProperty('--tab', String(next));
+  const content = document.getElementById('content')!;
+  const direction = next > previous ? 1 : -1;
+  hidePage(document.getElementById('page-' + currentPage)!, content.scrollTop, direction);
+  alignLens(bar, tabs[next]);
   tabs.forEach((tab, i) => {
     tab.classList.toggle('active', i === next);
     if (i === next) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   });
   const panel = document.getElementById('page-' + page)!;
-  panel.style.setProperty('--from', next > previous ? '46px' : '-46px');
-  panel.classList.add('active', 'tab-change');
-  document.getElementById('content')?.scrollTo(0, 0);
+  panel.style.setProperty('--from', direction * 22 + 'px');
+  panel.classList.add('active');
+  content.scrollTop = 0;
   currentPage = page;
   PAGES[page]?.();
 }
@@ -295,6 +346,7 @@ async function init() {
     }
   });
   setupNavigation();
+  setupGlassBar();
   await reloadConfig();
   await setupEventListeners();
   if (preferences.start === 'home') await PAGES.home();
