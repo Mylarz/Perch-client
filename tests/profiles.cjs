@@ -68,6 +68,18 @@ async function switchVersion() {
     }
   })
   vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + source), editor)
+  const prefs = fs.readFileSync('src/preferences.ts', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+  vm.runInContext(stripTypeScriptTypes(prefs), editor)
+  assert.equal(editor.parsePreferences('{').ram, '2048')
+  assert.equal(editor.parsePreferences('{"loader":"Forge"}').loader, 'Fabric')
+  editor.document.documentElement = { dataset: {} }
+  editor.localStorage = { getItem: () => JSON.stringify({ ram: '6144', loader: 'Vanilla', version: '1.21.11' }) }
+  editor.loadPreferences()
+  editor.openInstanceModal(null, () => {})
+  assert.equal(elements.get('#inst-ram').value, '6144')
+  assert.equal(elements.get('#inst-loader').value, 'Vanilla')
+  assert.equal(elements.get('#inst-version').value, '1.21.11')
+  elements.clear()
   editor.openInstanceModal({ ...original, memory_mb: 4096, loader_version: 'old',
     game_dir: 'old-worlds', custom_mods: ['a.jar'], disabled_mods: ['b.jar'] }, () => {})
   const version = elements.get('#inst-version')

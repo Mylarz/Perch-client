@@ -6,12 +6,16 @@ const dom={},make=()=>({children:[],style:{},classList:{contains:()=>visible,tog
 const node=k=>dom[k]??=make()
 let appConfig={accounts:[{uuid:'A',username:'User'}],instances:[{name:'Test',id:'1',version:'26.1.2',loader:'Fabric'},{name:'Two',id:'2',version:'26.1.2',loader:'Vanilla'}],settings:{}}
 let calls=0
-const ctx=vm.createContext({selectModsProfile:id=>target=id,document:{createElement:make,getElementById:id=>node('#'+id)},localStorage:{getItem(){},setItem(){}},Option:class{constructor(label,id){this.id=id}},appConfig,invoke:async(c,{opts})=>{assert.equal(opts.instance_id,'2');assert.equal(opts.account_uuid,'A');if(++calls===1)throw Error('offline')}})
+const ctx=vm.createContext({preferences:{confirmPlay:"false"},selectModsProfile:id=>target=id,document:{createElement:make,getElementById:id=>node('#'+id)},localStorage:{getItem(){},setItem(){}},Option:class{constructor(label,id){this.id=id}},appConfig,invoke:async(c,{opts})=>{assert.equal(opts.instance_id,'2');assert.equal(opts.account_uuid,'A');if(++calls===1)throw Error('offline')}})
 vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + src),ctx)
 ;(async()=>{
  await ctx.renderHomePage()
  const b=node('#btn-launch'),s=node('#perch-profiles')
  assert.deepEqual(s.children.map(o=>o.id),['1','2']);s.value='2';await s.onchange();assert.equal(target,'2');assert.equal(node('#perch-profiles').value,'2')
+ ctx.preferences.confirmPlay='true'
+ ctx.confirm=()=>false
+ await b.onclick();assert.equal(calls,0)
+ ctx.confirm=()=>true
  await b.onclick();assert.equal(b.textContent,'Retry');assert.match(node('#perch-state').textContent,/offline/)
  await b.onclick();assert.equal(b.textContent,'Running');assert.equal(b.disabled,true)
  ctx.endSession();assert.equal(b.textContent,'Play')

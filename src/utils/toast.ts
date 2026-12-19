@@ -1,4 +1,4 @@
-// Toast notification utility
+import { preferences } from '../preferences';
 let toastContainer: HTMLElement | null = null;
 
 function getContainer() {
@@ -10,7 +10,9 @@ function getContainer() {
   return toastContainer;
 }
 
-export function showToast(message: string, type: 'success' | 'error' | 'info' = 'info', duration = 4000) {
+export function showToast(message: string, type: 'success' | 'error' | 'info' = 'info', duration = Number(preferences.duration)) {
+  if (type !== 'error' && preferences[type] === 'false') return;
+  if (type === 'error') duration = Math.max(duration, 4000);
   const container = getContainer();
   const toast = document.createElement('div');
   toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
