@@ -59,6 +59,7 @@ async function switchVersion() {
     document: { createElement: () => new Field() },
     Option: class { constructor(label, value, _, selected) { Object.assign(this, { value, selected }) } },
     crypto: { randomUUID: () => 'new' },
+    modVersionEditor: () => ({section: {}, changes: new Map()}),
     mountModal: () => () => {},
     showToast: (message, type) => { if (type === 'error') throw Error(message) },
     reloadConfig: async () => {},

@@ -1,3 +1,4 @@
+import { modVersionEditor, saveModVersions } from './mods';
 import { preferences } from '../preferences';
 import { hasHud, hudRequirement } from '../hud';
 // Instances Page — Create, edit, delete game instances
@@ -248,10 +249,13 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   separate.append(fresh, ' Create a separate profile with fresh worlds and mods');
   const footer = overlay.querySelector('.modal-footer')!;
   footer.before(separate);
+  const mods = existing?.custom_mods.length && existing.loader === 'Fabric'
+    ? modVersionEditor(existing, footer) : null;
   const targetChanged = () => !!existing &&
     (existing.version !== versionSelect.value || existing.loader !== loaderSelect.value);
   const saveButton = overlay.querySelector('#btn-inst-save') as HTMLButtonElement;
   const updateHint = () => {
+    if (mods) mods.section.hidden = targetChanged();
     separate.hidden = !targetChanged();
     const reuse = targetChanged() && !fresh.checked;
     saveButton.textContent = !existing || (targetChanged() && fresh.checked)
@@ -338,7 +342,13 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
     cancel.disabled = saveButton.disabled = true;
     try {
       if (existing && !fork) {
-        await invoke('cmd_update_instance', { instance: await mergeProfileEdits(existing, instance) });
+        const merged = await mergeProfileEdits(existing, instance);
+        if (mods?.changes.size && !targetChanged()) {
+          if (!await saveModVersions(merged, new Map(mods.changes), existing)) {
+            cancel.disabled = saveButton.disabled = false;
+            return;
+          }
+        } else await invoke('cmd_update_instance', { instance: merged });
         showToast('Instance updated', 'success');
       } else {
         await invoke('cmd_create_instance', { instance });

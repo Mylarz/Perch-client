@@ -43,6 +43,8 @@ pub struct SearchResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModrinthVersion {
+    pub project_id: String,
+    pub status: String,
     pub id: String,
     pub name: String,
     pub version_number: String,
@@ -122,7 +124,45 @@ pub async fn cmd_search_modrinth(
     fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
 }
 
-/// Get available versions for a mod project filtered by MC version + loader.
+/// Public catalog fields needed for download eligibility.
+#[derive(Deserialize)]
+struct Project {
+    id: String,
+    status: String,
+    project_type: String,
+    client_side: String,
+}
+
+impl Project {
+    fn allowed(&self, id: &str) -> bool {
+        self.id == id
+            && self.status == "approved"
+            && self.project_type == "mod"
+            && matches!(self.client_side.as_str(), "required" | "optional")
+    }
+}
+
+fn primary(v: &ModrinthVersion) -> Option<&ModrinthFile> {
+    let preferred = v.files.iter().find(|f| f.primary);
+    preferred.or_else(|| v.files.first())
+}
+
+fn permitted_build(v: &ModrinthVersion, project: &str, game: &str, loader: &str) -> bool {
+    let Some(f) = primary(v) else {
+        return false;
+    };
+    v.project_id == project
+        && v.status == "listed"
+        && v.game_versions.iter().any(|g| g == game)
+        && v.loaders.iter().any(|l| l == loader)
+        && (1..=MAX_MOD_DOWNLOAD_BYTES).contains(&f.size)
+        && validate_mod_filename(&f.filename).is_ok()
+        && validate_download_url(&f.url).is_ok()
+        && normalize_sha1(&f.hashes.sha1).is_ok()
+        && f.hashes.sha512.len() == 128
+        && f.hashes.sha512.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 #[tauri::command]
 pub async fn cmd_get_mod_versions(
     project_id: String,
@@ -134,6 +174,15 @@ pub async fn cmd_get_mod_versions(
     let loader = validate_loader(&loader)?;
 
     let http = modrinth_client()?;
+    if loader != "fabric" {
+        return Err("Perch mod downloads require Fabric.".into());
+    }
+    let endpoint = format!("{API}/project/{project_id}");
+    let project_url = Url::parse(&endpoint).map_err(|error| error.to_string())?;
+    let project: Project = fetch_api_json(&http, &project_url, MAX_MODRINTH_RESPONSE_BYTES).await?;
+    if !project.allowed(&project_id) {
+        return Err("Only approved client mods from Modrinth are available.".into());
+    }
     let game_versions_json = serde_json::json!([game_version]).to_string();
     let loaders_json = serde_json::json!([loader]).to_string();
 
@@ -143,7 +192,10 @@ pub async fn cmd_get_mod_versions(
         .append_pair("game_versions", &game_versions_json)
         .append_pair("loaders", &loaders_json);
 
-    fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
+    let mut builds: Vec<ModrinthVersion> =
+        fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await?;
+    builds.retain(|v| permitted_build(v, &project_id, &game_version, &loader));
+    Ok(builds)
 }
 
 fn modrinth_client() -> Result<Client, String> {
@@ -241,18 +293,26 @@ fn validate_project_id(project_id: &str) -> Result<(), String> {
 
 const MAX_MOD_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
 
-/// Download a mod file from the trusted Modrinth CDN and save it to the mods cache.
-/// The URL, filename, and expected hash are all treated as untrusted command input.
+/// Recheck the public catalog at download time, including dependencies and updates.
+/// Never accept a file URL or a verification digest from the webview.
 #[tauri::command]
 pub async fn cmd_download_mod_file(
     app: AppHandle,
-    url: String,
-    filename: String,
-    sha1: String,
+    project_id: String,
+    version_id: String,
+    game_version: String,
+    loader: String,
 ) -> Result<String, String> {
-    validate_download_url(&url)?;
-    validate_mod_filename(&filename)?;
-    let expected_sha1 = normalize_sha1(&sha1)?;
+    validate_project_id(&version_id)?;
+    let builds = cmd_get_mod_versions(project_id, game_version, loader).await?;
+    let file = builds
+        .iter()
+        .find(|v| v.id == version_id)
+        .and_then(primary)
+        .ok_or("This release is no longer available for this profile.")?;
+    let url = file.url.clone();
+    let filename = file.filename.clone();
+    let expected_sha1 = normalize_sha1(&file.hashes.sha1)?;
 
     let cache_dir = mod_cache_dir(&app).map_err(|error| error.to_string())?;
     tokio::fs::create_dir_all(&cache_dir)
@@ -268,16 +328,7 @@ pub async fn cmd_download_mod_file(
         .user_agent(USER_AGENT)
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                return attempt.error("too many redirects");
-            }
-            if is_allowed_modrinth_url(attempt.url()) {
-                attempt.follow()
-            } else {
-                attempt.error("redirect target is not an approved Modrinth CDN URL")
-            }
-        }))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| error.to_string())?;
 
@@ -289,7 +340,7 @@ pub async fn cmd_download_mod_file(
         .error_for_status()
         .map_err(|error| error.to_string())?;
 
-    if !is_allowed_modrinth_url(response.url()) {
+    if !response.status().is_success() || !is_allowed_modrinth_url(response.url()) {
         return Err("Download resolved to an unapproved host".to_string());
     }
     if response
@@ -310,6 +361,7 @@ pub async fn cmd_download_mod_file(
     use futures_util::StreamExt;
     use sha1::Digest;
     let mut hasher = sha1::Sha1::new();
+    let mut strong = sha2::Sha512::new();
     let mut stream = response.bytes_stream();
     let mut total_bytes = 0u64;
 
@@ -331,6 +383,7 @@ pub async fn cmd_download_mod_file(
         }
 
         hasher.update(&chunk);
+        strong.update(&chunk);
         if let Err(error) = temp_file.write_all(&chunk).await {
             drop(temp_file);
             let _ = tokio::fs::remove_file(&temp_path).await;
@@ -346,6 +399,11 @@ pub async fn cmd_download_mod_file(
     drop(temp_file);
 
     let actual_sha1 = hex::encode(hasher.finalize());
+    let actual_sha512 = hex::encode(strong.finalize());
+    if total_bytes != file.size || !actual_sha512.eq_ignore_ascii_case(&file.hashes.sha512) {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err("Mod size or SHA-512 verification failed".into());
+    }
     if actual_sha1 != expected_sha1 {
         let _ = tokio::fs::remove_file(&temp_path).await;
         return Err(format!(
@@ -433,6 +491,25 @@ fn mod_cache_dir(app: &AppHandle) -> Result<PathBuf> {
 #[cfg(test)]
 mod download_validation_tests {
     use super::*;
+
+    #[test]
+    fn download_policy_requires_an_approved_client_mod() {
+        let mut p = Project {
+            id: "abc".into(),
+            status: "approved".into(),
+            project_type: "mod".into(),
+            client_side: "optional".into(),
+        };
+        assert!(p.allowed("abc"));
+        assert!(!p.allowed("xyz"));
+        for status in ["archived", "private", "unlisted", "withheld", "unknown"] {
+            p.status = status.into();
+            assert!(!p.allowed("abc"));
+        }
+        p.status = "approved".into();
+        p.client_side = "unsupported".into();
+        assert!(!p.allowed("abc"));
+    }
 
     #[test]
     fn only_trusted_https_cdn_urls_are_allowed() {

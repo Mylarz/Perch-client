@@ -11,12 +11,12 @@ const ctx=vm.createContext({URL,console,localStorage,confirm:()=>true,reloadConf
  if(cmd==='cmd_get_mod_versions')return catalog[args.projectId] || []
  if(cmd==='cmd_get_config')return {instances:structuredClone(profiles)}
  if(cmd==='cmd_update_instance'){let p=args.instance;profiles=profiles.map(i=>i.id===p.id?p:i);return}
- if(cmd==='cmd_download_mod_file'){if(failed)throw Error('offline');return 'cache/'+args.filename}
+ if(cmd==='cmd_download_mod_file'){if(failed)throw Error('offline');assert.equal(args.loader,'fabric');assert.ok(!args.url);return 'cache/'+args.versionId+'.jar'}
  throw Error(cmd)
 }})
 vm.runInContext(ts(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + src),ctx)
 async function installFile(profile,file){
- const saved=await ctx.downloadFile(profile,file)
+ const saved=await ctx.downloadFile(profile,file,'test',file.filename.slice(0,-4))
  await ctx.mutateMods(profile, paths=>[...paths,saved])
 }
 const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+name+'.jar',hashes:{sha1:'a'.repeat(40)}})
@@ -50,6 +50,15 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await assert.rejects(ctx.resolvePlan(b,'root',build('bad',['missing'])),/No compatible/)
  root.dependencies[1].version_id='different'
  await assert.rejects(ctx.resolvePlan(b,'root',root),/Conflicting/)
+ catalog.root=[{...build('test'),version_type:'beta'},build('r3'),{...build('wrong'),loaders:['forge']}]
+ assert.equal((await ctx.latestStable(b,'root')).id,'r3')
+ await assert.rejects(ctx.latestStable(b,'none'),/No stable/)
+ const disabled={...profiles[1],disabled_mods:['cache/r2.jar']}
+ await assert.rejects(ctx.saveModVersions(disabled,new Map([['root',build('r1')]])),/Profile changed/)
+ profiles[1]=disabled
+ await ctx.saveModVersions(disabled,new Map([['root',build('r1')]]))
+ assert.deepEqual(Array.from(profiles[1].disabled_mods),['cache/r1.jar'])
+ assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r1.jar','cache/lib1.jar'])
  const sodium='AANobbMI', lithium='gvQqBUqZ'
  catalog[sodium]=[{...build('preview'),version_type:'beta'},build('render',['shared'])]
  catalog[lithium]=[build('logic',['shared'])]

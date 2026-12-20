@@ -74,8 +74,9 @@ public final class HudLayout {
     public static boolean vanillaEffects() { return style[9] == 0; }
     public static boolean titles() { return style[10] == 0; }
     public static boolean heldTip() { return style[11] == 0; }
+    public static int grid() { return style[4] * 4; }
     public static int snap(int v) {
-        int grid = style[4] * 4;
+        int grid = grid();
         return grid == 0 ? v : Math.round((float)v / grid) * grid;
     }
     public static String choice(int i) { return CHOICES[i][style[i]]; }

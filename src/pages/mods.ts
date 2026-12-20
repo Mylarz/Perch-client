@@ -310,8 +310,8 @@ function action(text: string, fn: () => void) {
 
 function renderBrowseTab(inst: Instance) {
   const panel = document.getElementById('tab-browse')!;
-  if (inst.loader === 'Vanilla') {
-    panel.textContent = 'Select a Fabric or Forge profile to install mods.';
+  if (inst.loader !== 'Fabric') {
+    panel.textContent = 'Select a Fabric profile to install mods.';
     return;
   }
   panel.innerHTML = `
@@ -385,67 +385,43 @@ function buildRow(hit: Hit, inst: Instance) {
   row.querySelector('strong')!.textContent = hit.title;
   row.querySelector('p')!.textContent = hit.description;
   row.querySelector('small')!.textContent = hit.downloads.toLocaleString() + ' downloads';
-  const builds = document.createElement('section');
-  builds.className = 'builds';
-  builds.hidden = true;
-  const get = action('Get mod', async () => {
-    if (!builds.hidden) { builds.hidden = true; get.textContent = 'Get mod'; return; }
+  const get = action('Install', async () => {
     get.disabled = true;
     get.textContent = 'Checking…';
     try {
-      const loader = inst.loader.toLowerCase();
-      const versions = await invoke<Build[]>('cmd_get_mod_versions', {
-        projectId: hit.project_id, gameVersion: inst.version, loader,
-      });
+      const current = appConfig?.instances.find(p => p.id === inst.id);
+      if (!current || current.loader !== inst.loader || current.version !== inst.version)
+        throw new Error('Profile changed. Reopen Mods.');
+      const build = await latestStable(current, hit.project_id);
       if (!row.isConnected) return;
-      builds.replaceChildren();
-      for (const v of versions) {
-        if (!v.game_versions.includes(inst.version) || !v.loaders.includes(loader)) continue;
-        const file = v.files.find(f => f.primary) ?? v.files[0];
-        if (!file || !file.filename.toLowerCase().endsWith('.jar')) continue;
-        const line = document.createElement('div');
-        line.className = 'download-row';
-        const copy = document.createElement('div');
-        copy.className = 'result-copy';
-        copy.textContent = v.version_number + ' · ' + file.filename;
-        const required = v.dependencies.filter(d => d.dependency_type === 'required');
-        const info = document.createElement('small');
-        info.textContent = 'Install to ' + inst.name + (required.length
-          ? ' · Additional dependencies required: ' + required.map(d => d.project_id || 'check mod page').join(', ') : '');
-        copy.append(info);
-        const installed = () => appConfig?.instances.find(p => p.id === inst.id)?.custom_mods
-          ?.some(p => p.split(/[\\/]/).pop() === file.hashes.sha1.toLowerCase() + '.jar');
-        const button = action('Install', async () => {
-          button.disabled = true;
-          button.textContent = 'Downloading…';
-          try {
-            if (!await applyPlan(inst, hit.project_id, v)) {
-              button.disabled = false;
-              button.textContent = 'Install';
-              return;
-            }
-            button.textContent = 'Installed';
-            showToast(hit.title + ' added to ' + inst.name, 'success');
-          } catch (e) {
-            button.disabled = false;
-            button.textContent = 'Retry';
-            info.textContent = String(e);
-          }
-        });
-        if (installed()) { button.disabled = true; button.textContent = 'Installed'; }
-        line.append(copy, button);
-        builds.append(line);
+      get.textContent = 'Installing…';
+      if (!await applyPlan(current, hit.project_id, build)) {
+        get.textContent = 'Install';
+        get.disabled = false;
+        return;
       }
-      if (!builds.childElementCount) builds.textContent = 'No compatible JAR found for this profile.';
-      builds.hidden = false;
-      get.textContent = 'Close';
+      get.textContent = 'Installed';
+      showToast(hit.title + ' ' + build.version_number + ' added to ' + inst.name, 'success');
     } catch (e) {
+      get.disabled = false;
       get.textContent = 'Retry';
-      showToast('Could not load versions: ' + String(e), 'error');
-    } finally { get.disabled = false; }
+      showToast(String(e), 'error');
+    }
   });
-  row.append(get, builds);
+  if (inst.custom_mods.some(path => receipt(path)?.project === hit.project_id)) {
+    get.disabled = true;
+    get.textContent = 'Installed';
+    get.title = 'Change versions in Edit Instance';
+  }
+  row.append(get);
   return row;
+}
+
+function remember(receipts?: Map<string, Receipt>) {
+  receipts?.forEach((item, path) => {
+    try { localStorage.setItem('perch.mod.' + path, JSON.stringify(item)); }
+    catch { showToast('Installed. Local update history unavailable.', 'info'); }
+  });
 }
 
 function mutateMods(inst: Instance, change: (paths: string[]) => string[], toggle?: string, receipts?: Map<string, Receipt>) {
@@ -462,10 +438,7 @@ function mutateMods(inst: Instance, change: (paths: string[]) => string[], toggl
     }
     receipts?.forEach((_, path) => disabled.delete(path));
     await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths, disabled_mods: [...disabled]}});
-    receipts?.forEach((item, path) => {
-      try { localStorage.setItem('perch.mod.' + path, JSON.stringify(item)); }
-      catch { showToast('Installed. Local update history unavailable.', 'info'); }
-    });
+    remember(receipts);
     await reloadConfig();
   });
   mutating = task.catch(() => {});
@@ -496,6 +469,12 @@ async function compatible(inst: Instance, project: string) {
   return builds.filter(b => b.loaders.includes(loader) && b.game_versions.includes(inst.version)
     && primary(b)?.filename.toLowerCase().endsWith('.jar'))
     .sort((a,b) => Date.parse(b.date_published) - Date.parse(a.date_published));
+}
+
+async function latestStable(inst: Instance, project: string) {
+  const build = (await compatible(inst, project)).find(b => b.version_type === 'release');
+  if (!build) throw new Error('No stable release for ' + inst.loader + ' ' + inst.version + '.');
+  return build;
 }
 
 async function resolvePlan(inst: Instance, project: string, root: Build, plan: Plan = new Map()): Promise<Plan> {
@@ -544,14 +523,9 @@ async function applyPlan(inst: Instance, project: string, build: Build) {
 async function installPlan(inst: Instance, plan: Plan, review: boolean) {
   const old = inst.custom_mods.filter(p => plan.has(receipt(p)?.project ?? ''));
   const names = Array.from(plan.values(), b => primary(b).filename);
-  if ((review || plan.size > 1 || old.length) && !confirm('Install and enable in ' + inst.name +
+  if ((review || old.length) && !confirm('Install and enable in ' + inst.name +
       ' replacing matching versions?\n' + names.join('\n'))) return false;
-  const results = new Map<string, Receipt>();
-  for (const [id, version] of plan) {
-    const file = primary(version);
-    const path = await downloadFile(inst, file);
-    results.set(path, {project:id, version:version.id, filename:file.filename, published:version.date_published});
-  }
+  const results = await downloadPlan(inst, plan);
   await mutateMods(inst, paths => {
     const matches = paths.filter(p => plan.has(receipt(p)?.project ?? ''));
     if (matches.length !== old.length || matches.some(p => !old.includes(p)))
@@ -561,7 +535,17 @@ async function installPlan(inst: Instance, plan: Plan, review: boolean) {
   return true;
 }
 
-async function downloadFile(inst: Instance, file: Build['files'][number]) {
+async function downloadPlan(inst: Instance, plan: Plan) {
+  const results = new Map<string, Receipt>();
+  for (const [id, version] of plan) {
+    const file = primary(version);
+    const path = await downloadFile(inst, file, id, version.id);
+    results.set(path, {project:id, version:version.id, filename:file.filename, published:version.date_published});
+  }
+  return results;
+}
+
+async function downloadFile(inst: Instance, file: Build['files'][number], projectId: string, versionId: string) {
   const key = JSON.stringify([inst.id,file.filename]);
   if (installingMods.has(key)) throw new Error('Already downloading this file.');
   if (new URL(file.url).origin !== 'https://cdn.modrinth.com' ||
@@ -570,10 +554,92 @@ async function downloadFile(inst: Instance, file: Build['files'][number]) {
   installingMods.add(key);
   try {
     const saved = await invoke<string>('cmd_download_mod_file', {
-      url: file.url, filename: file.filename, sha1: file.hashes.sha1,
+      projectId, versionId, gameVersion: inst.version, loader: inst.loader.toLowerCase(),
     });
     return saved;
   } finally { installingMods.delete(key); }
+}
+
+// Keep changes pending until the profile editor saves. Local JARs have no catalog identity.
+export function modVersionEditor(inst: Instance, footer: Element) {
+  const section = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Mod versions · ' + inst.custom_mods.length;
+  summary.style.cursor = 'pointer';
+  section.append(summary);
+  const changes: Plan = new Map();
+  for (const path of inst.custom_mods) {
+    const item = receipt(path);
+    const line = document.createElement('div');
+    line.style.cssText = 'display:grid;grid-template-columns:1fr 160px;gap:12px;align-items:center;margin-top:10px';
+    const name = document.createElement('span');
+    name.style.overflowWrap = 'anywhere';
+    name.textContent = item?.filename ?? path.split(/[\\/]/).pop() ?? path;
+    line.append(name);
+    section.append(line);
+    if (!item) { line.append('Unmanaged JAR'); continue; }
+    const load = action('Change version', async () => {
+      load.disabled = true;
+      load.textContent = 'Loading…';
+      try {
+        const builds = await compatible(inst, item.project);
+        if (!builds.length) throw new Error('No compatible versions available.');
+        const select = document.createElement('select');
+        select.className = 'select-field input-field';
+        select.setAttribute('aria-label', 'Version for ' + item.filename);
+        select.add(new Option('Keep installed', ''));
+        for (const build of builds) {
+          if (build.id === item.version) continue;
+          select.add(new Option(build.version_number + ' · ' + build.version_type, build.id));
+        }
+        if (select.length === 1) select.options[0].text = 'Only version';
+        select.onchange = () => {
+          const selected = builds.find(b => b.id === select.value);
+          if (selected) changes.set(item.project, selected);
+          else changes.delete(item.project);
+        };
+        load.replaceWith(select);
+        select.focus();
+      } catch (error) {
+        load.disabled = false;
+        load.textContent = 'Retry';
+        showToast(String(error), 'error');
+      }
+    });
+    load.className = 'btn btn-secondary';
+    line.append(load);
+  }
+  footer.before(section);
+  return { section, changes };
+}
+
+export async function saveModVersions(inst: Instance, changes: Plan, original: Instance = inst) {
+  const plan: Plan = new Map();
+  for (const [id, build] of changes) {
+    if (!inst.custom_mods.some(p => receipt(p)?.project === id))
+      throw new Error('Installed mods changed. Reopen the profile.');
+    await resolvePlan(inst, id, build, plan);
+  }
+  for (const [id, build] of plan) {
+    const disabled = (project: string) => inst.disabled_mods?.some(p => receipt(p)?.project === project);
+    if (!disabled(id) && build.dependencies.some(d =>
+      d.dependency_type === 'required' && d.project_id && disabled(d.project_id)))
+      throw new Error('Enable required dependencies in Mods before changing this version.');
+  }
+  if (plan.size > changes.size && !confirm('Include required dependencies?\n' +
+    [...plan.values()].map(b => primary(b).filename).join('\n'))) return false;
+  const results = await downloadPlan(inst, plan);
+  const replacements = new Map([...results].map(([path, item]) => [item.project, path]));
+  const replace = (p: string) => replacements.get(receipt(p)?.project ?? '') ?? p;
+  const custom_mods = [...new Set([...inst.custom_mods.map(replace), ...results.keys()])];
+  const disabled_mods = (inst.disabled_mods ?? []).map(replace);
+  const config = await invoke<{instances: Instance[]}>('cmd_get_config');
+  const latest = config.instances.find(p => p.id === inst.id);
+  if (!latest || JSON.stringify(latest) !== JSON.stringify(original))
+    throw new Error('Profile changed during download. Reopen the editor.');
+  await invoke('cmd_update_instance', {instance: {...inst, custom_mods, disabled_mods}});
+  remember(results);
+  return true;
 }
 
 function renderInstalledTab(inst: Instance) {

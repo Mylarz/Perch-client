@@ -13,8 +13,10 @@ The production-release workflow requires PERCH_MS_CLIENT_ID for the approved app
 1. Sign in with an account that has Minecraft Java Edition access.
 2. Select Create profile or open Profiles. Choose Fabric and Minecraft 1.21.6 through 1.21.11, 26.1, 26.1.1, 26.1.2 or 26.2 to use the bundled HUD. Other versions do not receive the Perch mod. Forge is unsupported.
 3. Press Play. In a world, press Right Shift or your configured menu binding.
-4. Open More HUD widgets to turn on additional displays. Open Edit positions to drag them. Tab cycles through elements, arrows move the selected one, R resets its position and Esc saves.
-5. In Mods, select a profile before installing a JAR. Required dependencies appear in a confirmation prompt. Check update works for Modrinth installs recorded on this device. Perch applies mod changes on the next launch.
+4. Open More HUD widgets to turn on additional displays. Open Edit positions to drag them. Tab cycles through elements, arrows move the selected one, R resets its position and Esc saves. Use S for scale, G for grid snapping and H to hide the toolbar when placing widgets along the bottom edge.
+5. In Mods, select a profile before installing a JAR. Browse installs the newest compatible stable release and required dependencies. Replacements and performance bundles ask for confirmation. Use Profiles > Edit > Mod versions to select a different listed build, then Save Changes. Local JARs without a Modrinth record stay unmanaged. Check update works for Modrinth installs recorded on this device. Perch applies mod changes on the next launch.
+
+Perch downloads listed Fabric builds of approved Modrinth client mods directly from the Modrinth CDN. The launcher checks the catalog again before each download and verifies size, SHA-512 and SHA-1. This check covers catalog availability only. It grants no redistribution rights.
 
 Duplicate copies settings and mod references into a new profile with its own directory. Worlds stay in the original directory. Perch preserves manual JARs. If a previous launcher copied a JAR with the original name into mods, move that copy to a backup outside mods before enabling its managed replacement. Disabled copies go to perch-disabled. Check local mods for duplicate dependencies before adding a Modrinth package.
 
