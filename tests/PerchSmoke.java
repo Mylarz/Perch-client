@@ -49,6 +49,16 @@ public final class PerchSmoke implements ClientModInitializer {
     private Screen expected;
 
     @Override public void onInitializeClient() {
+        var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+        if (!loader.isModLoaded("perch_sodium")) throw new AssertionError("Missing companion JAR");
+        boolean expectedSodium = "true".equals(System.getenv("PERCH_TEST_SODIUM"));
+        var bridge = new com.blossom.client.modules.SodiumBridge();
+        if (loader.isModLoaded("sodium") != expectedSodium || bridge.active() != expectedSodium)
+            throw new AssertionError("Companion did not follow Sodium");
+        for (int n = 0; n < 12; n++) bridge.period(1 + n * 25_000_000L);
+        if (bridge.period(300_000_001L) != (expectedSodium ? 100_000_000L : 50_000_000L))
+            throw new AssertionError("Incorrect refresh budget");
+        BlossomClient.LOGGER.info("PERCH_SODIUM_TEST_PASSED active={}", expectedSodium);
         if (!HudLayout.LABEL[HudLayout.MUSIC].equals("Music") || HudLayout.WIDTH.length != HudLayout.COUNT ||
             HudLayout.HEIGHT[HudLayout.MUSIC] < 28) throw new AssertionError("Music layout");
         ClientLifecycleEvents.CLIENT_STARTED.register(client ->

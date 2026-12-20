@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const {buildCompanion, nestCompanion} = require('./build-sodium.cjs');
 const root = path.resolve(__dirname, '..');
 const modDir = path.join(root, 'mod');
 const propertiesPath = path.join(modDir, 'gradle.properties');
@@ -44,7 +45,7 @@ const targets = {
   [readProperty('minecraft_version')]: readProperty('fabric_version'),
 };
 
-function build(minecraft, api) {
+function build(minecraft, api, companion) {
   const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
   console.log(`Building Perch for Fabric ${minecraft}`);
 
@@ -95,6 +96,9 @@ function build(minecraft, api) {
   const resourceJar = path.join(resourceDir, filename);
   fs.mkdirSync(resourceDir, { recursive: true });
   fs.copyFileSync(builtJar, resourceJar);
+  const work = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-package-'));
+  try { nestCompanion(resourceJar, companion, work); }
+  finally { fs.rmSync(work, {recursive:true, force:true}); }
   assertJar(resourceJar);
 
   console.log(`Mod build succeeded: ${path.relative(root, resourceJar)} (${fs.statSync(resourceJar).size} bytes)`);
@@ -106,7 +110,9 @@ try {
     if (!Object.hasOwn(targets, mc)) throw new Error('Unsupported Fabric target');
     console.log(targets[mc]);
   } else {
-    for (const [mc, api] of Object.entries(targets)) build(mc, api);
+    const companion = path.join(modDir, 'build', 'companion', 'perch-sodium.jar');
+    buildCompanion(companion);
+    for (const [mc, api] of Object.entries(targets)) build(mc, api, companion);
   }
 } catch (error) {
   console.error(error.message);
