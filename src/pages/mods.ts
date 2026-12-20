@@ -597,6 +597,9 @@ function renderInstalledTab(inst: Instance) {
     name.textContent = path.split(/[\\/]/).pop() ?? path;
     name.title = path;
     const disabled = inst.disabled_mods?.includes(path);
+    if (receipt(path)?.project === 'AANobbMI' && hasHud(inst.loader, inst.version)) {
+      name.textContent += disabled ? ' · Companion off' : ' · Perch companion linked';
+    }
     const toggle = action(disabled ? 'Enable' : 'Disable', async () => {
       toggle.disabled = true;
       try {
@@ -686,6 +689,9 @@ function renderPerformance(inst: Instance) {
     const purpose = document.createElement('span');
     purpose.textContent = installed ? (inst.disabled_mods?.includes(installed) ? 'Disabled' : 'Installed') +
       ' · ' + mod.purpose : mod.purpose;
+    if (mod.id === 'AANobbMI' && hasHud(inst.loader, inst.version)) {
+      purpose.textContent += ' · Includes adaptive Perch HUD refresh. Follows Sodium after restart.';
+    }
     row.append(check, name, purpose);
     panel.append(row);
     return check;

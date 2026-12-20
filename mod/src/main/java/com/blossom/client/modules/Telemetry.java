@@ -38,6 +38,8 @@ public final class Telemetry {
     private final int[] drawable = new int[HudLayout.COUNT];
     private int drawCount;
     private final int[] counts = new int[4];
+    private final SodiumBridge sodium = new SodiumBridge();
+    private boolean adaptive;
     private final FrameSamples frames = new FrameSamples();
     private final EquipmentHud inventory = new EquipmentHud(), equipment = new EquipmentHud();
     private Object lastWorld, lastPlayer;
@@ -65,6 +67,7 @@ public final class Telemetry {
         freeSlots = HudLayout.enabled(SessionTools.FREE);
         counters = basicCounts || heldStock || freeSlots;
         biome = serverName = null;
+        adaptive = HudLayout.enabled(21) || HudLayout.enabled(22) || HudLayout.enabled(34);
         revision = HudLayout.revision();
         Arrays.fill(lines, null);
         Arrays.fill(effects, null);
@@ -366,6 +369,7 @@ public final class Telemetry {
 
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
         if (lastWorld != client.level || lastPlayer != client.player || drawCount == 0 || revision != HudLayout.revision()) return;
+        long period = adaptive ? sodium.period(now) : 50_000_000L;
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
             if (GameGui.screen(client) != null) frames.reset();
             else frames.sample(now, HudLayout.enabled(33));
@@ -378,7 +382,7 @@ public final class Telemetry {
                     int next = HudLine.draw(g, client.font, lines[i], x, y, i);
                     if (artist != null) HudLine.draw(g, client.font, artist, x, next, HudLayout.COUNT + 7);
                 }
-                case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now);
+                case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now, period);
                 case 23 -> {
                     for (int j = 0; j < effects.length && effects[j] != null; j++)
                         y = HudLine.draw(g, client.font, effects[j], x, y, HudLayout.COUNT + 2 + j);
@@ -386,7 +390,7 @@ public final class Telemetry {
                 case 33 -> HudLine.draw(g, client.font, frames.label(), x, y, i);
                 case 34 -> {
                     if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
-                    int limit = frames.prepareGraph(now);
+                    int limit = frames.prepareGraph(now, period);
                     int right = x + 130;
                     for (int run = 0; run < limit; run++) {
                         int bar = frames.graphBar(run);

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "perch_sodium",
+  "name": "Perch Sodium Companion",
+  "version": "1.0.0",
+  "environment": "client",
+  "description": "Adaptive Perch HUD scheduling for Sodium profiles.",
+  "license": "MIT",
+  "entrypoints": {
+    "perch:frame_budget": [
+      "dev.perch.sodium.FrameBudget"
+    ]
+  },
+  "suggests": {
+    "sodium": "*"
+  }
+}

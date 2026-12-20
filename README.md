@@ -28,7 +28,7 @@ Perch looks for the Java major requested by the game in your configured executab
 
 ## In-game performance
 
-Open Mods, choose a Fabric profile and select Performance. Sodium, Lithium and FerriteCore are preselected for a fresh profile. ImmediatelyFast and Entity Culling are optional. Review selection checks stable releases for the selected Minecraft version and loader, then lists required files before installation. Perch downloads from Modrinth after confirmation. No performance mods are bundled. Disable a mod under Installed and restart to compare. For a profile with shaders or a custom renderer, check compatibility before changing renderers.
+Open Mods, choose a Fabric profile and select Performance. Sodium, Lithium and FerriteCore are preselected for a fresh profile. ImmediatelyFast and Entity Culling are optional. Review selection checks stable releases for the selected Minecraft version and loader, then lists required files before installation. Perch downloads from Modrinth after confirmation. Sodium and other Modrinth downloads remain optional. Disable a mod under Installed and restart to compare. For a profile with shaders or a custom renderer, check compatibility before changing renderers.
 
 Use Right Shift, More HUD widgets, More to switch on the 1% low and frame time displays. The sample window holds up to 1,024 HUD frame intervals. The 1% low value is the reciprocal of the mean of the slowest 1% of those intervals. P99 shows the 99th percentile interval in milliseconds. Samples start after 100 intervals and refresh once per second. Menus reset the window. The optional graph shows the most recent 64 frames and highlights intervals longer than 16.7 ms.
 
@@ -40,6 +40,14 @@ For comparisons use the same world, camera path, render distance, simulation dis
 - Style controls scale, panel opacity, text palette, crosshair, grid snap, mouse keys, jump indicator, scoreboard, boss bars, effect icons, titles and held-item tooltips. A custom crosshair replaces the vanilla crosshair layer including its attack indicator. Vanilla is the default.
 - Unplaced widgets use available edge space. Reset a widget with R. Use the smaller scale or disable widgets if the viewport is too small. Layouts are stored per game directory in config/perch-hud.properties.
 - Server name, coordinates and inventory are optional and visible to viewers when streaming. They start disabled.
+
+## Sodium companion
+
+In Mods → Performance, select Sodium, review the files and restart Minecraft. The Perch builds for all ten HUD targets include a separate Fabric JAR named perch-sodium.jar. Its code activates only when Fabric loads Sodium. Disabling or removing Sodium under Installed also stops the companion at the next launch. Local Sodium JARs work through the same Fabric check.
+
+After sustained frames of 20 ms or longer, inventory and equipment snapshots and the frame graph refresh at 10 Hz instead of 20 Hz. The graph shows the slowest sample in each group of four. Raw frame samples, 1% lows, input, world rendering and Sodium settings stay unchanged. Normal detail returns after recovery.
+
+To keep Sodium while bypassing the companion, create an empty file named `config/perch-sodium.off` in the profile game directory and restart. Remove it to opt back in. The bridge falls back to normal scheduling on a provider failure. A loader or renderer failure before Perch starts still requires disabling the incompatible mod.
 
 ## Tools
 

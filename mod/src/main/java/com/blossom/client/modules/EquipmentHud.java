@@ -7,7 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.EquipmentSlot;
 import java.util.Arrays;
 
-/** Prepare only occupied slots at 20 Hz. The extractor itself is frame-local. */
+/** Prepare only occupied slots at the requested cadence. The extractor itself is frame-local. */
 final class EquipmentHud {
     private static final EquipmentSlot[] SLOTS = {
         EquipmentSlot.MAINHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST,
@@ -47,8 +47,8 @@ final class EquipmentHud {
         ready = true;
     }
 
-    void draw(GuiGraphicsExtractor g, Minecraft client, int index, int x, int y, long now) {
-        if (!ready || now - refreshed >= 50_000_000L) refresh(client, index == 21, now);
+    void draw(GuiGraphicsExtractor g, Minecraft client, int index, int x, int y, long now, long period) {
+        if (!ready || now - refreshed >= period) refresh(client, index == 21, now);
         int color = HudLayout.background();
         if (color != 0) g.fill(x, y, x + HudLayout.WIDTH[index], y + HudLayout.HEIGHT[index], color);
         for (int n = 0; n < size; n++) {

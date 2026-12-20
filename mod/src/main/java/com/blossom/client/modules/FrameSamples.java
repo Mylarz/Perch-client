@@ -62,16 +62,25 @@ public final class FrameSamples {
         return dt > 16_666_667L ? -height : height;
     }
 
-    // Publish a consistent graph at 20 Hz while sampling every visible frame.
+    // Graph publication is independent of per-frame sampling.
     public int prepareGraph(long now) {
-        if (graphSize == 0 || now - graphTime >= 50_000_000L) {
+        return prepareGraph(now, 50_000_000L);
+    }
+
+    public int prepareGraph(long now, long period) {
+        if (graphSize == 0 || now - graphTime >= period) {
             graphTime = now;
             graphSize = 0;
             int limit = Math.min(count, bars.length);
-            for (int i = 0; i < limit; i++) {
-                int height = bar(i);
+            // Under pressure keep the slowest sample in each group of four.
+            int step = period > 50_000_000L ? 4 : 1;
+            for (int i = 0; i < limit; i += step) {
+                int end = Math.min(limit, i + step);
+                int peak = i;
+                for (int j = i + 1; j < end; j++) if (recent(j) > recent(peak)) peak = j;
+                int height = bar(peak);
                 if (graphSize == 0 || bars[graphSize - 1] != height) bars[graphSize++] = height;
-                ends[graphSize - 1] = (i + 1) * 2;
+                ends[graphSize - 1] = end * 2;
             }
         }
         return graphSize;

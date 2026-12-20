@@ -55,6 +55,16 @@ public class FrameSamplesTest {
         f.sample(340_000_001L, false);
         assert f.prepareGraph(450_000_000L) == 2;
         assert f.graphEnd(0) == 2 && f.graphEnd(1) == 128;
+        f.reset();
+        f.sample(1L, false);
+        long now = 1;
+        for (int n = 0; n < 64; n++)
+            f.sample(now += (n == 62 ? 28 : 5 + n % 2) * 1_000_000L, false);
+        String label = f.label();
+        int runs = f.prepareGraph(now, 100_000_000L);
+        assert runs <= 16 && f.graphBar(0) == -28 && f.graphEnd(runs - 1) == 128;
+        assert f.count() == 64 && label.equals(f.label());
+        assert f.prepareGraph(now + 100_000_000L) == 64;
         var random = new java.util.Random(27);
         for (int n = 100; n <= 1024; n++) {
             f.reset();
