@@ -80,6 +80,14 @@ npm run tauri -- build --target x86_64-pc-windows-msvc
 
 Set PERCH_MS_CLIENT_ID at build time to the public application ID for Perch. The production workflow requires this variable on the production-release environment. The existing development fallback is unsuitable for distribution. Keep credentials and release tokens out of the repo.
 
+## Publish from Windows without Actions
+
+Use a clean checkout of the intended release branch on Windows x64. Install the development tools above, Git and GitHub CLI. Sign in with gh auth login using an account with write access to Mylarz/blossom-client-releases. Verify the Perch application ID before distribution. The local build uses the public Perch ID in the authentication module unless PERCH_MS_CLIENT_ID is set.
+
+Run `npm run publish:windows` from the repository root. This command publishes publicly. It installs locked dependencies, tests the launcher, builds the custom installer, checks for the editor in every bundled JAR and verifies the uploaded installer and checksum against GitHub’s SHA-256 digests before publishing the draft. It uses no Actions runner. Local releases are unsigned and do not have Actions provenance.
+
+The website reads the latest published stable release from Mylarz/blossom-client-releases. Use a new numeric version in src-tauri/tauri.conf.json for each release. If verification fails, inspect the draft. The command never overwrites an existing release. The site falls back to the bundled 1.0.4 beta if the latest release is missing, invalid or unreachable.
+
 ## Test status
 
 See [ROADMAP.md](ROADMAP.md) for open checks. A successful build alone does not establish Microsoft sign-in, Minecraft compatibility or frame-rate improvements.
