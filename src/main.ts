@@ -1,4 +1,5 @@
 // Perch Client — Main TypeScript SPA Entry Point
+import { playOpening } from './opening';
 import { loadPreferences, preferences } from './preferences';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -334,6 +335,7 @@ async function setupEventListeners() {
 // ── Bootstrap ─────────────────────────────────────────────────────
 async function init() {
   loadPreferences();
+  playOpening();
   setupWindowControls();
   document.addEventListener('keydown', event => {
     if (preferences.shortcuts !== 'true' || !event.ctrlKey || event.altKey || event.shiftKey ||

@@ -70,6 +70,9 @@ async function switchVersion() {
   vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + source), editor)
   const prefs = fs.readFileSync('src/preferences.ts', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
   vm.runInContext(stripTypeScriptTypes(prefs), editor)
+  assert.equal(editor.parsePreferences(null).intro, 'true')
+  assert.equal(editor.parsePreferences('{"intro":"false","motion":"false"}').intro, 'false')
+  assert.equal(editor.parsePreferences('{"intro":"invalid"}').intro, 'true')
   assert.equal(editor.parsePreferences('{').ram, '2048')
   assert.equal(editor.parsePreferences('{"loader":"Forge"}').loader, 'Fabric')
   editor.document.documentElement = { dataset: {} }

@@ -55,3 +55,55 @@
 [data-pref-quick=false] .play-bottom { grid-template-columns:minmax(0,1fr); }
 [data-pref-position^=t] #toast-container { top:calc(var(--topbar-h) + 18px); bottom:auto; }
 [data-pref-position$=l] #toast-container { left:18px; right:auto; }
+
+/* One short reveal while the launcher loads. All movement uses transforms and opacity. */
+.perch-opening {
+  position:fixed; inset:0; z-index:10000; pointer-events:none;
+  display:grid; place-items:center; isolation:isolate;
+}
+.perch-opening::before {
+  content:""; position:absolute; inset:0;
+  background:radial-gradient(ellipse 52% 56% at center,color-mix(in srgb,var(--lilac) 20%,#101021),#0c0b15);
+  animation:opening-veil 840ms ease both;
+}
+.perch-opening img, .perch-opening span, .opening-orbit { position:absolute; }
+.perch-opening img {
+  width:96px; height:96px;
+  animation:opening-mark 840ms cubic-bezier(.22,.78,.26,1) both;
+}
+.perch-opening span {
+  margin-top:152px; color:#f8f7ff; font:650 26px/1 system-ui,sans-serif;
+  letter-spacing:-.05em; animation:opening-type 840ms ease both;
+}
+.opening-orbit {
+  width:min(340px,88vw); height:91px;
+  animation:opening-rings 840ms cubic-bezier(.2,.7,.25,1) both;
+}
+.opening-orbit::before,.opening-orbit::after {
+  content:""; position:absolute; inset:0; border-radius:50%;
+  border:1px solid color-mix(in srgb,var(--lilac) 40%,transparent);
+  transform:rotate(-17deg);
+}
+.opening-orbit::after { transform:rotate(17deg); opacity:.65; }
+@keyframes opening-veil {
+  0%,53% { opacity:1; }
+  95%,100% { opacity:0; }
+}
+@keyframes opening-mark {
+  0% { opacity:0; transform:translateY(12px) scale(.74); }
+  32% { opacity:1; transform:scale(1.035); }
+  54% { opacity:1; transform:scale(1); animation-timing-function:cubic-bezier(.55,.02,.2,1); }
+  100% { opacity:1; transform:translate(var(--dock-x),var(--dock-y)) scale(var(--dock-scale)); }
+}
+@keyframes opening-type {
+  0%,10% { opacity:0; transform:translateY(7px); }
+  33%,52% { opacity:1; transform:none; }
+  70%,100% { opacity:0; transform:translateY(-5px); }
+}
+@keyframes opening-rings {
+  0% { opacity:0; transform:rotate(-20deg) scale(.65); }
+  43% { opacity:1; transform:rotate(0) scale(1); }
+  76%,100% { opacity:0; transform:rotate(10deg) scale(1.15); }
+}
+@media (prefers-reduced-motion:reduce) { .perch-opening { display:none; } }
+[data-pref-motion=true] .perch-opening { display:none; }
