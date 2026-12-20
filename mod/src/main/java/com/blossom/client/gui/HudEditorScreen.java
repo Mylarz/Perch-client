@@ -10,6 +10,13 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 public final class HudEditorScreen extends Screen {
+    private static final Component HELP = Component.literal("Drag or use arrows   /   Tab to cycle");
+    private static final Component RESET = Component.literal("R resets selected   /   Esc saves");
+    private static final Component[] LABELS = new Component[HudLayout.COUNT];
+    static {
+        for (int i = 0; i < LABELS.length; i++) LABELS[i] = Component.literal(HudLayout.LABEL[i]);
+    }
+
     private int selected, offsetX, offsetY;
     private boolean moving;
 
@@ -23,20 +30,21 @@ public final class HudEditorScreen extends Screen {
         int middle = height / 2;
         if (!moving) {
             g.fill(width / 2 - 120, middle - 17, width / 2 + 120, middle + 17, 0xEA101010);
-            g.centeredText(font, Component.literal("Drag or use arrows   /   Tab to cycle"), width / 2, middle - 11, 0xFFF7F7F7);
-            g.centeredText(font, Component.literal("R resets selected   /   Esc saves"), width / 2, middle + 2, 0xFFFAFAFA);
+            g.centeredText(font, HELP, width / 2, middle - 11, 0xFFF7F7F7);
+            g.centeredText(font, RESET, width / 2, middle + 2, 0xFFFAFAFA);
         }
-        HudLayout.prepare(viewWidth(), viewHeight());
+        int vw = viewWidth(), vh = viewHeight();
+        HudLayout.prepare(vw, vh);
         float scale = HudLayout.scale();
         g.pose().pushMatrix().scale(scale, scale);
         for (int n = 1; n <= HudLayout.COUNT; n++) {
             int i = (selected + n) % HudLayout.COUNT;
             if (!HudLayout.editable(i)) continue;
-            int x = HudLayout.left(i, viewWidth()), y = HudLayout.top(i, viewHeight());
+            int x = HudLayout.left(i, vw), y = HudLayout.top(i, vh);
             int w = HudLayout.WIDTH[i], h = HudLayout.HEIGHT[i];
             g.fill(x, y, x + w, y + h, selected == i ? 0xFFFAFAFA : 0xFF888888);
             g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF161616);
-            g.centeredText(font, Component.literal(HudLayout.LABEL[i]), x + w / 2, y + (h - font.lineHeight) / 2, 0xFFFFFFFF);
+            g.centeredText(font, LABELS[i], x + w / 2, y + (h - font.lineHeight) / 2, 0xFFFFFFFF);
         }
         g.pose().popMatrix();
     }

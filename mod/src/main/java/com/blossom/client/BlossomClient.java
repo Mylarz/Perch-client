@@ -148,9 +148,11 @@ public class BlossomClient implements ClientModInitializer {
                     telemetry.pause();
                     return;
                 }
+                boolean showCombo = config.comboCounter && comboCounter.getCombo() > 1;
+                boolean showReach = config.reachDisplay && reachDisplay.visible();
+                boolean showKeys = config.keystrokesHud && GameGui.screen(client) == null;
                 if (!telemetry.active() && !config.fpsTpsDisplay && !config.cpsCounter &&
-                    !(config.comboCounter && comboCounter.getCombo() > 1) &&
-                    !config.reachDisplay && !config.keystrokesHud) return;
+                    !showCombo && !showReach && !showKeys) return;
                 float scale = HudLayout.scale();
                 int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
                 long now = System.nanoTime();
@@ -160,11 +162,11 @@ public class BlossomClient implements ClientModInitializer {
                 try {
                     if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
                     if (config.cpsCounter) cpsCounter.render(ctx, HudLayout.left(1, w), HudLayout.top(1, h));
-                    if (config.comboCounter && comboCounter.getCombo() > 1)
+                    if (showCombo)
                         comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
-                    if (config.reachDisplay) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
+                    if (showReach) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
                     telemetry.render(ctx, client, w, h, now);
-                    if (config.keystrokesHud) keystrokesHud.render(ctx, client, w, h, now);
+                    if (showKeys) keystrokesHud.render(ctx, client, w, h, now);
                 } finally {
                     if (scale != 1) ctx.pose().popMatrix();
                 }

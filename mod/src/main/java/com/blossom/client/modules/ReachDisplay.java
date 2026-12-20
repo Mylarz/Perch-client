@@ -10,7 +10,7 @@ import net.minecraft.world.phys.Vec3;
 
 public class ReachDisplay {
 
-    private String lastEntity;
+    private String lastEntity, lastName;
     private String label = "";
     private int centimeters = -1;
     private boolean enabled;
@@ -41,19 +41,21 @@ public class ReachDisplay {
             case ENTITY -> {
                 Entity entity = ((EntityHitResult) result).getEntity();
                 String id = entity.getType().getDescriptionId();
-                if (id.equals(lastEntity) && !targetType.isEmpty() && !targetType.equals("Block")) break;
-                lastEntity = id;
-                targetType = id
-                    .replace("entity.minecraft.", "").replace("_", " ");
-                if (!targetType.isEmpty())
-                    targetType = Character.toUpperCase(targetType.charAt(0)) + targetType.substring(1);
+                if (!id.equals(lastEntity)) {
+                    lastEntity = id;
+                    String name = id.replace("entity.minecraft.", "").replace('_', ' ');
+                    lastName = name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+                }
+                targetType = lastName;
             }
             default -> targetType = "Unknown";
         }
     }
 
+    public boolean visible() { return enabled && currentReach > 0; }
+
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
-        if (!enabled || currentReach <= 0) return y;
+        if (!visible()) return y;
         Font font = Minecraft.getInstance().font;
         int next = HudLine.draw(ctx, font, label, x, y, 3);
         return targetType.isEmpty() ? next : HudLine.draw(ctx, font, targetType, x, next, com.blossom.client.HudLayout.COUNT + 1);

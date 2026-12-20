@@ -21,6 +21,7 @@ public class ComboCounter {
     public void toggle()       { enabled = !enabled; }
 
     public void recordHit() {
+        if (!enabled) return;
         long now = System.currentTimeMillis();
         if (now - lastHitTime > RESET_WINDOW_MS) combo = 0;
         combo++;
