@@ -52,8 +52,10 @@ public class ReachDisplay {
         }
     }
 
+    public boolean visible() { return enabled && currentReach > 0; }
+
     public int render(GuiGraphicsExtractor ctx, int x, int y) {
-        if (!enabled || currentReach <= 0) return y;
+        if (!visible()) return y;
         Font font = Minecraft.getInstance().font;
         int next = HudLine.draw(ctx, font, label, x, y, 3);
         return targetType.isEmpty() ? next : HudLine.draw(ctx, font, targetType, x, next, com.blossom.client.HudLayout.COUNT + 1);

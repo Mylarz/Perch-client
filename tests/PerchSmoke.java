@@ -7,10 +7,35 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import com.blossom.client.modules.CpsCounter;
+import com.blossom.client.modules.FpsTpsDisplay;
+import com.blossom.client.modules.Telemetry;
 import net.minecraft.client.gui.screens.Screen;
 
 // Loaded only by the isolated Loom test client.
 public final class PerchSmoke implements ClientModInitializer {
+    private static final class HudProbe extends Screen {
+        private final CpsCounter clicks = new CpsCounter(true);
+        private final FpsTpsDisplay fps = new FpsTpsDisplay(true);
+        private int draws;
+
+        HudProbe() { super(Component.literal("Perch HUD test")); }
+
+        @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+            Telemetry.beginFrame(Minecraft.getInstance(), System.nanoTime(), width);
+            if (draws == 0) {
+                for (int i = 0; i < 80; i++) clicks.recordLeft();
+                clicks.tick();
+            }
+            int next = fps.render(g, 6, 6);
+            if (next <= 6 || clicks.render(g, 6, next) <= next)
+                throw new AssertionError("HUD text did not render");
+            draws++;
+        }
+    }
+
     private int ticks;
     private Screen expected;
 
@@ -33,6 +58,11 @@ public final class PerchSmoke implements ClientModInitializer {
                 expected.onClose();
                 if (!(GameGui.screen(client) instanceof BlossomMenuScreen))
                     throw new AssertionError("Editor did not return to menu");
+                expected = new HudProbe();
+            }
+            case 100 -> {
+                if (((HudProbe) expected).draws < 2)
+                    throw new AssertionError("Missing repeated HUD frames");
                 BlossomClient.LOGGER.info("PERCH_SCREEN_TEST_PASSED");
                 client.stop();
                 return;

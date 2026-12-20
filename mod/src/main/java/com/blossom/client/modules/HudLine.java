@@ -17,29 +17,31 @@ final class HudLine {
     private static final FormattedCharSequence[] prepared = new FormattedCharSequence[labels.length];
     private static Language language;
     private static Font lastFont;
-    private static long nextCheck;
+    private static final long[] recheck = new long[labels.length];
+    private static long frameTime;
     private static int viewWidth;
 
     static void begin(Font font, long now, int width) {
         viewWidth = width;
+        frameTime = now;
         Language current = Language.getInstance();
-        if (font != lastFont || current != language || now >= nextCheck) {
+        if (font != lastFont || current != language) {
             language = current;
             java.util.Arrays.fill(prepared, null);
             java.util.Arrays.fill(labels, null);
             lastFont = font;
-            nextCheck = now + 2_000_000_000L;
         }
     }
 
     static int measure(Font font, String text, int slot) {
-        if (text == labels[slot]) return widths[slot];
-        if (!text.equals(labels[slot])) {
-            prepared[slot] = prepare(text);
-            labels[slot] = text;
+        boolean changed = text != labels[slot] && !text.equals(labels[slot]);
+        if (changed) prepared[slot] = prepare(text);
+        labels[slot] = text;
+        // A resource reload may keep the same Font instance. Spread the fallback
+        // width checks over time instead of flushing every widget on one frame.
+        if (changed || frameTime - recheck[slot] >= 0) {
             widths[slot] = font.width(text);
-        } else {
-            labels[slot] = text;
+            recheck[slot] = frameTime + 1_000_000_000L + (slot * 37 % labels.length) * (1_000_000_000L / labels.length);
         }
         return widths[slot];
     }
