@@ -1,10 +1,13 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.config.BlossomConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-public class ComboCounter {
+public class ComboCounter implements HudWidget {
+    @Override public int slot() { return 2; }
+    @Override public boolean visible(BlossomConfig config) { return config.comboCounter && enabled && combo > 1; }
 
     private boolean enabled;
     private int  combo        = 0;
@@ -40,10 +43,10 @@ public class ComboCounter {
         if (combo > 0 && System.currentTimeMillis() - lastHitTime > RESET_WINDOW_MS) combo = 0;
     }
 
-    public int render(GuiGraphicsExtractor ctx, int x, int y) {
+    @Override public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled || combo < 2) return y;
         Font font = Minecraft.getInstance().font;
-        int next = HudLine.draw(ctx, font, currentLabel, x, y, 2);
+        int next = HudLine.draw(ctx, font, currentLabel, x, y, slot());
         return bestCombo > 1 ? HudLine.draw(ctx, font, bestLabel, x, next, com.blossom.client.HudLayout.COUNT + 0) : next;
     }
 }

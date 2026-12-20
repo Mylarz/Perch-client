@@ -1,10 +1,13 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.config.BlossomConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-public class CpsCounter {
+public class CpsCounter implements HudWidget {
+    @Override public int slot() { return 1; }
+    @Override public boolean visible(BlossomConfig config) { return config.cpsCounter && enabled; }
 
     private String label = "CPS  0 / 0";
     private boolean enabled;
@@ -31,9 +34,9 @@ public class CpsCounter {
         label = "CPS  " + displayLeft + " / " + displayRight;
     }
 
-    public int render(GuiGraphicsExtractor ctx, int x, int y) {
+    @Override public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled) return y;
         Font font = Minecraft.getInstance().font;
-        return HudLine.draw(ctx, font, label, x, y, 1);
+        return HudLine.draw(ctx, font, label, x, y, slot());
     }
 }

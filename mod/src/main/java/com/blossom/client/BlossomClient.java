@@ -140,6 +140,8 @@ public class BlossomClient implements ClientModInitializer {
             }
         });
 
+        HudWidget[] widgets = {fpsTpsDisplay, cpsCounter, comboCounter, reachDisplay};
+        HudWidget[] visible = new HudWidget[widgets.length];
         HudElementRegistry.addLast(
             Identifier.fromNamespaceAndPath("blossom", "main"),
             (ctx, delta) -> {
@@ -149,11 +151,12 @@ public class BlossomClient implements ClientModInitializer {
                     telemetry.pause();
                     return;
                 }
-                boolean showCombo = config.comboCounter && comboCounter.getCombo() > 1;
-                boolean showReach = config.reachDisplay && reachDisplay.visible();
+                int count = 0;
+                for (HudWidget widget : widgets) {
+                    if (widget.visible(config)) visible[count++] = widget;
+                }
                 boolean showKeys = config.keystrokesHud && GameGui.screen(client) == null;
-                if (!telemetry.active() && !config.fpsTpsDisplay && !config.cpsCounter &&
-                    !showCombo && !showReach && !showKeys) return;
+                if (!telemetry.active() && count == 0 && !showKeys) return;
                 float scale = HudLayout.scale();
                 int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
                 long now = System.nanoTime();
@@ -161,11 +164,11 @@ public class BlossomClient implements ClientModInitializer {
                 Telemetry.beginFrame(client, now, w);
                 if (scale != 1) ctx.pose().pushMatrix().scale(scale, scale);
                 try {
-                    if (config.fpsTpsDisplay) fpsTpsDisplay.render(ctx, HudLayout.left(0, w), HudLayout.top(0, h));
-                    if (config.cpsCounter) cpsCounter.render(ctx, HudLayout.left(1, w), HudLayout.top(1, h));
-                    if (showCombo)
-                        comboCounter.render(ctx, HudLayout.left(2, w), HudLayout.top(2, h));
-                    if (showReach) reachDisplay.render(ctx, HudLayout.left(3, w), HudLayout.top(3, h));
+                    for (int i = 0; i < count; i++) {
+                        HudWidget widget = visible[i];
+                        int slot = widget.slot();
+                        widget.render(ctx, HudLayout.left(slot, w), HudLayout.top(slot, h));
+                    }
                     telemetry.render(ctx, client, w, h, now);
                     if (showKeys) keystrokesHud.render(ctx, client, w, h, now);
                 } finally {

@@ -12,6 +12,9 @@ import net.minecraft.network.chat.Component;
 import com.blossom.client.modules.CpsCounter;
 import com.blossom.client.modules.FpsTpsDisplay;
 import com.blossom.client.modules.Telemetry;
+import com.blossom.client.modules.HudWidget;
+import com.blossom.client.modules.ComboCounter;
+import com.blossom.client.modules.ReachDisplay;
 import net.minecraft.client.gui.screens.Screen;
 
 // Loaded only by the isolated Loom test client.
@@ -19,6 +22,7 @@ public final class PerchSmoke implements ClientModInitializer {
     private static final class HudProbe extends Screen {
         private final CpsCounter clicks = new CpsCounter(true);
         private final FpsTpsDisplay fps = new FpsTpsDisplay(true);
+        private final HudWidget[] widgets = {fps, clicks, new ComboCounter(true), new ReachDisplay(true)};
         private int draws;
 
         HudProbe() { super(Component.literal("Perch HUD test")); }
@@ -29,9 +33,14 @@ public final class PerchSmoke implements ClientModInitializer {
                 for (int i = 0; i < 80; i++) clicks.recordLeft();
                 clicks.tick();
             }
-            int next = fps.render(g, 6, 6);
-            if (next <= 6 || clicks.render(g, 6, next) <= next)
-                throw new AssertionError("HUD text did not render");
+            int y = 6;
+            for (int i = 0; i < widgets.length; i++) {
+                HudWidget widget = widgets[i];
+                if (widget.slot() != i) throw new AssertionError("Wrong saved HUD slot");
+                int next = widget.render(g, 6, y);
+                if (i < 2 ? next <= y : next != y) throw new AssertionError("Unexpected HUD height");
+                y = next;
+            }
             draws++;
         }
     }
