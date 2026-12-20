@@ -260,6 +260,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -ea -cp "$env:RUNNER_TEMP" SessionToolsTest
 
+      - name: Check Windows media reader
+        run: |
+          javac -encoding UTF-8 -d "$env:RUNNER_TEMP" tests/MusicSessionTest.java mod/src/main/java/com/blossom/client/modules/MusicSession.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -ea -cp "$env:RUNNER_TEMP" com.blossom.client.modules.MusicSessionTest
+
       - name: Compile Fabric mod
         run: npm run build:mod
 

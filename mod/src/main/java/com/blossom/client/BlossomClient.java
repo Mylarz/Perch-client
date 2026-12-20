@@ -46,6 +46,7 @@ public class BlossomClient implements ClientModInitializer {
         config = BlossomConfig.load();
         HudLayout.load(config);
         Telemetry telemetry = new Telemetry();
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> telemetry.stopMusic());
 
         kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));

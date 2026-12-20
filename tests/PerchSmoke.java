@@ -40,6 +40,8 @@ public final class PerchSmoke implements ClientModInitializer {
     private Screen expected;
 
     @Override public void onInitializeClient() {
+        if (!HudLayout.LABEL[HudLayout.MUSIC].equals("Music") || HudLayout.WIDTH.length != HudLayout.COUNT ||
+            HudLayout.HEIGHT[HudLayout.MUSIC] < 28) throw new AssertionError("Music layout");
         ClientLifecycleEvents.CLIENT_STARTED.register(client ->
             ClientTickEvents.END_CLIENT_TICK.register(this::tick));
     }
@@ -53,14 +55,15 @@ public final class PerchSmoke implements ClientModInitializer {
         switch (ticks) {
             case 20 -> expected = new BlossomMenuScreen();
             case 40 -> expected = new WidgetScreen();
-            case 60 -> expected = new HudEditorScreen();
-            case 80 -> {
+            case 60 -> expected = WidgetScreen.tools();
+            case 80 -> expected = new HudEditorScreen();
+            case 100 -> {
                 expected.onClose();
                 if (!(GameGui.screen(client) instanceof BlossomMenuScreen))
                     throw new AssertionError("Editor did not return to menu");
                 expected = new HudProbe();
             }
-            case 100 -> {
+            case 120 -> {
                 if (((HudProbe) expected).draws < 2)
                     throw new AssertionError("Missing repeated HUD frames");
                 BlossomClient.LOGGER.info("PERCH_SCREEN_TEST_PASSED");

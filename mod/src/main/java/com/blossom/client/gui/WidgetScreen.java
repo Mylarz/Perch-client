@@ -15,6 +15,7 @@ public final class WidgetScreen extends Screen {
     private boolean dirty;
 
     public WidgetScreen() { this(0); }
+    public static WidgetScreen tools() { return new WidgetScreen(2); }
     private WidgetScreen(int page) {
         super(Component.literal("Perch HUD widgets"));
         this.page = page;
@@ -76,23 +77,23 @@ public final class WidgetScreen extends Screen {
                 enable(SessionTools.WATCH, toggles[0]);
                 tools.toggle(System.nanoTime());
                 button.setMessage(timerLabel());
-            }).bounds(x, y + 139, 148, 20).build();
+            }).bounds(x, y + 150, 148, 20).build();
             addRenderableWidget(timer);
             addRenderableWidget(Button.builder(Component.literal("Reset watch"), button -> {
                 tools.reset();
                 timer.setMessage(timerLabel());
-            }).bounds(x + 152, y + 139, 148, 20).build());
+            }).bounds(x + 152, y + 150, 148, 20).build());
             var clear = Button.builder(Component.literal("Clear marker"), button -> {
                 tools.clear();
                 button.active = false;
-            }).bounds(x + 152, y + 161, 148, 20).build();
+            }).bounds(x + 152, y + 171, 148, 20).build();
             clear.active = tools.marked();
             addRenderableWidget(Button.builder(Component.literal("Mark here"), button -> {
                 if (minecraft.player == null || minecraft.level == null) return;
                 enable(SessionTools.MARK, toggles[1]);
                 tools.mark(minecraft.player.getBlockX(), minecraft.player.getBlockZ());
                 clear.active = true;
-            }).bounds(x, y + 161, 148, 20).build());
+            }).bounds(x, y + 171, 148, 20).build());
             addRenderableWidget(clear);
         }
         addRenderableWidget(Button.builder(Component.literal("Edit positions"),
