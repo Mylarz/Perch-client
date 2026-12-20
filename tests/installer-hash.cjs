@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const hash = require('../scripts/installed-hash.cjs');
+const digest = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+const original = Buffer.from('MZ\0__TAURI_BUNDLE_TYPE_VAR_UNK\0end');
+const installed = Buffer.from('MZ\0__TAURI_BUNDLE_TYPE_VAR_NSS\0end');
+const before = digest(original);
+assert.equal(hash(original), digest(installed));
+assert.equal(digest(original), before);
+assert.notEqual(hash(original), before);
+installed[1] ^= 1;
+assert.notEqual(hash(original), digest(installed));
+assert.throws(() => hash(Buffer.from('MZ')), /marker/);
+console.log('Installer hash tests passed');

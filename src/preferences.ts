@@ -16,6 +16,7 @@ const groups: [string, Field[]][] = [
   ]],
   ['Appearance', [
     ['tone', 'Accent color', 'Applies to navigation, controls and the Play screen.', [['iris','Iris'],['mint','Mint'],['sky','Sky'],['amber','Amber'],['rose','Rose'],['silver','Silver']]],
+    ['intro','Opening animation','Show the Perch logo when the launcher opens. Reduce motion overrides this.',true],
     ['motion','Reduce motion','Skip launcher animations and transitions.',false],
     ['contrast','Stronger borders','Increase the contrast of cards and input outlines.',false],
     ['uuid','Show account IDs','Display UUIDs under account names in Settings.',true],
