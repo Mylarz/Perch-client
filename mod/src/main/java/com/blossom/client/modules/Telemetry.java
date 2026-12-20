@@ -33,7 +33,9 @@ public final class Telemetry {
     private Object lastWorld, lastPlayer;
     private long started;
     private int ticks, size, revision = -1;
-    private boolean counters, basicCounts, heldStock;
+    private boolean counters, basicCounts, heldStock, freeSlots;
+    private Object biome;
+    private String serverName;
     private double lastY;
     private double lastX, lastZ;
 
@@ -48,7 +50,9 @@ public final class Telemetry {
             enabled[size++] = i;
             if (i >= 28 && i <= 31) basicCounts = true;
         }
-        counters = basicCounts || heldStock || HudLayout.enabled(SessionTools.FREE);
+        freeSlots = HudLayout.enabled(SessionTools.FREE);
+        counters = basicCounts || heldStock || freeSlots;
+        biome = serverName = null;
         revision = HudLayout.revision();
         Arrays.fill(lines, null);
         Arrays.fill(effects, null);
@@ -93,11 +97,11 @@ public final class Telemetry {
         boolean second = (ticks - 1) % 20 == 0;
         int empty = 0, supply = 0;
         if (counters) {
-            Arrays.fill(counts, 0);
+            if (basicCounts) Arrays.fill(counts, 0);
             var bag = p.getInventory();
             var held = heldStock ? p.getMainHandItem() : null;
             var target = held == null || held.isEmpty() ? null : held.getItem();
-            int slots = basicCounts || target != null ? 37 : 36;
+            int slots = basicCounts || target != null ? 37 : freeSlots ? 36 : 0;
             for (int slot = 0; slot < slots; slot++) {
                 var stack = slot == 36 ? p.getOffhandItem() : bag.getItem(slot);
                 if (stack.isEmpty()) {
@@ -227,12 +231,25 @@ public final class Telemetry {
                     }
                     Arrays.fill(effects, used, effects.length, null);
                 }
-                case 24 -> lines[i] = client.font.plainSubstrByWidth(client.level.getBiome(p.blockPosition()).unwrapKey()
-                    .map(k -> "Biome  " + k.identifier().getPath().replace('_', ' ')).orElse("Biome  ?"), 144);
-                case 25 -> lines[i] = client.font.plainSubstrByWidth("World  " + client.level.dimension().identifier().getPath(), 128);
+                case 24 -> {
+                    var current = client.level.getBiome(p.blockPosition());
+                    if (current != biome || (ticks - 1) % 100 == 0) {
+                        biome = current;
+                        lines[i] = client.font.plainSubstrByWidth(current.unwrapKey()
+                            .map(k -> "Biome  " + k.identifier().getPath().replace('_', ' ')).orElse("Biome  ?"), 144);
+                    }
+                }
+                case 25 -> {
+                    if (lines[i] == null || (ticks - 1) % 100 == 0)
+                        lines[i] = client.font.plainSubstrByWidth("World  " + client.level.dimension().identifier().getPath(), 128);
+                }
                 case 26 -> {
                     var server = client.getCurrentServer();
-                    lines[i] = server == null ? "Singleplayer" : client.font.plainSubstrByWidth(server.name, 128);
+                    String name = server == null ? null : server.name;
+                    if (name != serverName || lines[i] == null || (ticks - 1) % 100 == 0) {
+                        serverName = name;
+                        lines[i] = name == null ? "Singleplayer" : client.font.plainSubstrByWidth(name, 128);
+                    }
                 }
                 case 27 -> {
                     var connection = client.getConnection();
@@ -317,6 +334,7 @@ public final class Telemetry {
     public void pause() {
         if (lastPlayer == null) return;
         lastPlayer = null;
+        biome = serverName = null;
         drawCount = 0;
         inventory.clear();
         equipment.clear();

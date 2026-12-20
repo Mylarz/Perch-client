@@ -3,15 +3,13 @@ package com.blossom.client.modules;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import java.util.ArrayDeque;
-import java.util.Deque;
 
 public class CpsCounter {
 
     private String label = "CPS  0 / 0";
     private boolean enabled;
-    private final Deque<Long> leftClicks  = new ArrayDeque<>();
-    private final Deque<Long> rightClicks = new ArrayDeque<>();
+    private final ClickWindow leftClicks  = new ClickWindow();
+    private final ClickWindow rightClicks = new ClickWindow();
     private int displayLeft  = 0;
     private int displayRight = 0;
 
@@ -19,14 +17,14 @@ public class CpsCounter {
 
     public boolean isEnabled() { return enabled; }
     public void toggle() { enabled = !enabled; }
-    public void recordLeft()  { if (enabled) leftClicks.addLast(System.nanoTime()); }
-    public void recordRight() { if (enabled) rightClicks.addLast(System.nanoTime()); }
+    public void recordLeft()  { if (enabled) leftClicks.add(System.nanoTime()); }
+    public void recordRight() { if (enabled) rightClicks.add(System.nanoTime()); }
 
     public void tick() {
-        if (leftClicks.isEmpty() && rightClicks.isEmpty()) return;
-        long cutoff = System.nanoTime() - 1_000_000_000L;
-        while (!leftClicks.isEmpty()  && leftClicks.peekFirst()  < cutoff) leftClicks.pollFirst();
-        while (!rightClicks.isEmpty() && rightClicks.peekFirst() < cutoff) rightClicks.pollFirst();
+        if (leftClicks.size() == 0 && rightClicks.size() == 0) return;
+        long now = System.nanoTime();
+        leftClicks.expire(now);
+        rightClicks.expire(now);
         if (displayLeft == leftClicks.size() && displayRight == rightClicks.size()) return;
         displayLeft  = leftClicks.size();
         displayRight = rightClicks.size();

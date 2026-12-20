@@ -159,22 +159,26 @@ public final class HudLayout {
     private static final int[] autoX = new int[COUNT], autoY = new int[COUNT];
 
     // Pack unset widgets along the edges once per layout change. Keep the hotbar and aim clear.
+    // Reuse scratch space on the client thread. Collect horizontal overlaps once
+    // per column instead of scanning every widget after each vertical adjustment.
+    private static final int[] placed = new int[COUNT], overlaps = new int[COUNT];
+
     public static void prepare(int w, int h) {
         if (layoutWidth == w && layoutHeight == h && layoutRevision == revision) return;
         layoutWidth = w;
         layoutHeight = h;
         layoutRevision = revision;
-        boolean[] placed = new boolean[COUNT];
+        int used = 0;
         for (int i = 0; i < COUNT; i++) {
             if (!editable(i)) continue;
             if (x[i] >= 0 && y[i] >= 0) {
                 autoX[i] = position(x[i], w - WIDTH[i], 0);
                 autoY[i] = position(y[i], h - HEIGHT[i], 0);
-                placed[i] = true;
+                placed[used++] = i;
             }
         }
         for (int i = 0; i < COUNT; i++) {
-            if (!editable(i) || placed[i]) continue;
+            if (!editable(i) || (x[i] >= 0 && y[i] >= 0)) continue;
             int width = WIDTH[i], height = HEIGHT[i];
             boolean right = i == 4 || i >= 13 && i < 21;
             autoX[i] = right ? w - width - 6 : 6;
@@ -183,14 +187,20 @@ public final class HudLayout {
                 for (int side = 0; side < 2; side++) {
                     int px = (right == (side == 0)) ? w - inset - width : inset;
                     if (px < 0 || px + width > w) continue;
+                    int matches = 0;
+                    for (int k = 0; k < used; k++) {
+                        int j = placed[k];
+                        if (px < autoX[j] + WIDTH[j] + 2 && px + width + 2 > autoX[j])
+                            overlaps[matches++] = j;
+                    }
                     int py = 6;
                     while (py + height <= h - 4) {
                         int next = py;
                         if (px < w / 2 + 12 && px + width > w / 2 - 12 &&
                             py < h / 2 + 12 && py + height > h / 2 - 12) next = h / 2 + 12;
                         if (py + height > h - 54 && px < w / 2 + 105 && px + width > w / 2 - 105) break;
-                        for (int j = 0; j < COUNT; j++) {
-                            if (!placed[j] || px >= autoX[j] + WIDTH[j] + 2 || px + width + 2 <= autoX[j]) continue;
+                        for (int k = 0; k < matches; k++) {
+                            int j = overlaps[k];
                             if (py < autoY[j] + HEIGHT[j] + 2 && py + height + 2 > autoY[j])
                                 next = Math.max(next, autoY[j] + HEIGHT[j] + 2);
                         }
@@ -203,7 +213,7 @@ public final class HudLayout {
                     }
                 }
             }
-            placed[i] = true;
+            placed[used++] = i;
         }
         for (int i = 0; i < COUNT; i++) {
             pixelX[i] = position(x[i], w - WIDTH[i], autoX[i]);

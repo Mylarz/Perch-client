@@ -54,7 +54,7 @@ public class KeystrokesHud {
         int bg = pressed ? COLOR_ACTIVE : HudLayout.background();
         if (bg != 0) ctx.fill(x, y, x + w, y + KEY_SIZE, bg);
         int width = HudLine.measure(font, label, HudLine.KEY_BASE + slot);
-        ctx.text(font, label, x + (w - width) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
+        HudLine.paint(ctx, font, label, HudLine.KEY_BASE + slot, x + (w - width) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
             pressed ? COLOR_TEXT_ON : HudLayout.ink(), bg == 0);
     }
 }
