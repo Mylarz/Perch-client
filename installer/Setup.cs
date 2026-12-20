@@ -39,12 +39,12 @@ internal static class Setup
         return Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
     }
 
-    static void CheckHash(Stream stream, string expected)
+    static void CheckHash(Stream stream, string expected, string item)
     {
         using (var sha = SHA256.Create()) {
             string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
             if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Package verification failed. Download a fresh copy of Perch Setup.");
+                throw new IOException(item + " verification failed. Download a fresh copy of Perch Setup.");
         }
     }
 
@@ -78,7 +78,7 @@ internal static class Setup
             using (var output = new FileStream(setup, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)) {
                 input.CopyTo(output);
                 output.Position = 0;
-                CheckHash(output, Package.Digest);
+                CheckHash(output, Package.Digest, "Package");
             }
             report("Installing the launcher and Fabric modules");
             // NSIS requires the unquoted /D path to be the last argument. No command shell.
@@ -91,7 +91,7 @@ internal static class Setup
             report("Verifying installed files");
             foreach (string entry in Package.Files) {
                 string[] parts = entry.Split('|');
-                using (var file = File.OpenRead(Path.Combine(path, parts[0]))) CheckHash(file, parts[1]);
+                using (var file = File.OpenRead(Path.Combine(path, parts[0]))) CheckHash(file, parts[1], parts[0]);
             }
             if (!File.Exists(Path.Combine(path, "uninstall.exe"))) throw new IOException("The uninstaller is missing.");
         } finally {

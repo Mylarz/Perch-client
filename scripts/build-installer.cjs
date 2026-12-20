@@ -29,7 +29,7 @@ try {
     if (matches.length !== 1) throw Error('Expected one freshly built NSIS package');
     payload = path.join(bundle, matches[0]);
     args.push('/resource:' + payload + ',Package');
-    files.push('perch-client.exe|' + digest(path.join(release,'perch-client.exe')));
+    files.push('perch-client.exe|' + require('./installed-hash.cjs')(fs.readFileSync(path.join(release,'perch-client.exe'))));
     for (const resource of config.bundle.resources) {
       if (!/^resources\/[\w.-]+\.jar$/.test(resource)) throw Error('Unexpected resource ' + resource);
       files.push(resource + '|' + digest(path.join(root,'src-tauri',resource)));
