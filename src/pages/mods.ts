@@ -308,6 +308,45 @@ function action(text: string, fn: () => void) {
   return b;
 }
 
+const HOTWIRE = '6CCeZxnF';
+
+function hotwireSource(inst: Instance) {
+  return inst.custom_mods.find(path => {
+    const item = receipt(path);
+    if (item) return item.project === HOTWIRE;
+    return /^(?:irene)?hotwire(?:[-_.+ ].*)?\.jar$/i.test(path.split(/[\\/]/).pop() || '');
+  });
+}
+
+function hotwireLink() {
+  return action('View on Modrinth', async () => {
+    try { await invoke('cmd_open_hotwire_page'); }
+    catch { showToast('Open https://modrinth.com/mod/irenehotwire/versions in your browser.', 'error'); }
+  });
+}
+
+function hotwireCard(inst: Instance) {
+  const row = document.createElement('article');
+  row.className = 'listing-row';
+  const copy = document.createElement('div');
+  copy.className = 'result-copy';
+  const title = document.createElement('strong');
+  const help = document.createElement('p');
+  const status = document.createElement('small');
+  const path = hotwireSource(inst);
+  title.textContent = 'Hotwire';
+  help.textContent = path
+    ? 'Manage compatible mods in game. Download updates directly from the author.'
+    : 'Download a matching Fabric JAR from Modrinth, then use Installed → Add JAR from disk. Restart Minecraft.';
+  status.textContent = path && inst.disabled_mods?.includes(path) ? 'Disabled in this profile'
+    : !hasHud(inst.loader, inst.version) ? 'Perch in-game controls unavailable on this version'
+    : path ? 'JAR selected · Right Shift → Hotwire when loaded'
+    : 'Optional · Check Minecraft ' + inst.version + ' compatibility on Modrinth';
+  copy.append(title, help, status);
+  row.append(copy, hotwireLink());
+  return row;
+}
+
 function renderBrowseTab(inst: Instance) {
   const panel = document.getElementById('tab-browse')!;
   if (inst.loader !== 'Fabric') {
@@ -368,6 +407,7 @@ function renderBrowseTab(inst: Instance) {
 }
 
 function buildRow(hit: Hit, inst: Instance) {
+  if (hit.project_id === HOTWIRE) return hotwireCard(inst);
   const row = document.createElement('article');
   row.className = 'listing-row';
   row.innerHTML = '<div class="mod-art"></div><div class="result-copy"><strong></strong><p></p><small></small></div>';
@@ -462,6 +502,8 @@ function primary(build: Build) {
 }
 
 async function compatible(inst: Instance, project: string) {
+  if (project === HOTWIRE || project.toLowerCase() === 'irenehotwire')
+    throw new Error('Hotwire requires a manual installation from Modrinth.');
   const loader = inst.loader.toLowerCase();
   const builds = await invoke<Build[]>('cmd_get_mod_versions', {
     projectId: project, gameVersion: inst.version, loader,
@@ -490,6 +532,12 @@ async function resolvePlan(inst: Instance, project: string, root: Build, plan: P
       const child = dep.project_id;
       if (!child) throw new Error('A required dependency has no project ID.');
       const pin = dep.version_id;
+      if (child === HOTWIRE) {
+        const path = hotwireSource(inst);
+        if (path && !inst.disabled_mods?.includes(path) && receipt(path)?.project === HOTWIRE &&
+            (!pin || receipt(path)?.version === pin)) continue;
+        throw new Error('Requires Hotwire. Install it and this dependent mod manually from Modrinth.');
+      }
       if (plan.has(child)) {
         if (pin && plan.get(child)?.id !== pin) throw new Error('Conflicting versions for ' + child);
         continue;
@@ -536,6 +584,7 @@ async function installPlan(inst: Instance, plan: Plan, review: boolean) {
 }
 
 async function downloadPlan(inst: Instance, plan: Plan) {
+  if (plan.has(HOTWIRE)) throw new Error('Hotwire is installed manually from Modrinth.');
   const results = new Map<string, Receipt>();
   for (const [id, version] of plan) {
     const file = primary(version);
@@ -577,6 +626,7 @@ export function modVersionEditor(inst: Instance, footer: Element) {
     name.textContent = item?.filename ?? path.split(/[\\/]/).pop() ?? path;
     line.append(name);
     section.append(line);
+    if (item?.project === HOTWIRE) { line.append(hotwireLink()); continue; }
     if (!item) { line.append('Unmanaged JAR'); continue; }
     const load = action('Change version', async () => {
       load.disabled = true;
@@ -655,6 +705,7 @@ function renderInstalledTab(inst: Instance) {
       if (panel.isConnected) renderModsPage();
     } catch (e) { showToast(String(e), 'error'); }
   }));
+  if (inst.loader === 'Fabric') panel.append(hotwireCard(inst));
   for (const path of inst.custom_mods ?? []) {
     const row = document.createElement('div');
     row.className = 'listing-row';
@@ -681,8 +732,8 @@ function renderInstalledTab(inst: Instance) {
       } catch (e) { showToast(String(e), 'error'); }
     }));
     const metadata = receipt(path);
-    if (metadata) {
-      name.textContent = metadata.filename;
+    if (metadata) name.textContent = metadata.filename;
+    if (metadata && metadata.project !== HOTWIRE) {
       const update = action('Check update', async () => {
         update.disabled = true;
         try {

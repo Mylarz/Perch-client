@@ -20,6 +20,14 @@ Perch downloads listed Fabric builds of approved Modrinth client mods directly f
 
 Duplicate copies settings and mod references into a new profile with its own directory. Worlds stay in the original directory. Perch preserves manual JARs. If a previous launcher copied a JAR with the original name into mods, move that copy to a backup outside mods before enabling its managed replacement. Disabled copies go to perch-disabled. Check local mods for duplicate dependencies before adding a Modrinth package.
 
+## Hotwire (optional)
+
+In Mods → Installed, choose View on Modrinth. Download the matching Fabric JAR from [the official Hotwire page](https://modrinth.com/mod/irenehotwire/versions). Keep the original file outside the instance mods folder and select it through Add JAR from disk. Restart Minecraft. If you already installed it directly in the instance mods folder, skip the import to avoid duplicates.
+
+With the Perch HUD running, open Right Shift → Hotwire. Review Hotwire’s own opening prompt and reopen the panel after accepting. The panel shows mod and pending task counts, the active profile and settings supplied by the public API. Select a setting, cycle Next to preview a choice, then press Apply or Cancel. Use Open Hotwire for live switching and its store. Perch does not accept warnings for you. The launcher lists selected files, while Fabric confirms whether Hotwire loaded.
+
+Keep Hotwire separate. Never bundle its classes, core or installer. Updates and any dependent mods requiring a manual Hotwire install are handled by the player. If the author changes permission, review the integration before the next release.
+
 ## Playing another release
 
 The profile editor lists stable Minecraft releases from 1.19 onward and labels the latest release from Mojang. Choose Vanilla or Fabric. Automatic Fabric selection requires a stable loader for the chosen game version. The installer includes a separate Perch JAR and matching Fabric API for each HUD target. Perch installs one matching JAR in the profile, always named blossom-client-mod.jar. Vanilla and unlisted versions use the launcher without the HUD. Earlier releases needing native library extraction are outside this port.

@@ -17,6 +17,7 @@ const APP_COMMANDS: &[&str] = &[
     "cmd_detect_java",
     "cmd_download_java",
     "cmd_check_assets",
+    "cmd_open_hotwire_page",
     "cmd_search_modrinth",
     "cmd_get_mod_versions",
     "cmd_download_mod_file",

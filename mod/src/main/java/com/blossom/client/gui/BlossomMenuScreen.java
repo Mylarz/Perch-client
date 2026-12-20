@@ -29,7 +29,14 @@ public final class BlossomMenuScreen extends PerchPanel {
             () -> { if (BlossomClient.keystrokesHud  != null) BlossomClient.keystrokesHud.toggle(); });
         addRow(btnX, startY + ROW_H * 6, "Free Camera",       BlossomClient.freeCamera,
             () -> { if (BlossomClient.freeCamera     != null) BlossomClient.freeCamera.toggle(); });
-        tile(0, 201, 296, () -> "Done", null, false, this::onClose);
+        boolean loaded = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("hotwire");
+        if (loaded) {
+            tile(0, 201, 146, () -> "Hotwire", null, false, () -> {
+                HotwirePanel panel = new HotwirePanel();
+                if (panel.requestAccess()) GameGui.open(minecraft, panel);
+            });
+        }
+        tile(loaded ? 150 : 0, 201, loaded ? 146 : 296, () -> "Done", null, false, this::onClose);
     }
 
     private void addRow(int x, int y, String name, Object module, Runnable toggler) {

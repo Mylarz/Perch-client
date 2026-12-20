@@ -111,6 +111,7 @@ pub fn run() {
             // Assets commands
             assets::cmd_check_assets,
             // Modrinth commands
+            modrinth::cmd_open_hotwire_page,
             modrinth::cmd_search_modrinth,
             modrinth::cmd_get_mod_versions,
             modrinth::cmd_download_mod_file,

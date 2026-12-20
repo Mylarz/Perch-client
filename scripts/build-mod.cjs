@@ -69,8 +69,11 @@ function build(minecraft, api, companion) {
   if (listing.status !== 0) throw new Error('Unable to inspect the mod with the JDK jar tool');
   const entries = listing.stdout.split(/\r?\n/);
   for (const required of ['fabric.mod.json', 'com/blossom/client/BlossomClient.class',
-    'com/blossom/client/gui/BlossomMenuScreen.class']) {
+    'com/blossom/client/gui/BlossomMenuScreen.class', 'com/blossom/client/gui/HotwirePanel.class']) {
     if (!entries.includes(required)) throw new Error('Missing mod entry: ' + required);
+  }
+  if (entries.some(entry => /(^|\/)dev\/moon\/hotwire\/|hotwire[^/]*\.jar$/i.test(entry))) {
+    throw new Error('Hotwire must remain player-installed. Remove bundled Hotwire files.');
   }
   if (!entries.some(entry => /^META-INF\/jars\/fabric-api-.*\.jar$/.test(entry))) {
     throw new Error('Bundled mod is missing Fabric API');

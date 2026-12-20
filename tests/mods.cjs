@@ -59,6 +59,14 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await ctx.saveModVersions(disabled,new Map([['root',build('r1')]]))
  assert.deepEqual(Array.from(profiles[1].disabled_mods),['cache/r1.jar'])
  assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r1.jar','cache/lib1.jar'])
+ const hotwire='6CCeZxnF'
+ assert.equal(ctx.hotwireSource({...b,custom_mods:['C:\\mods\\hotwire-0.9.7.jar']}),'C:\\mods\\hotwire-0.9.7.jar')
+ assert.equal(ctx.hotwireSource({...b,custom_mods:['hotwireless.jar']}),undefined)
+ await assert.rejects(ctx.compatible(b,hotwire),/manual/)
+ await assert.rejects(ctx.compatible(b,'irenehotwire'),/manual/)
+ await assert.rejects(ctx.resolvePlan(b,'dependent',build('d',[hotwire])),/manually/)
+ await assert.rejects(ctx.downloadPlan(b,new Map([[hotwire,build('hw')]])),/manually/)
+ console.log('Hotwire manual install, dependency and update checks passed')
  const sodium='AANobbMI', lithium='gvQqBUqZ'
  catalog[sodium]=[{...build('preview'),version_type:'beta'},build('render',['shared'])]
  catalog[lithium]=[build('logic',['shared'])]

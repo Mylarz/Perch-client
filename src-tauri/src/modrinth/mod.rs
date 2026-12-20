@@ -124,6 +124,14 @@ pub async fn cmd_search_modrinth(
     fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await
 }
 
+// Player-managed installation only. No caller-supplied URL or installer.
+const HOTWIRE: &str = "6CCeZxnF";
+
+#[tauri::command]
+pub fn cmd_open_hotwire_page() -> Result<(), String> {
+    open::that("https://modrinth.com/mod/irenehotwire/versions").map_err(|e| e.to_string())
+}
+
 /// Public catalog fields needed for download eligibility.
 #[derive(Deserialize)]
 struct Project {
@@ -136,6 +144,7 @@ struct Project {
 impl Project {
     fn allowed(&self, id: &str) -> bool {
         self.id == id
+            && self.id != HOTWIRE
             && self.status == "approved"
             && self.project_type == "mod"
             && matches!(self.client_side.as_str(), "required" | "optional")
@@ -170,6 +179,9 @@ pub async fn cmd_get_mod_versions(
     loader: String,
 ) -> Result<Vec<ModrinthVersion>, String> {
     validate_project_id(&project_id)?;
+    if project_id == HOTWIRE || project_id.eq_ignore_ascii_case("irenehotwire") {
+        return Err("Install Hotwire yourself from its official Modrinth page.".into());
+    }
     validate_game_version(&game_version)?;
     let loader = validate_loader(&loader)?;
 
@@ -501,6 +513,9 @@ mod download_validation_tests {
             client_side: "optional".into(),
         };
         assert!(p.allowed("abc"));
+        p.id = HOTWIRE.into();
+        assert!(!p.allowed(HOTWIRE));
+        p.id = "abc".into();
         assert!(!p.allowed("xyz"));
         for status in ["archived", "private", "unlisted", "withheld", "unknown"] {
             p.status = status.into();
