@@ -9,7 +9,7 @@
     "build:ensure-jar": "node scripts/ensure-jar.cjs",
     "build:frontend": "tsc --noEmit && vite build",
     "build": "npm run build:mod && npm run build:ensure-jar && tsc --noEmit && vite build",
-    "release": "npm run tauri -- build && node scripts/copy-release.cjs",
+    "release": "npm run tauri -- build && node scripts/build-installer.cjs && node scripts/copy-release.cjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

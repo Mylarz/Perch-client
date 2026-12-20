@@ -134,6 +134,15 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
+      - name: Test Perch setup screens
+        run: node scripts/build-installer.cjs --check-ui
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: perch-setup-preview
+          path: ${{ runner.temp }}/Perch-Setup.png
+          if-no-files-found: error
+
       - name: TypeScript type check
         run: npx tsc --noEmit
 
@@ -172,6 +181,9 @@ jobs:
       - name: Build Windows installer
         run: npm run tauri -- build --target x86_64-pc-windows-msvc
 
+      - name: Package custom Perch setup
+        run: node scripts/build-installer.cjs x86_64-pc-windows-msvc
+
       - name: Install and open Perch on Windows
         shell: pwsh
         timeout-minutes: 4
@@ -179,9 +191,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $setup = @(Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe')
           if ($setup.Count -ne 1) { throw 'Expected one NSIS setup file' }
-          $dir = Join-Path $env:RUNNER_TEMP 'Perch Smoke Test'
-          $install = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$dir" -PassThru -Wait
-          if ($install.ExitCode -ne 0) { throw "Installer exit code $($install.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Perch Client'
+          if (Test-Path $dir) { throw 'Expected a clean Windows runner' }
+          $diag = Join-Path $env:RUNNER_TEMP setup-stderr.txt
+          $install = Start-Process -RedirectStandardError $diag -FilePath $setup[0].FullName -ArgumentList "/S /D=$dir" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { Get-Content $diag; Get-ChildItem $dir -ErrorAction SilentlyContinue; throw "Installer exit code $($install.ExitCode)" }
           foreach ($resource in (Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).bundle.resources) {
             $jar = Join-Path $dir $resource
             if ((Get-FileHash $jar).Hash -ne (Get-FileHash "src-tauri/$resource").Hash) {
@@ -195,7 +209,34 @@ jobs:
           $header = [BitConverter]::ToInt32($pe, 60)
           if ([BitConverter]::ToUInt16($pe, $header + 92) -ne 2) { throw 'Launcher uses console subsystem' }
           Write-Host 'Verified Windows GUI subsystem'
-          $app = Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -PassThru
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $gui = Start-Process -FilePath $setup[0].FullName -PassThru
+          $null = $gui.WaitForInputIdle(10000)
+          function Get-SetupButton($label) {
+            for ($i=0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $gui.Refresh()
+              if ($gui.HasExited) { throw 'Unexpected setup exit' }
+              if (!$gui.MainWindowHandle) { continue }
+              $root = [System.Windows.Automation.AutomationElement]::FromHandle($gui.MainWindowHandle)
+              $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'Primary')
+              $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+              if ($element -and $element.Current.IsEnabled -and $element.Current.Name.Replace('_','') -eq $label) { return $element }
+            }
+            throw "Could not find $label"
+          }
+          $start = Get-SetupButton 'Install Perch'
+          $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          $open = Get-SetupButton 'Open Perch'
+          $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          if (!$gui.WaitForExit(10000)) { throw 'Setup did not finish' }
+          $app = $null
+          for ($i = 0; $i -lt 30 -and !$app; $i++) {
+            Start-Sleep -Milliseconds 500
+            $app = Get-Process -Name 'perch-client' -ErrorAction SilentlyContinue
+          }
+          if (!$app -or $app.Path -ne $exe[0].FullName) { throw 'Open Perch did not start the installed client' }
           try {
             $deadline = [Diagnostics.Stopwatch]::StartNew()
             $stable = [Diagnostics.Stopwatch]::new()
@@ -218,7 +259,7 @@ jobs:
             if ($stable.ElapsedMilliseconds -lt 5000) {
               throw "Perch failed to stay responsive for five seconds: $lastState"
             }
-            Write-Host "Verified installed JAR and responsive window $($app.MainWindowTitle)"
+            Write-Host "Verified fresh install, interactive reinstall, Open Perch, bundled JARs and responsive window $($app.MainWindowTitle)"
             Get-FileHash $setup[0].FullName | Format-List
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
