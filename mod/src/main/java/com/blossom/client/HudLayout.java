@@ -16,7 +16,7 @@ public final class HudLayout {
         "inventory", "equipment", "effects", "biome", "dimension", "server", "players", "arrows",
         "totems", "pearls", "rockets", "offhand", "lows", "framegraph", "weather", "portal",
         "stopwatch", "returnMark", "freeSlots", "heldStock", "toolAlert", "chunkLocal",
-        "compass8", "healthAlert", "verticalSpeed", "airPercent"
+        "compass8", "healthAlert", "verticalSpeed", "airPercent", "music"
     };
     public static final String[] LABEL = {
         "FPS / TPS", "CPS", "Combo", "Reach", "Keystrokes",
@@ -25,13 +25,14 @@ public final class HudLayout {
         "Inventory", "Equipment", "Potion timers", "Biome", "Dimension", "Server", "Player count", "Arrows",
         "Totems", "Ender pearls", "Fireworks", "Offhand", "1% low / P99", "Frame times", "Weather", "Portal coords",
         "Stopwatch", "Return marker", "Free slots", "Held supply", "Tool alert", "Chunk local",
-        "Compass", "Low health", "Vertical speed", "Air supply"
+        "Compass", "Low health", "Vertical speed", "Air supply", "Music"
     };
+    public static final int MUSIC = 47;
     public static final int COUNT = KEYS.length;
     public static final int[] WIDTH = {
         108, 80, 84, 98, 58, 158, 95, 106, 115, 91, 112, 124, 156, 80, 125, 114, 94, 86, 85, 118, 148,
         164, 110, 150, 152, 136, 136, 94, 86, 86, 86, 94, 142, 164, 132, 112, 150,
-        128, 144, 106, 108, 132, 116, 92, 100, 124, 92
+        128, 144, 106, 108, 132, 116, 92, 100, 124, 92, 176
     };
     public static final int[] HEIGHT = new int[COUNT];
     private static final int[] x = new int[COUNT], y = new int[COUNT];
@@ -46,6 +47,7 @@ public final class HudLayout {
         HEIGHT[22] = 20;
         HEIGHT[23] = 70;
         HEIGHT[34] = 34;
+        HEIGHT[MUSIC] = 28;
     }
     private static final int[] INK = {0xFFF9F9F9, 0xFFC4BAFF, 0xFF91F4CC, 0xFFFFCF85};
     private static final int[] BG = {0xED111111, 0x89111111, 0};

@@ -43,15 +43,16 @@ For comparisons use the same world, camera path, render distance, simulation dis
 
 ## Tools
 
-Open Right Shift → More HUD widgets → Tools. All ten widgets start off. Use Edit positions to move them.
+Open Right Shift → More HUD widgets → Tools. All eleven widgets start off. Use Edit positions to move them.
 
+- Music displays the current title and artist from Windows media controls. It also picks up browser media if the browser reports it. Pausing playback hides the widget when nothing else plays. Enable it only if you want viewers to see the titles. The reader runs locally using Windows PowerShell while the HUD is active, with no login, audio capture or track history. Players without Windows media integration and systems with PowerShell disabled show no track.
 - Stopwatch runs in real time, including menus. Start, pause, resume or reset it under Tools. Hiding it leaves the timer running. Disconnecting resets it.
 - Return marker shows horizontal distance and the compass direction to a single position. Choose Mark here to set or replace it. The marker clears on a world or dimension change. It stays local and is never saved to disk.
 - Free slots counts empty main inventory and hotbar slots out of 36. Held supply counts items of the same type as your main-hand item, including the offhand and ignoring enchantments and other components.
 - Tool alert appears at 10% remaining durability or the final use. Low health appears at six health points or less, excluding absorption. Air supply appears below full air.
 - Chunk local shows X and Z from 0 to 15. Compass shows eight directions and Minecraft yaw. Vertical speed shows signed blocks per second over four client ticks.
 
-The displays share the existing five updates per second. Alerts are informational and do not interrupt actions. Starting the watch or setting a marker also enables its widget.
+The displays share the existing five updates per second. Music checks for a new track in the background every 1.5 seconds. Alerts are informational and do not interrupt actions. Starting the watch or setting a marker also enables its widget.
 
 ## Development
 

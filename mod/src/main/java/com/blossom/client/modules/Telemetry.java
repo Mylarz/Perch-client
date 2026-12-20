@@ -17,6 +17,16 @@ public final class Telemetry {
     private static final EquipmentSlot[] ARMOR = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
+    private final MusicSession music = new MusicSession();
+    private MusicSession.Track currentTrack;
+    private String artist;
+
+    public void stopMusic() {
+        music.close();
+        currentTrack = null;
+        artist = lines[HudLayout.MUSIC] = null;
+    }
+
     private final String[] lines = new String[HudLayout.COUNT];
     private final String[] effects = new String[5];
     private final Object[] effectTypes = new Object[effects.length];
@@ -40,6 +50,8 @@ public final class Telemetry {
     private double lastX, lastZ;
 
     private void rebuild() {
+        if (!HudLayout.enabled(HudLayout.MUSIC)) stopMusic();
+        currentTrack = null;
         size = drawCount = 0;
         values.reset();
         Arrays.fill(armorPercent, -1);
@@ -313,6 +325,16 @@ public final class Telemetry {
                     if (values.changed(i, speed)) lines[i] = "Vertical  " + speed / 10.0 + " b/s";
                     lastY = y;
                 }
+                case HudLayout.MUSIC -> {
+                    var track = music.poll();
+                    if (track != currentTrack || (ticks - 1) % 100 == 0) {
+                        currentTrack = track;
+                        int width = HudLayout.WIDTH[i] - 8;
+                        lines[i] = track == null ? null : client.font.plainSubstrByWidth(track.title(), width);
+                        artist = track == null || track.artist().isBlank() ? null
+                            : client.font.plainSubstrByWidth(track.artist(), width);
+                    }
+                }
                 case SessionTools.AIR -> {
                     int air = SessionTools.airPercent(p.getAirSupply(), p.getMaxAirSupply());
                     if (values.changed(i, air)) lines[i] = air == 100 ? null : "Air  " + air + "%";
@@ -333,6 +355,7 @@ public final class Telemetry {
 
     public void pause() {
         if (lastPlayer == null) return;
+        stopMusic();
         lastPlayer = null;
         biome = serverName = null;
         drawCount = 0;
@@ -351,6 +374,10 @@ public final class Telemetry {
             int i = drawable[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
             switch (i) {
+                case HudLayout.MUSIC -> {
+                    int next = HudLine.draw(g, client.font, lines[i], x, y, i);
+                    if (artist != null) HudLine.draw(g, client.font, artist, x, next, HudLayout.COUNT + 7);
+                }
                 case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now);
                 case 23 -> {
                     for (int j = 0; j < effects.length && effects[j] != null; j++)
