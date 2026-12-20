@@ -1,5 +1,6 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.config.BlossomConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -8,7 +9,9 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-public class ReachDisplay {
+public class ReachDisplay implements HudWidget {
+    @Override public int slot() { return 3; }
+    @Override public boolean visible(BlossomConfig config) { return config.reachDisplay && visible(); }
 
     private String lastEntity, lastName;
     private String label = "";
@@ -54,10 +57,10 @@ public class ReachDisplay {
 
     public boolean visible() { return enabled && currentReach > 0; }
 
-    public int render(GuiGraphicsExtractor ctx, int x, int y) {
+    @Override public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!visible()) return y;
         Font font = Minecraft.getInstance().font;
-        int next = HudLine.draw(ctx, font, label, x, y, 3);
+        int next = HudLine.draw(ctx, font, label, x, y, slot());
         return targetType.isEmpty() ? next : HudLine.draw(ctx, font, targetType, x, next, com.blossom.client.HudLayout.COUNT + 1);
     }
 }

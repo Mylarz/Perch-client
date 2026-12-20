@@ -1,10 +1,13 @@
 package com.blossom.client.modules;
 
+import com.blossom.client.config.BlossomConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-public class FpsTpsDisplay {
+public class FpsTpsDisplay implements HudWidget {
+    @Override public int slot() { return 0; }
+    @Override public boolean visible(BlossomConfig config) { return config.fpsTpsDisplay && enabled; }
 
     private boolean enabled;
     private boolean available, cachedAvailable;
@@ -40,7 +43,7 @@ public class FpsTpsDisplay {
         }
     }
 
-    public int render(GuiGraphicsExtractor ctx, int x, int y) {
+    @Override public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!enabled) return y;
         Minecraft client = Minecraft.getInstance();
         Font font = client.font;
@@ -52,6 +55,6 @@ public class FpsTpsDisplay {
             String value = available ? String.format("%.1f", smoothedTps) : "n/a";
             label = "FPS  " + fps + "    TPS  " + value;
         }
-        return HudLine.draw(ctx, font, label, x, y, 0);
+        return HudLine.draw(ctx, font, label, x, y, slot());
     }
 }
