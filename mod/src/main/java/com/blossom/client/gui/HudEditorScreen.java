@@ -11,7 +11,7 @@ import org.lwjgl.glfw.GLFW;
 
 public final class HudEditorScreen extends Screen {
     private static final int STEP = 59;
-    private static final String[] ACTIONS = {"Widgets", "Scale", "Snap", "Reset", "Done"};
+    private static final String[] ACTIONS = {"Widgets", "Scale", "Snap", "Studio", "Done"};
     private boolean hidden;
     private static final Component[] LABELS = new Component[HudLayout.COUNT];
     static {
@@ -19,7 +19,21 @@ public final class HudEditorScreen extends Screen {
     }
 
     private int selected, offsetX, offsetY;
-    private boolean moving;
+    private boolean moving, resizing;
+    final Studio studio = new Studio();
+    int target() { return selected; }
+    void select(int i) {
+        selected = HudLayout.editable(i) ? i : 0;
+        studio.select(selected, false);
+        feedback();
+    }
+    void history(boolean forward) {
+        studio.history(forward);
+        select(selected);
+    }
+    private void options() {
+        GameGui.open(minecraft, new StudioPanel(this));
+    }
     private final UiMotion motion = new UiMotion();
     private final float[] hover = new float[HudLayout.COUNT];
     private final float[] selection = new float[HudLayout.COUNT];
@@ -50,6 +64,8 @@ public final class HudEditorScreen extends Screen {
         if (guides > 0) {
             g.fill(vw / 2, 0, vw / 2 + 1, vh, UiMotion.alpha(0x80FFFFFF, guides));
             g.fill(0, vh / 2, vw, vh / 2 + 1, UiMotion.alpha(0x80FFFFFF, guides));
+            if (studio.guideX >= 0) g.fill(studio.guideX, 0, studio.guideX + 1, vh, HudLayout.ink());
+            if (studio.guideY >= 0) g.fill(0, studio.guideY, vw, studio.guideY + 1, HudLayout.ink());
             int grid = HudLayout.grid();
             if (grid > 0) {
                 for (int x = 0; x < vw; x += grid) g.fill(x, 0, x + 1, vh, UiMotion.alpha(0x19FFFFFF, guides));
@@ -60,32 +76,43 @@ public final class HudEditorScreen extends Screen {
             int i = (selected + n) % HudLayout.COUNT;
             if (!HudLayout.editable(i)) continue;
             int x = HudLayout.left(i, vw), y = HudLayout.top(i, vh);
-            int w = HudLayout.WIDTH[i], h = HudLayout.HEIGHT[i];
+            int w = HudLayout.width(i), h = HudLayout.height(i);
             boolean hot = mx / scale >= x && mx / scale < x + w && my / scale >= y && my / scale < y + h;
             float heat = hover[i] = motion.approach(hover[i], hot && !moving);
-            float focus = selection[i] = motion.approach(selection[i], selected == i);
+            float focus = selection[i] = motion.approach(selection[i], studio.chosen[i]);
             int edge = UiMotion.mix(UiMotion.mix(0xFF686B73, 0xFFDDDDDD, heat), HudLayout.ink(), focus);
-            int fill = UiMotion.mix(0xFF141518, 0xFF303239, focus);
+            int fill = UiMotion.mix(HudLayout.panel(i), 0xE1303239, focus * .45f);
             if (focus > 0 || (i == selected && pulse > 0)) {
                 float flash = selected == i ? pulse : 0;
                 int spread = 1 + Math.round(2 * flash);
                 PerchPanel.surface(g, x - spread, y - spread, w + 2 * spread, h + 2 * spread,
                     UiMotion.alpha(HudLayout.ink(), .15f * focus + .32f * flash));
             }
-            PerchPanel.surface(g, x, y, w, h, UiMotion.alpha(edge, .55f + .45f * enter));
+            int border = UiMotion.alpha(edge, .55f + .45f * enter);
+            g.fill(x, y, x + w, y + 1, border);
+            g.fill(x, y + h - 1, x + w, y + h, border);
+            g.fill(x, y + 1, x + 1, y + h - 1, border);
+            g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
             PerchPanel.surface(g, x + 1, y + 1, w - 2, h - 2, fill);
             int rail = Math.round((w - 4) * focus);
             if (rail > 0) g.fill(x + 2, y + h - 2, x + 2 + rail, y + h - 1, HudLayout.ink());
-            g.centeredText(font, LABELS[i], x + w / 2, y + (h - font.lineHeight) / 2,
-                UiMotion.mix(0xFFE2E3E8, HudLayout.ink(), focus));
+            HudLayout.begin(g, i, x, y);
+            try {
+                g.centeredText(font, LABELS[i], x + HudLayout.WIDTH[i] / 2,
+                    y + (HudLayout.HEIGHT[i] - font.lineHeight) / 2, HudLayout.accent(i));
+            } finally { HudLayout.end(g); }
+            if (HudLayout.locked(i)) g.fill(x + 1, y + 1, x + 4, y + h - 1, 0xFFFFCF85);
+            else if (selected == i && studio.count() == 1)
+                g.fill(x + w - 5, y + h - 5, x + w, y + h, HudLayout.accent(i));
         }
         g.pose().popMatrix();
         toolbarOffset = Math.round(46 * (1 - toolbar));
         if (toolbar == 0) return;
         int x = barX(), y = height - 25 + toolbarOffset;
         PerchPanel.surface(g, x - 5, y - 18, STEP * 5 + 7, 42, UiMotion.alpha(0xF5101114, .65f + .35f * enter));
-        String info = HudLayout.LABEL[selected] + "   " + HudLayout.left(selected, vw) + ", " +
-            HudLayout.top(selected, vh) + "   /   Tab next   /   H hide";
+        String info = (studio.count() > 1 ? studio.count() + " selected" : HudLayout.LABEL[selected])
+            + "   " + HudLayout.percent(selected) + "%   /   " + (studio.fixed() ? "Locked" : "RMB multi")
+            + "   /   H hide";
         g.centeredText(font, Component.literal(info), width / 2, y - 13, HudLayout.ink());
         for (int i = 0; i < ACTIONS.length; i++) {
             int px = x + i * STEP;
@@ -119,13 +146,13 @@ public final class HudEditorScreen extends Screen {
     private int viewHeight() { return HudLayout.view(height); }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
-        if (event.button() != 0) return false;
-        if (!hidden) {
+        if (moving || event.button() < 0 || event.button() > 1) return false;
+        if (!hidden && event.button() == 0) {
             switch (control(event.x(), event.y())) {
-                case 0 -> { GameGui.open(minecraft, new WidgetScreen()); return true; }
-                case 1 -> { HudLayout.cycle(2); feedback(); return true; }
-                case 2 -> { HudLayout.cycle(4); return true; }
-                case 3 -> { HudLayout.reset(selected); feedback(); return true; }
+                case 0 -> { GameGui.open(minecraft, new WidgetFinder(this)); return true; }
+                case 1 -> { cycle(2); return true; }
+                case 2 -> { cycle(4); return true; }
+                case 3 -> { options(); return true; }
                 case 4 -> { onClose(); return true; }
             }
         }
@@ -135,48 +162,98 @@ public final class HudEditorScreen extends Screen {
             if (!HudLayout.editable(i)) continue;
             int dx = (int)(event.x() / HudLayout.scale()) - HudLayout.left(i, viewWidth());
             int dy = (int)(event.y() / HudLayout.scale()) - HudLayout.top(i, viewHeight());
-            if (dx >= 0 && dy >= 0 && dx < HudLayout.WIDTH[i] && dy < HudLayout.HEIGHT[i]) {
+            if (dx >= 0 && dy >= 0 && dx < HudLayout.width(i) && dy < HudLayout.height(i)) {
+                if (event.button() == 1) {
+                    if (studio.chosen[i]) select(i);
+                    else { studio.select(i, true); selected = i; feedback(); }
+                    return true;
+                }
+                if (!studio.chosen[i]) select(i);
                 selected = i;
-                feedback();
-                offsetX = dx;
+                if (studio.fixed()) return true;
+                studio.start();
+                studio.capture(viewWidth(), viewHeight());
+                resizing = studio.count() == 1 && dx >= HudLayout.width(i) - 5 && dy >= HudLayout.height(i) - 5;
+                offsetX = resizing ? dx - HudLayout.width(i) : dx;
                 offsetY = dy;
                 moving = true;
+                feedback();
                 return true;
             }
         }
+        select(selected);
         return false;
+    }
+
+    private void cycle(int index) {
+        studio.start();
+        HudLayout.cycle(index);
+        studio.commit();
+        feedback();
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (!moving || event.button() != 0) return false;
-        HudLayout.move(selected, HudLayout.snap((int)(event.x() / HudLayout.scale()) - offsetX),
-            HudLayout.snap((int)(event.y() / HudLayout.scale()) - offsetY), viewWidth(), viewHeight());
+        int x = (int)(event.x() / HudLayout.scale()) - offsetX;
+        int y = (int)(event.y() / HudLayout.scale()) - offsetY;
+        if (resizing) studio.size(selected, (x - studio.sx[selected]) * 100 / HudLayout.WIDTH[selected],
+            viewWidth(), viewHeight());
+        else studio.drag(selected, x, y, viewWidth(), viewHeight(), true);
         return true;
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent event) {
-        if (event.button() != 0) return false;
-        if (moving) feedback();
+        if (event.button() != 0 || !moving) return false;
+        studio.commit();
+        studio.guideX = studio.guideY = -1;
+        feedback();
         moving = false;
         return true;
     }
 
     @Override public boolean keyPressed(KeyEvent event) {
+        if (moving) {
+            if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+                studio.commit();
+                moving = false;
+            }
+            return true;
+        }
         HudLayout.prepare(viewWidth(), viewHeight());
         int x = HudLayout.left(selected, viewWidth()), y = HudLayout.top(selected, viewHeight());
         switch (event.key()) {
             case GLFW.GLFW_KEY_H -> { hidden = !hidden; return true; }
-            case GLFW.GLFW_KEY_G -> { HudLayout.cycle(4); return true; }
-            case GLFW.GLFW_KEY_S -> { HudLayout.cycle(2); feedback(); return true; }
-            case GLFW.GLFW_KEY_TAB -> { do { selected = (selected + 1) % HudLayout.COUNT; } while (!HudLayout.editable(selected)); feedback(); return true; }
-            case GLFW.GLFW_KEY_R -> { HudLayout.reset(selected); feedback(); return true; }
+            case GLFW.GLFW_KEY_G -> { cycle(4); return true; }
+            case GLFW.GLFW_KEY_S -> { cycle(2); return true; }
+            case GLFW.GLFW_KEY_E -> { options(); return true; }
+            case GLFW.GLFW_KEY_Z -> { history(false); return true; }
+            case GLFW.GLFW_KEY_Y -> { history(true); return true; }
+            case GLFW.GLFW_KEY_TAB -> {
+                do { selected = (selected + 1) % HudLayout.COUNT; } while (!HudLayout.editable(selected));
+                select(selected);
+                return true;
+            }
+            case GLFW.GLFW_KEY_R -> {
+                if (!studio.fixed()) {
+                    studio.start();
+                    HudLayout.reset(selected);
+                    studio.commit();
+                    feedback();
+                }
+                return true;
+            }
             case GLFW.GLFW_KEY_LEFT -> x--;
             case GLFW.GLFW_KEY_RIGHT -> x++;
             case GLFW.GLFW_KEY_UP -> y--;
             case GLFW.GLFW_KEY_DOWN -> y++;
             default -> { return super.keyPressed(event); }
         }
-        HudLayout.move(selected, x, y, viewWidth(), viewHeight());
+        if (!studio.fixed()) {
+            studio.start();
+            studio.capture(viewWidth(), viewHeight());
+            studio.drag(selected, x, y, viewWidth(), viewHeight(), false);
+            studio.commit();
+        }
         return true;
     }
 }

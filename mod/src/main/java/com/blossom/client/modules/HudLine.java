@@ -59,6 +59,7 @@ final class HudLine {
 
     static void paint(GuiGraphicsExtractor ctx, Font font, String text, int slot,
                       int x, int y, int color, boolean shadow) {
+        shadow = HudLayout.shadow(shadow);
         var sequence = prepared[slot];
         if (sequence == null) ctx.text(font, text, x, y, color, shadow);
         else ctx.text(font, sequence, x, y, color, shadow);
@@ -66,7 +67,7 @@ final class HudLine {
 
     static int draw(GuiGraphicsExtractor ctx, Font font, String text, int x, int y, int slot) {
         int width = measure(font, text, slot) + 8;
-        x = Math.min(x, Math.max(0, viewWidth - width));
+        x = Math.min(x, Math.max(0, HudLayout.rightLimit(x, viewWidth) - width));
         int color = HudLayout.background();
         if (color != 0) ctx.fill(x, y, x + width, y + font.lineHeight + 4, color);
         paint(ctx, font, text, slot, x + 4, y + 2, HudLayout.ink(), color == 0);

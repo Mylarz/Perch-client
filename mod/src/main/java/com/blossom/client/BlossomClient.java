@@ -147,6 +147,7 @@ public class BlossomClient implements ClientModInitializer {
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
                 if (GameGui.hidden(client) || client.player == null ||
+                    (HudLayout.hideInMenus() && GameGui.screen(client) != null) ||
                     GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
                     telemetry.pause();
                     return;
@@ -167,10 +168,17 @@ public class BlossomClient implements ClientModInitializer {
                     for (int i = 0; i < count; i++) {
                         HudWidget widget = visible[i];
                         int slot = widget.slot();
-                        widget.render(ctx, HudLayout.left(slot, w), HudLayout.top(slot, h));
+                        int x = HudLayout.left(slot, w), y = HudLayout.top(slot, h);
+                        HudLayout.begin(ctx, slot, x, y);
+                        try { widget.render(ctx, x, y); }
+                        finally { HudLayout.end(ctx); }
                     }
                     telemetry.render(ctx, client, w, h, now);
-                    if (showKeys) keystrokesHud.render(ctx, client, w, h, now);
+                    if (showKeys) {
+                        HudLayout.begin(ctx, 4, HudLayout.left(4, w), HudLayout.top(4, h));
+                        try { keystrokesHud.render(ctx, client, w, h, now); }
+                        finally { HudLayout.end(ctx); }
+                    }
                 } finally {
                     if (scale != 1) ctx.pose().popMatrix();
                 }

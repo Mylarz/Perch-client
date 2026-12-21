@@ -56,15 +56,15 @@ public final class HudLayout {
         {"White", "Lilac", "Mint", "Gold"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
         {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"},
         {"On", "Small", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"},
-        {"On", "Off"}
+        {"On", "Off"}, {"Normal", "Eco"}, {"Show", "Hide"}
     };
     private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space",
-        "scoreboard", "boss", "effects", "titles", "heldTip", "motion"};
+        "scoreboard", "boss", "effects", "titles", "heldTip", "motion", "refresh", "menus"};
     private static final int[] style = new int[STYLE.length];
     private static int revision;
     public static int revision() { return revision; }
-    public static int ink() { return INK[style[0]]; }
-    public static int background() { return BG[style[1]]; }
+    public static int ink() { return current < 0 ? INK[style[0]] : accent(current); }
+    public static int background() { return current < 0 ? BG[style[1]] : panel(current); }
     public static float scale() { return SCALE[style[2]]; }
     public static int view(int length) { return (int)(length / scale()); }
     public static int crosshair() { return style[3]; }
@@ -76,6 +76,8 @@ public final class HudLayout {
     public static boolean titles() { return style[10] == 0; }
     public static boolean heldTip() { return style[11] == 0; }
     public static boolean motion() { return style[12] == 0; }
+    public static boolean eco() { return style[13] == 1; }
+    public static boolean hideInMenus() { return style[14] == 1; }
     public static int grid() { return style[4] * 4; }
     public static int snap(int v) {
         int grid = grid();
@@ -100,7 +102,18 @@ public final class HudLayout {
                 p.clear();
             }
         }
+        restore(p);
+        config.fpsTpsDisplay = flag(p, 0, config.fpsTpsDisplay);
+        config.cpsCounter = flag(p, 1, config.cpsCounter);
+        config.comboCounter = flag(p, 2, config.comboCounter);
+        config.reachDisplay = flag(p, 3, config.reachDisplay);
+        config.keystrokesHud = flag(p, 4, config.keystrokesHud);
+    }
+
+    public static void restore(Properties p) {
         for (int i = 0; i < KEYS.length; i++) {
+            for (int j = 0; j < options.length; j++)
+                options[j][i] = readOption(p, i, j);
             if (i >= EXTRA) visible[i] = flag(p, i, false);
             x[i] = read(p, KEYS[i] + ".x");
             y[i] = read(p, KEYS[i] + ".y");
@@ -110,11 +123,13 @@ public final class HudLayout {
             style[i] = value >= 0 && value < CHOICES[i].length ? value : 0;
         }
         revision++;
-        config.fpsTpsDisplay = flag(p, 0, config.fpsTpsDisplay);
-        config.cpsCounter = flag(p, 1, config.cpsCounter);
-        config.comboCounter = flag(p, 2, config.comboCounter);
-        config.reachDisplay = flag(p, 3, config.reachDisplay);
-        config.keystrokesHud = flag(p, 4, config.keystrokesHud);
+    }
+
+    private static int readOption(Properties p, int i, int j) {
+        try {
+            int value = Integer.parseInt(p.getProperty(KEYS[i] + "." + fields[j], "0"));
+            return value >= 0 && value <= limits[j] ? value : 0;
+        } catch (NumberFormatException e) { return 0; }
     }
 
     private static int read(Properties p, String key) {
@@ -132,28 +147,104 @@ public final class HudLayout {
         return "true".equals(value) || (!"false".equals(value) && fallback);
     }
 
-    public static void save() {
+    public static Properties snapshot() {
         BlossomConfig c = BlossomClient.config;
         boolean[] flags = {c.fpsTpsDisplay, c.cpsCounter, c.comboCounter, c.reachDisplay, c.keystrokesHud};
         Properties p = new Properties();
         for (int i = 0; i < KEYS.length; i++) {
+            for (int j = 0; j < options.length; j++)
+                if (options[j][i] != 0) p.setProperty(KEYS[i] + "." + fields[j], Integer.toString(options[j][i]));
             p.setProperty(KEYS[i], Boolean.toString(i < EXTRA ? flags[i] : visible[i]));
             if (i < EXTRA) p.setProperty(KEYS[i] + ".default", Boolean.toString(defaults[i]));
             p.setProperty(KEYS[i] + ".x", Integer.toString(x[i]));
             p.setProperty(KEYS[i] + ".y", Integer.toString(y[i]));
         }
         for (int i = 0; i < STYLE.length; i++) p.setProperty("style." + STYLE[i], Integer.toString(style[i]));
+        return p;
+    }
+
+    public static void save() { write(FILE); }
+
+    private static Path profile(int slot) {
+        return FILE.resolveSibling("perch-layout-" + Math.clamp(slot, 1, 3) + ".properties");
+    }
+    public static boolean exportLayout(int slot) { return write(profile(slot)); }
+    public static boolean importLayout(int slot) {
+        Path path = profile(slot);
+        try {
+            if (!Files.isRegularFile(path) || Files.size(path) > 65536) return false;
+            Properties p = new Properties();
+            try (var input = Files.newInputStream(path)) { p.load(input); }
+            if (!p.containsKey("fps.x") || !p.containsKey("style.scale")) return false;
+            // Keep local privacy and accessibility choices when sharing layouts.
+            p.setProperty("music", Boolean.toString(visible[MUSIC]));
+            p.setProperty("style.motion", Integer.toString(style[12]));
+            restore(p);
+            return true;
+        } catch (IOException | IllegalArgumentException e) { return false; }
+    }
+
+    private static boolean write(Path path) {
+        Properties p = snapshot();
         try {
             Files.createDirectories(FILE.getParent());
             Path tmp = Files.createTempFile(FILE.getParent(), "perch-hud-", ".tmp");
             try {
                 try (var output = Files.newOutputStream(tmp)) { p.store(output, "Perch HUD"); }
-                try { Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-                catch (AtomicMoveNotSupportedException e) { Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING); }
+                try { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+                catch (AtomicMoveNotSupportedException e) { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING); }
             } finally { Files.deleteIfExists(tmp); }
+            return true;
         } catch (IOException e) {
             BlossomClient.LOGGER.warn("Could not save HUD layout", e);
+            return false;
         }
+    }
+
+
+    private static final String[] fields = {"size", "accent", "panel", "lock", "group", "favorite", "shadow", "rgb"};
+    private static final int[] limits = {10, 4, 5, 1, COUNT, 1, 2, 0x1000000};
+    private static final int[][] options = new int[fields.length][COUNT];
+    private static final int[] sizes = {100, 50, 60, 70, 80, 90, 110, 120, 130, 140, 150};
+    private static final int[] panels = {0, 0, 0x40111111, 0x80111111, 0xBF111111, 0xFF111111};
+    private static int current = -1;
+    public static int percent(int i) { return sizes[options[0][i]]; }
+    public static int width(int i) { return (WIDTH[i] * percent(i) + 99) / 100; }
+    public static int height(int i) { return (HEIGHT[i] * percent(i) + 99) / 100; }
+    public static int accent(int i) {
+        if (options[7][i] != 0) return 0xFF000000 | (options[7][i] - 1);
+        return INK[options[1][i] == 0 ? style[0] : options[1][i] - 1];
+    }
+    public static int panel(int i) { return options[2][i] == 0 ? BG[style[1]] : panels[options[2][i]]; }
+    public static boolean locked(int i) { return options[3][i] != 0; }
+    public static int group(int i) { return options[4][i]; }
+    public static boolean favorite(int i) { return options[5][i] != 0; }
+    public static boolean shadow(boolean fallback) {
+        return current < 0 || options[6][current] == 0 ? fallback : options[6][current] == 1;
+    }
+    public static int option(int field, int i) { return options[field][i]; }
+    public static void change(int field, int i, int value) {
+        options[field][i] = Math.floorMod(value, limits[field] + 1);
+        if (field == 0) layoutWidth = -1;
+    }
+    public static void resize(int i, int value) {
+        int step = Math.clamp(Math.round(value / 10f), 5, 15);
+        change(0, i, step == 10 ? 0 : step < 10 ? step - 4 : step - 5);
+    }
+
+    // Render-thread scope. Default size never touches the matrix stack.
+    public static void begin(net.minecraft.client.gui.GuiGraphicsExtractor g, int i, int x, int y) {
+        current = i;
+        if (options[0][i] == 0) return;
+        float z = percent(i) * .01f;
+        g.pose().pushMatrix().translate(x, y).scale(z, z).translate(-x, -y);
+    }
+    public static int rightLimit(int x, int screen) {
+        return current < 0 || options[0][current] == 0 ? screen : x + (screen - x) * 100 / percent(current);
+    }
+    public static void end(net.minecraft.client.gui.GuiGraphicsExtractor g) {
+        if (options[0][current] != 0) g.pose().popMatrix();
+        current = -1;
     }
 
     private static int position(int units, int space, int fallback) {
@@ -177,14 +268,14 @@ public final class HudLayout {
         for (int i = 0; i < COUNT; i++) {
             if (!editable(i)) continue;
             if (x[i] >= 0 && y[i] >= 0) {
-                autoX[i] = position(x[i], w - WIDTH[i], 0);
-                autoY[i] = position(y[i], h - HEIGHT[i], 0);
+                autoX[i] = position(x[i], w - width(i), 0);
+                autoY[i] = position(y[i], h - height(i), 0);
                 placed[used++] = i;
             }
         }
         for (int i = 0; i < COUNT; i++) {
             if (!editable(i) || (x[i] >= 0 && y[i] >= 0)) continue;
-            int width = WIDTH[i], height = HEIGHT[i];
+            int width = width(i), height = height(i);
             boolean right = i == 4 || i >= 13 && i < 21;
             autoX[i] = right ? w - width - 6 : 6;
             autoY[i] = 6;
@@ -195,7 +286,7 @@ public final class HudLayout {
                     int matches = 0;
                     for (int k = 0; k < used; k++) {
                         int j = placed[k];
-                        if (px < autoX[j] + WIDTH[j] + 2 && px + width + 2 > autoX[j])
+                        if (px < autoX[j] + width(j) + 2 && px + width + 2 > autoX[j])
                             overlaps[matches++] = j;
                     }
                     int py = 6;
@@ -206,8 +297,8 @@ public final class HudLayout {
                         if (py + height > h - 54 && px < w / 2 + 105 && px + width > w / 2 - 105) break;
                         for (int k = 0; k < matches; k++) {
                             int j = overlaps[k];
-                            if (py < autoY[j] + HEIGHT[j] + 2 && py + height + 2 > autoY[j])
-                                next = Math.max(next, autoY[j] + HEIGHT[j] + 2);
+                            if (py < autoY[j] + height(j) + 2 && py + height + 2 > autoY[j])
+                                next = Math.max(next, autoY[j] + height(j) + 2);
                         }
                         if (py == next) {
                             autoX[i] = px;
@@ -221,28 +312,28 @@ public final class HudLayout {
             placed[used++] = i;
         }
         for (int i = 0; i < COUNT; i++) {
-            pixelX[i] = position(x[i], w - WIDTH[i], autoX[i]);
-            pixelY[i] = position(y[i], h - HEIGHT[i], autoY[i]);
+            pixelX[i] = position(x[i], w - width(i), autoX[i]);
+            pixelY[i] = position(y[i], h - height(i), autoY[i]);
         }
     }
 
     public static int left(int i, int w) {
         if (w == layoutWidth && layoutRevision == revision) return pixelX[i];
-        return position(x[i], w - WIDTH[i], autoX[i]);
+        return position(x[i], w - width(i), autoX[i]);
     }
     public static int top(int i, int h) {
         if (h == layoutHeight && layoutRevision == revision) return pixelY[i];
-        return position(y[i], h - HEIGHT[i], autoY[i]);
+        return position(y[i], h - height(i), autoY[i]);
     }
     private static int normalize(int v, int space) {
         return Math.clamp(Math.round(v * 10000f / Math.max(1, space)), 0, 10000);
     }
     public static void move(int i, int px, int py, int w, int h) {
-        x[i] = normalize(px, w - WIDTH[i]);
-        y[i] = normalize(py, h - HEIGHT[i]);
+        x[i] = normalize(px, w - width(i));
+        y[i] = normalize(py, h - height(i));
         // Dragging a widget must not repack the entire layout on every mouse move.
-        pixelX[i] = position(x[i], layoutWidth - WIDTH[i], autoX[i]);
-        pixelY[i] = position(y[i], layoutHeight - HEIGHT[i], autoY[i]);
+        pixelX[i] = position(x[i], layoutWidth - width(i), autoX[i]);
+        pixelY[i] = position(y[i], layoutHeight - height(i), autoY[i]);
     }
     public static void reset(int i) { x[i] = y[i] = -1; layoutWidth = layoutHeight = -1; }
 }

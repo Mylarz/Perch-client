@@ -96,7 +96,8 @@ public final class Telemetry {
             lastWorld = client.level;
             pause();
         }
-        if (GameGui.hidden(client) || GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
+        if (GameGui.hidden(client) || (HudLayout.hideInMenus() && GameGui.screen(client) != null) ||
+            GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
             pause();
             return;
         }
@@ -108,7 +109,10 @@ public final class Telemetry {
             lastZ = p.getZ();
             rebuild();
         }
-        if (size == 0 || (ticks++ & 3) != 0) return;
+        if (size == 0) return;
+        int interval = HudLayout.eco() ? 5 : 4;
+        if (ticks++ % interval != 0) return;
+        int speedFactor = 200 / interval;
         boolean second = (ticks - 1) % 20 == 0;
         int empty = 0, supply = 0;
         if (counters) {
@@ -151,7 +155,7 @@ public final class Telemetry {
                 }
                 case 7 -> {
                     double x = p.getX(), z = p.getZ();
-                    long speed = x == lastX && z == lastZ ? 0 : Math.round(Math.hypot(x - lastX, z - lastZ) * 50);
+                    long speed = x == lastX && z == lastZ ? 0 : Math.round(Math.hypot(x - lastX, z - lastZ) * speedFactor);
                     if (values.changed(i, speed)) lines[i] = "Speed  " + speed / 10.0 + " b/s";
                     lastX = x;
                     lastZ = z;
@@ -324,7 +328,7 @@ public final class Telemetry {
                 case SessionTools.HEALTH -> lines[i] = p.getHealth() <= 6 && p.getHealth() > 0 ? "Low health!" : null;
                 case SessionTools.CLIMB -> {
                     double y = p.getY();
-                    long speed = Math.round((y - lastY) * 50);
+                    long speed = Math.round((y - lastY) * speedFactor);
                     if (values.changed(i, speed)) lines[i] = "Vertical  " + speed / 10.0 + " b/s";
                     lastY = y;
                 }
@@ -370,6 +374,7 @@ public final class Telemetry {
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
         if (lastWorld != client.level || lastPlayer != client.player || drawCount == 0 || revision != HudLayout.revision()) return;
         long period = adaptive ? sodium.period(now) : 50_000_000L;
+        if (HudLayout.eco()) period = Math.max(period, 100_000_000L);
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
             if (GameGui.screen(client) != null) frames.reset();
             else frames.sample(now, HudLayout.enabled(33));
@@ -377,32 +382,35 @@ public final class Telemetry {
         for (int n = 0; n < drawCount; n++) {
             int i = drawable[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
-            switch (i) {
-                case HudLayout.MUSIC -> {
-                    int next = HudLine.draw(g, client.font, lines[i], x, y, i);
-                    if (artist != null) HudLine.draw(g, client.font, artist, x, next, HudLayout.COUNT + 7);
-                }
-                case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now, period);
-                case 23 -> {
-                    for (int j = 0; j < effects.length && effects[j] != null; j++)
-                        y = HudLine.draw(g, client.font, effects[j], x, y, HudLayout.COUNT + 2 + j);
-                }
-                case 33 -> HudLine.draw(g, client.font, frames.label(), x, y, i);
-                case 34 -> {
-                    if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
-                    int limit = frames.prepareGraph(now, period);
-                    int right = x + 130;
-                    for (int run = 0; run < limit; run++) {
-                        int bar = frames.graphBar(run);
-                        int left = x + 130 - frames.graphEnd(run);
-                        g.fill(left, y + 32 - Math.abs(bar), right, y + 32, bar < 0 ? 0xFFFF9575 : HudLayout.ink());
-                        right = left;
+            HudLayout.begin(g, i, x, y);
+            try {
+                switch (i) {
+                    case HudLayout.MUSIC -> {
+                        int next = HudLine.draw(g, client.font, lines[i], x, y, i);
+                        if (artist != null) HudLine.draw(g, client.font, artist, x, next, HudLayout.COUNT + 7);
+                    }
+                    case 21, 22 -> (i == 21 ? inventory : equipment).draw(g, client, i, x, y, now, period);
+                    case 23 -> {
+                        for (int j = 0; j < effects.length && effects[j] != null; j++)
+                            y = HudLine.draw(g, client.font, effects[j], x, y, HudLayout.COUNT + 2 + j);
+                    }
+                    case 33 -> HudLine.draw(g, client.font, frames.label(), x, y, i);
+                    case 34 -> {
+                        if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
+                        int limit = frames.prepareGraph(now, period);
+                        int right = x + 130;
+                        for (int run = 0; run < limit; run++) {
+                            int bar = frames.graphBar(run);
+                            int left = x + 130 - frames.graphEnd(run);
+                            g.fill(left, y + 32 - Math.abs(bar), right, y + 32, bar < 0 ? 0xFFFF9575 : HudLayout.ink());
+                            right = left;
+                        }
+                    }
+                    default -> {
+                        if (lines[i] != null) HudLine.draw(g, client.font, lines[i], x, y, i);
                     }
                 }
-                default -> {
-                    if (lines[i] != null) HudLine.draw(g, client.font, lines[i], x, y, i);
-                }
-            }
+            } finally { HudLayout.end(g); }
         }
     }
 }

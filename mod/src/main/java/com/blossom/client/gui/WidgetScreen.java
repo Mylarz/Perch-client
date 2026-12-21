@@ -7,7 +7,7 @@ import com.blossom.client.modules.Telemetry;
 
 public final class WidgetScreen extends PerchPanel {
     private static final String[] STYLES = {"Text", "Panel", "Scale", "Crosshair", "Snap", "Mouse keys", "Space key",
-        "Scoreboard", "Boss bar", "Effect icons", "Titles", "Item tooltip", "Motion"};
+        "Scoreboard", "Boss bar", "Effect icons", "Titles", "Item tooltip", "Motion", "Refresh", "In menus"};
     private final int page;
     private boolean dirty;
 
