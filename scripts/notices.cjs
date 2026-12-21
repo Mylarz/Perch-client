@@ -74,9 +74,11 @@ function assemble(packages, preface) {
       if (/licen[cs]e|copying|unlicense/i.test(path.basename(file)) &&
           !/\.spdx$/i.test(file) && content.length > 300) license = true;
     }
-    // Both Tauri JavaScript packages offer Apache-2.0. Preserve the plugin SPDX attribution too.
-    if (!license && p.name === '@tauri-apps/plugin-dialog' && p.license?.includes('Apache-2.0')) {
-      const apache = read(path.join(root,'node_modules/@tauri-apps/api/LICENSE_APACHE-2.0'));
+    // Tauri npm archives sometimes contain only SPDX metadata. Keep their attribution
+    // and supply the license text independently of the installed API package.
+    if (p.npm && ['@tauri-apps/api','@tauri-apps/plugin-dialog'].includes(p.name) &&
+        p.license?.includes('Apache-2.0')) {
+      const apache = read(path.join(root,'licenses/Apache-2.0.txt'));
       if (!texts.has(apache)) texts.set(apache,texts.size+1);
       refs.push('['+texts.get(apache)+']');
       license = true;
