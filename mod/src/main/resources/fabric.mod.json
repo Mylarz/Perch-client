@@ -3,16 +3,25 @@
   "id": "blossom-client",
   "version": "${version}",
   "name": "Perch Client",
-  "description": "Built-in Perch Client mods: FreeCamera, CPS, Combo, Reach, Fullbright, Keystrokes, FPS/TPS, Cape",
-  "authors": ["Perch Team"],
-  "contact": {},
+  "description": "Built-in Perch Client mods: FreeCamera, CPS, Combo, Reach, Fullbright, Keystrokes, FPS/TPS, Cape Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
+  "authors": [
+    "Perch Team"
+  ],
+  "contact": {
+    "homepage": "https://perchclient.github.io/",
+    "issues": "https://github.com/PerchClient/perchclient.github.io/issues"
+  },
   "license": "MIT",
   "icon": "assets/blossom-client/icon.png",
   "environment": "client",
   "entrypoints": {
-    "client": ["com.blossom.client.BlossomClient"]
+    "client": [
+      "com.blossom.client.BlossomClient"
+    ]
   },
-  "mixins": ["blossom.mixins.json"],
+  "mixins": [
+    "blossom.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.19.3",
     "minecraft": "${minecraft}",

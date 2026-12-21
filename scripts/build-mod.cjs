@@ -68,10 +68,13 @@ function build(minecraft, api, companion) {
   const listing = spawnSync('jar', ['tf', builtJar], { encoding: 'utf8' });
   if (listing.status !== 0) throw new Error('Unable to inspect the mod with the JDK jar tool');
   const entries = listing.stdout.split(/\r?\n/);
-  for (const required of ['fabric.mod.json', 'com/blossom/client/BlossomClient.class',
+  for (const required of ['LICENSE_' + archiveName, 'fabric.mod.json', 'com/blossom/client/BlossomClient.class',
     'com/blossom/client/gui/BlossomMenuScreen.class', 'com/blossom/client/gui/HotwirePanel.class']) {
     if (!entries.includes(required)) throw new Error('Missing mod entry: ' + required);
   }
+  if (entries.some(entry => /^(net\/minecraft|assets\/minecraft|data\/minecraft)\//.test(entry) ||
+      (/\.jar$/i.test(entry) && entry !== 'META-INF/jars/fabric-api-' + api + '.jar')))
+    throw Error('Unexpected game content or bundled dependency in ' + builtJar);
   if (entries.some(entry => /(^|\/)dev\/moon\/hotwire\/|hotwire[^/]*\.jar$/i.test(entry))) {
     throw new Error('Hotwire must remain player-installed. Remove bundled Hotwire files.');
   }
@@ -81,8 +84,12 @@ function build(minecraft, api, companion) {
 
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-'));
   try {
-    const extract = spawnSync('jar', ['xf', builtJar, 'fabric.mod.json'], { cwd: temp });
+    const nested = 'META-INF/jars/fabric-api-' + api + '.jar';
+    const extract = spawnSync('jar', ['xf', builtJar, 'fabric.mod.json', nested], { cwd: temp });
     if (extract.status !== 0) throw new Error('Unable to read Fabric metadata');
+    const license = spawnSync('jar', ['xf', nested, 'LICENSE-fabric-api'], { cwd: temp });
+    if (license.status !== 0 || !fs.readFileSync(path.join(temp,'LICENSE-fabric-api'),'utf8').includes('Apache License'))
+      throw Error('Missing Fabric API license for ' + minecraft);
     const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'fabric.mod.json'), 'utf8'));
     if (manifest.depends.minecraft !== minecraft ||
         manifest.depends.java !== (minecraft.startsWith('1.21.') ? '>=21' : '>=25') ||

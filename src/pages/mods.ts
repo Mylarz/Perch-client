@@ -9,11 +9,11 @@ import type { Instance, ModConfig, KeybindConfig } from '../types';
 // ── Module metadata ────────────────────────────────────────────────────────────
 
 const MOD_META: Record<keyof ModConfig, { name: string; desc: string; icon: string }> = {
-  free_camera:     { name: 'FreeCamera',      desc: 'Detach camera for free-look without moving your player', icon: '◎' },
+  free_camera:     { name: 'FreeCamera',      desc: 'Detached camera. Check server rules before enabling.', icon: '◎' },
   cps_counter:     { name: 'CPS Counter',     desc: 'HUD overlay: clicks per second (L+R separate)',          icon: '⟳' },
   combo_counter:   { name: 'Combo Counter',   desc: 'Tracks consecutive hits — displays your combo streak',    icon: '⚡' },
   reach_display:   { name: 'Reach Display',   desc: 'Real-time exact reach distance to block / entity',        icon: '⬚' },
-  fullbright:      { name: 'Fullbright',       desc: 'Gamma override — see everything without torches',         icon: '☀' },
+  fullbright:      { name: 'Fullbright',       desc: 'Raises brightness. Check server rules before enabling.',         icon: '☀' },
   keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'WASD + LMB/RMB visualizer on-screen',                    icon: '⌨' },
   fps_tps_display: { name: 'FPS/TPS Display', desc: 'Live FPS and server TPS shown in your HUD',              icon: '◈' },
 };
@@ -287,8 +287,13 @@ async function saveBlossomMods() {
 
 // ── Browse (Modrinth) tab ──────────────────────────────────────────────────────
 
-type Hit = { project_id: string; title: string; description: string; downloads: number; icon_url?: string };
+type Hit = { license?: string; project_id: string; title: string; description: string; downloads: number; icon_url?: string };
+function licenseLabel(value?: string) {
+  return typeof value === 'string' && value.trim() ? value.slice(0, 80) : 'Check project terms';
+}
+
 type Build = {
+  project_license?: string;
   id: string; date_published: string; version_type: string;
   version_number: string; game_versions: string[]; loaders: string[];
   files: { primary: boolean; filename: string; url: string; hashes: { sha1: string } }[];
@@ -424,7 +429,7 @@ function buildRow(hit: Hit, inst: Instance) {
   }
   row.querySelector('strong')!.textContent = hit.title;
   row.querySelector('p')!.textContent = hit.description;
-  row.querySelector('small')!.textContent = hit.downloads.toLocaleString() + ' downloads';
+  row.querySelector('small')!.textContent = hit.downloads.toLocaleString() + ' downloads · License · ' + licenseLabel(hit.license);
   const get = action('Install', async () => {
     get.disabled = true;
     get.textContent = 'Checking…';
@@ -485,7 +490,7 @@ function mutateMods(inst: Instance, change: (paths: string[]) => string[], toggl
   return task;
 }
 
-type Receipt = { project: string; version: string; filename: string; published: string };
+type Receipt = { license?: string; project: string; version: string; filename: string; published: string };
 type Plan = Map<string, Build>;
 
 function receipt(path: string): Receipt | null {
@@ -570,7 +575,7 @@ async function applyPlan(inst: Instance, project: string, build: Build) {
 
 async function installPlan(inst: Instance, plan: Plan, review: boolean) {
   const old = inst.custom_mods.filter(p => plan.has(receipt(p)?.project ?? ''));
-  const names = Array.from(plan.values(), b => primary(b).filename);
+  const names = Array.from(plan.values(), b => primary(b).filename + ' · ' + licenseLabel(b.project_license));
   if ((review || old.length) && !confirm('Install and enable in ' + inst.name +
       ' replacing matching versions?\n' + names.join('\n'))) return false;
   const results = await downloadPlan(inst, plan);
@@ -589,7 +594,7 @@ async function downloadPlan(inst: Instance, plan: Plan) {
   for (const [id, version] of plan) {
     const file = primary(version);
     const path = await downloadFile(inst, file, id, version.id);
-    results.set(path, {project:id, version:version.id, filename:file.filename, published:version.date_published});
+    results.set(path, {license:version.project_license, project:id, version:version.id, filename:file.filename, published:version.date_published});
   }
   return results;
 }
@@ -677,7 +682,7 @@ export async function saveModVersions(inst: Instance, changes: Plan, original: I
       throw new Error('Enable required dependencies in Mods before changing this version.');
   }
   if (plan.size > changes.size && !confirm('Include required dependencies?\n' +
-    [...plan.values()].map(b => primary(b).filename).join('\n'))) return false;
+    [...plan.values()].map(b => primary(b).filename + ' · ' + licenseLabel(b.project_license)).join('\n'))) return false;
   const results = await downloadPlan(inst, plan);
   const replacements = new Map([...results].map(([path, item]) => [item.project, path]));
   const replace = (p: string) => replacements.get(receipt(p)?.project ?? '') ?? p;
@@ -732,7 +737,9 @@ function renderInstalledTab(inst: Instance) {
       } catch (e) { showToast(String(e), 'error'); }
     }));
     const metadata = receipt(path);
-    if (metadata) name.textContent = metadata.filename;
+    const terms = document.createElement('small');
+    terms.textContent = metadata ? 'License · ' + licenseLabel(metadata.license) : 'Local file · Check author terms';
+    name.append(terms);
     if (metadata && metadata.project !== HOTWIRE) {
       const update = action('Check update', async () => {
         update.disabled = true;

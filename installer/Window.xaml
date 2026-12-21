@@ -61,6 +61,8 @@
             </Canvas>
           </Viewbox>
           <TextBlock Text="Perch" Margin="26,21" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Top"/>
+          <TextBlock Margin="26,0,20,54" VerticalAlignment="Bottom" FontSize="12" LineHeight="16" Foreground="#F6F5FF"
+              TextWrapping="Wrap" Text="PerchClient project · perchclient.github.io&#10;Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft."/>
           <TextBlock x:Name="Version" Margin="26,25" VerticalAlignment="Bottom" FontSize="12" Foreground="#D7D1E8"/>
         </Grid>
       </Border>

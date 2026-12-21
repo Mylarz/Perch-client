@@ -4,7 +4,7 @@
   "name": "Perch Sodium Companion",
   "version": "1.0.0",
   "environment": "client",
-  "description": "Adaptive Perch HUD scheduling for Sodium profiles.",
+  "description": "Adaptive Perch HUD scheduling for Sodium profiles. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
   "license": "MIT",
   "entrypoints": {
     "perch:frame_budget": [
@@ -13,5 +13,9 @@
   },
   "suggests": {
     "sodium": "*"
+  },
+  "contact": {
+    "homepage": "https://perchclient.github.io/",
+    "issues": "https://github.com/PerchClient/perchclient.github.io/issues"
   }
 }

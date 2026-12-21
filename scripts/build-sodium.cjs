@@ -10,9 +10,10 @@ function buildCompanion(output) {
     fs.mkdirSync(path.dirname(output), { recursive: true });
     execFileSync('javac', ['--release', '21', '-encoding', 'UTF-8', '-d', temp, path.join(root, 'FrameBudget.java')], {stdio:'inherit'});
     fs.copyFileSync(path.join(root, 'fabric.mod.json'), path.join(temp, 'fabric.mod.json'));
+    fs.copyFileSync(path.join(root, '..', 'mod', 'LICENSE'), path.join(temp, 'LICENSE'));
     execFileSync('jar', ['cf', output, '-C', temp, '.']);
     const entries = execFileSync('jar', ['tf', output], {encoding:'utf8'}).split(/\r?\n/);
-    if (!entries.includes('fabric.mod.json') || !entries.includes('dev/perch/sodium/FrameBudget.class'))
+    if (!entries.includes('LICENSE') || !entries.includes('fabric.mod.json') || !entries.includes('dev/perch/sodium/FrameBudget.class'))
       throw Error('Incomplete Sodium companion');
   } finally { fs.rmSync(temp, {recursive:true, force:true}); }
 }

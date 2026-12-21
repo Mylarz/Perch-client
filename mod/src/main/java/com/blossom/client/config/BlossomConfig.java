@@ -11,7 +11,7 @@ import java.nio.file.*;
  */
 public class BlossomConfig {
 
-    public boolean freeCamera     = true;
+    public boolean freeCamera     = false;
     public boolean cpsCounter     = true;
     public boolean comboCounter   = true;
     public boolean reachDisplay   = true;

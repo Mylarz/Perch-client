@@ -31,7 +31,7 @@ try {
     args.push('/resource:' + payload + ',Package');
     files.push('perch-client.exe|' + require('./installed-hash.cjs')(fs.readFileSync(path.join(release,'perch-client.exe'))));
     for (const resource of config.bundle.resources) {
-      if (!/^resources\/[\w.-]+\.jar$/.test(resource)) throw Error('Unexpected resource ' + resource);
+      if (resource !== 'resources/THIRD-PARTY-NOTICES.txt' && !/^resources\/[\w.-]+\.jar$/.test(resource)) throw Error('Unexpected resource ' + resource);
       files.push(resource + '|' + digest(path.join(root,'src-tauri',resource)));
     }
   }

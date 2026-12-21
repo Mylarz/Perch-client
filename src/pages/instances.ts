@@ -319,7 +319,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
         ? existing.loader_version : null,
       game_dir: fork ? null : existing?.game_dir ?? null,
       mods: existing?.mods ?? {
-        free_camera: true,
+        free_camera: false,
         cps_counter: true,
         combo_counter: true,
         reach_display: true,

@@ -12,12 +12,14 @@ use tokio::io::AsyncWriteExt;
 use url::Url;
 
 const API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str = "PerchClient/1.0 (github.com/Mylarz/Perch-client)";
+const USER_AGENT: &str = "PerchClient/1.0 (https://perchclient.github.io/contact/)";
 
 // ─── API types ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModrinthHit {
+    #[serde(default)]
+    pub license: Option<String>,
     pub project_id: String,
     pub slug: String,
     pub title: String,
@@ -43,6 +45,8 @@ pub struct SearchResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModrinthVersion {
+    #[serde(skip_deserializing)]
+    pub project_license: Option<String>,
     pub project_id: String,
     pub status: String,
     pub id: String,
@@ -135,6 +139,8 @@ pub fn cmd_open_hotwire_page() -> Result<(), String> {
 /// Public catalog fields needed for download eligibility.
 #[derive(Deserialize)]
 struct Project {
+    #[serde(default)]
+    license: Option<serde_json::Value>,
     id: String,
     status: String,
     project_type: String,
@@ -207,6 +213,12 @@ pub async fn cmd_get_mod_versions(
     let mut builds: Vec<ModrinthVersion> =
         fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await?;
     builds.retain(|v| permitted_build(v, &project_id, &game_version, &loader));
+    let license = project.license.as_ref()
+        .and_then(|value| value.get("id"))
+        .and_then(serde_json::Value::as_str);
+    for build in &mut builds {
+        build.project_license = license.map(str::to_owned);
+    }
     Ok(builds)
 }
 
@@ -507,6 +519,7 @@ mod download_validation_tests {
     #[test]
     fn download_policy_requires_an_approved_client_mod() {
         let mut p = Project {
+            license: None,
             id: "abc".into(),
             status: "approved".into(),
             project_type: "mod".into(),

@@ -50,6 +50,8 @@ function publish() {
   process.env.PERCH_MS_CLIENT_ID ||= appId || '';
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(process.env.PERCH_MS_CLIENT_ID))
     throw Error('Missing Perch Microsoft app ID.');
+  if (process.env.PERCH_MS_CLIENT_ID.toLowerCase() !== appId)
+    throw Error('Release app ID differs from the registered Perch app ID.');
   process.env.CARGO_TARGET_DIR = path.join(root, 'src-tauri', 'target');
   const bundle = path.join(process.env.CARGO_TARGET_DIR, target, 'release', 'bundle', 'nsis');
   const installers = () => fs.existsSync(bundle) ? fs.readdirSync(bundle).filter(x => x.endsWith('-setup.exe')) : [];
@@ -58,7 +60,7 @@ function publish() {
     fs.renameSync(path.join(bundle,old),path.join(backup,old));
   }
   npm('ci');
-  for (const test of ['home','profiles','mods','installer-hash','publish-windows']) {
+  for (const test of ['home','profiles','mods','installer-hash','publish-windows','notices']) {
     run(process.execPath, ['tests/' + test + '.cjs']);
   }
   npm('run','build:frontend');
@@ -70,6 +72,7 @@ function publish() {
   const bytes = fs.readFileSync(path.join(bundle,files[0]));
   if (bytes.length < 1048576 || bytes.toString('ascii',0,2) !== 'MZ') throw Error('Invalid setup file.');
   for (const jar of config.bundle.resources) {
+    if (jar === 'resources/THIRD-PARTY-NOTICES.txt') continue;
     const classes = run('jar',['tf',path.join('src-tauri',jar)],true).split(/\r?\n/);
     for (const screen of ['HudEditorScreen','PerchPanel','WidgetScreen']) {
       if (!classes.includes('com/blossom/client/gui/' + screen + '.class')) throw Error('Missing ' + screen + ' in ' + jar);
@@ -82,7 +85,7 @@ function publish() {
   fs.writeFileSync(out+'.sha256',checksum);
   const gh = (...args) => run('gh',['release',...args,'--repo','github.com/'+repo]);
   gh('create',tag,'--draft','--title','Perch Client '+tag,'--notes',
-    'Windows x64. Unsigned local build from ' + revision.slice(0,12) + '. Check the SHA-256 before installation.',
+    'PerchClient project · https://perchclient.github.io/contact/ · Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Windows x64. Unsigned local build from ' + revision.slice(0,12) + '. Check the SHA-256 before installation.',
     out,out+'.sha256');
   const draft = api('/releases?per_page=100').find(r => r.tag_name === tag && r.draft);
   if (!draft) throw Error('Draft unavailable for verification.');

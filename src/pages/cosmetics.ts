@@ -78,7 +78,7 @@ export async function renderCosmeticsPage() {
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>
                 Size: 64×32 px (classic) or 64×64 px<br>
-                Save changes for the selected account.
+                Use only artwork you own or have permission to use. Remote images share your IP address with the image host. Choose a local file to avoid that request.
               </div>
             </div>
           </div>

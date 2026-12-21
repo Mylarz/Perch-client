@@ -12,3 +12,6 @@ mod/run/
 .env
 App_Icon_square.png
 .claude/
+
+/src-tauri/resources/THIRD-PARTY-NOTICES.txt
+/src-tauri/target-notices-review.txt

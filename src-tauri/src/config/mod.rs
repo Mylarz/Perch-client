@@ -106,7 +106,7 @@ pub struct ModConfig {
 impl Default for ModConfig {
     fn default() -> Self {
         Self {
-            free_camera: true,
+            free_camera: false,
             cps_counter: true,
             combo_counter: true,
             reach_display: true,

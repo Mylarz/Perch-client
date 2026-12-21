@@ -57,6 +57,7 @@
       "icons/icon.ico"
     ],
     "resources": [
+      "resources/THIRD-PARTY-NOTICES.txt",
       "resources/blossom-client-mod.jar",
       "resources/perch-26.1.jar",
       "resources/perch-26.1.1.jar",
@@ -72,7 +73,7 @@
     "copyright": "",
     "category": "Game",
     "shortDescription": "Perch — A high-performance Minecraft Client Launcher",
-    "longDescription": "Perch Client is a feature-rich Minecraft launcher with built-in Fabric mods, cosmetics, and performance optimizations.",
+    "longDescription": "Perch Client is a feature-rich Minecraft launcher with built-in Fabric mods, cosmetics, and performance optimizations. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
     "windows": {
       "digestAlgorithm": "sha256",
       "certificateThumbprint": null,

@@ -1592,10 +1592,14 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
 #account-badge { background:#ffffff06; border-color:var(--hairline); margin-right:8px; }
 .account-avatar { background:linear-gradient(125deg,#d9ceff,#a9abff); }
 #app:has(#page-home.active) { background:#0c0b15; }
+#publisher {
+  flex: none; text-align:center; font-size:12px; line-height:18px; padding:5px 8px;
+  color:#c8c6d6; background:#121119; border-top:1px solid #ffffff14;
+}
 .flight {
   display:grid;
   grid-template-columns:minmax(0,1fr) clamp(184px,18vw,276px);
-  min-height:calc(100vh - var(--topbar-h));
+  min-height:calc(100vh - var(--topbar-h) - 29px);
   color:#f6f5ff;
 }
 .flight [hidden] { display:none; }

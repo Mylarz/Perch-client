@@ -1,6 +1,6 @@
 # Perch Client
 
-Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2 and 26.2 with Java 25. This project is unaffiliated with Mojang or Microsoft.
+Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2 and 26.2 with Java 25. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project. [Project contact](https://perchclient.github.io/contact/).
 
 ## Microsoft sign-in
 
@@ -99,3 +99,11 @@ The website reads the latest published stable release from Mylarz/blossom-client
 ## Test status
 
 See [ROADMAP.md](ROADMAP.md) for open checks. A successful build alone does not establish Microsoft sign-in, Minecraft compatibility or frame-rate improvements.
+
+## Distribution review
+
+The MIT license in mod/LICENSE applies to the Fabric mod and the separately nested Perch Sodium companion. It does not license the entire launcher or grant rights to third-party content. Fabric API keeps its own license. Hotwire stays outside the installer. Preserve the author's API-only permission and check for changes before releases.
+
+For a Windows build, run `npm ci` and `node scripts/notices.cjs` ahead of publication. Inspect src-tauri/resources/THIRD-PARTY-NOTICES.txt and any packages flagged on the console. The generator collects installed production npm packages, the resolved Windows Cargo graph, source locations and available notices. It is an inventory, not legal clearance. Check missing texts, copyright notices, source obligations, toolchain and installer components separately. The Tauri build regenerates the file. The installer verifies the installed copy.
+
+Before public release, confirm the legal operator, a working non-public contact channel, applicable privacy grounds, asset provenance and permission to use the name and marks. Do not put personal information into a public issue. Verify the approved Java services registration against the app ID used for the build. API access does not imply endorsement. Test sign-in with a licensed account and check the package on a clean Windows PC.

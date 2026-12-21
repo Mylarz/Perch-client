@@ -32,6 +32,7 @@ export async function renderSettingsPage() {
     </div>
     <div id="native-settings">
       <p>Use Save Settings to apply Java, launch and Discord changes.</p>
+      <p>Privacy and terms at perchclient.github.io/privacy/ and perchclient.github.io/terms/. Licenses are in resources/THIRD-PARTY-NOTICES.txt inside your installation folder.</p>
       <div class="settings-card">
         <div class="settings-card-head">
           <div class="settings-head-icon">☕</div>
