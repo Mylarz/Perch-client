@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const {jdk} = require('./build-tools.cjs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..', 'sodium-companion');
@@ -8,18 +9,18 @@ function buildCompanion(output) {
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-sodium-'));
   try {
     fs.mkdirSync(path.dirname(output), { recursive: true });
-    execFileSync('javac', ['--release', '21', '-encoding', 'UTF-8', '-d', temp, path.join(root, 'FrameBudget.java')], {stdio:'inherit'});
+    execFileSync(jdk().javac, ['--release', '21', '-encoding', 'UTF-8', '-d', temp, path.join(root, 'FrameBudget.java')], {stdio:'inherit'});
     fs.copyFileSync(path.join(root, 'fabric.mod.json'), path.join(temp, 'fabric.mod.json'));
     fs.copyFileSync(path.join(root, '..', 'mod', 'LICENSE'), path.join(temp, 'LICENSE'));
-    execFileSync('jar', ['cf', output, '-C', temp, '.']);
-    const entries = execFileSync('jar', ['tf', output], {encoding:'utf8'}).split(/\r?\n/);
+    execFileSync(jdk().jar, ['cf', output, '-C', temp, '.']);
+    const entries = execFileSync(jdk().jar, ['tf', output], {encoding:'utf8'}).split(/\r?\n/);
     if (!entries.includes('LICENSE') || !entries.includes('fabric.mod.json') || !entries.includes('dev/perch/sodium/FrameBudget.class'))
       throw Error('Incomplete Sodium companion');
   } finally { fs.rmSync(temp, {recursive:true, force:true}); }
 }
 
 function nestCompanion(target, companion, work) {
-  const run = args => execFileSync('jar', args, {cwd:work});
+  const run = args => execFileSync(jdk().jar, args, {cwd:work});
   run(['xf', target, 'fabric.mod.json']);
   const file = path.join(work, 'fabric.mod.json');
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));

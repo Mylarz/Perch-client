@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const {jdk} = require('./build-tools.cjs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
@@ -73,7 +74,7 @@ function publish() {
   if (bytes.length < 1048576 || bytes.toString('ascii',0,2) !== 'MZ') throw Error('Invalid setup file.');
   for (const jar of config.bundle.resources) {
     if (jar === 'resources/THIRD-PARTY-NOTICES.txt') continue;
-    const classes = run('jar',['tf',path.join('src-tauri',jar)],true).split(/\r?\n/);
+    const classes = run(jdk().jar,['tf',path.join('src-tauri',jar)],true).split(/\r?\n/);
     for (const screen of ['HudEditorScreen','PerchPanel','WidgetScreen']) {
       if (!classes.includes('com/blossom/client/gui/' + screen + '.class')) throw Error('Missing ' + screen + ' in ' + jar);
     }

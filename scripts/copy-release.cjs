@@ -4,10 +4,7 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const TARGET_DIR = path.resolve(
-  ROOT,
-  process.env.CARGO_TARGET_DIR || path.join('src-tauri', 'target')
-);
+const TARGET_DIR = require('./build-tools.cjs').targetDir(ROOT);
 const TARGET_TRIPLE = process.argv[2]
   || process.env.TAURI_ENV_TARGET_TRIPLE
   || process.env.CARGO_BUILD_TARGET

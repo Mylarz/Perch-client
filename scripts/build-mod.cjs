@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const {jdk} = require('./build-tools.cjs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
@@ -65,7 +66,7 @@ function build(minecraft, api, companion) {
   const version = readProperty('mod_version');
   const builtJar = path.join(modDir, 'build', 'libs', `${archiveName}-${version}.jar`);
   assertJar(builtJar);
-  const listing = spawnSync('jar', ['tf', builtJar], { encoding: 'utf8' });
+  const listing = spawnSync(jdk().jar, ['tf', builtJar], { encoding: 'utf8' });
   if (listing.status !== 0) throw new Error('Unable to inspect the mod with the JDK jar tool');
   const entries = listing.stdout.split(/\r?\n/);
   for (const required of ['LICENSE_' + archiveName, 'fabric.mod.json', 'com/blossom/client/BlossomClient.class',
@@ -85,9 +86,9 @@ function build(minecraft, api, companion) {
   const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-'));
   try {
     const nested = 'META-INF/jars/fabric-api-' + api + '.jar';
-    const extract = spawnSync('jar', ['xf', builtJar, 'fabric.mod.json', nested], { cwd: temp });
+    const extract = spawnSync(jdk().jar, ['xf', builtJar, 'fabric.mod.json', nested], { cwd: temp });
     if (extract.status !== 0) throw new Error('Unable to read Fabric metadata');
-    const license = spawnSync('jar', ['xf', nested, 'LICENSE-fabric-api'], { cwd: temp });
+    const license = spawnSync(jdk().jar, ['xf', nested, 'LICENSE-fabric-api'], { cwd: temp });
     if (license.status !== 0 || !fs.readFileSync(path.join(temp,'LICENSE-fabric-api'),'utf8').includes('Apache License'))
       throw Error('Missing Fabric API license for ' + minecraft);
     const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'fabric.mod.json'), 'utf8'));

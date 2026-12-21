@@ -8,7 +8,7 @@ const source = path.join(root, 'installer');
 const config = require('../src-tauri/tauri.conf.json');
 const framework = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const wpf = path.join(framework, 'WPF');
-const target = path.resolve(root, process.env.CARGO_TARGET_DIR || 'src-tauri/target');
+const target = process.argv[2] === '--check-ui' ? root : require('./build-tools.cjs').targetDir(root);
 const release = path.join(target, process.argv[2] || process.env.CARGO_BUILD_TARGET || '', 'release');
 const bundle = path.join(release, 'bundle', 'nsis');
 const digest = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
