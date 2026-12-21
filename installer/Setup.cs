@@ -67,20 +67,20 @@ internal static class Setup
         return path;
     }
 
-    static void Install(string path, Action<string> report)
+    static void Install(string path, Action<int, string> report)
     {
         string temp = Path.Combine(Path.GetTempPath(), "Perch-" + Guid.NewGuid().ToString("N"));
         string setup = Path.Combine(temp, "Perch-package.exe");
         Directory.CreateDirectory(temp);
         try {
-            report("Checking the installation package");
+            report(0, "Checking the installation package");
             using (var input = Resource("Package"))
             using (var output = new FileStream(setup, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)) {
                 input.CopyTo(output);
                 output.Position = 0;
                 CheckHash(output, Package.Digest, "Package");
             }
-            report("Installing the launcher and Fabric modules");
+            report(1, "Installing the launcher and Fabric modules");
             // NSIS requires the unquoted /D path to be the last argument. No command shell.
             var start = new ProcessStartInfo(setup, "/S /D=" + path) { UseShellExecute = false, WorkingDirectory = temp };
             using (var process = Process.Start(start)) {
@@ -88,7 +88,7 @@ internal static class Setup
                 if (process.ExitCode != 0)
                     throw new IOException("Windows setup returned code " + process.ExitCode + ". Close Perch and retry.");
             }
-            report("Verifying installed files");
+            report(2, "Verifying installed files");
             foreach (string entry in Package.Files) {
                 string[] parts = entry.Split('|');
                 using (var file = File.OpenRead(Path.Combine(path, parts[0]))) CheckHash(file, parts[1], parts[0]);
@@ -99,6 +99,75 @@ internal static class Setup
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    static bool preview;
+    static bool Motion { get { return !preview && SystemParameters.ClientAreaAnimation; } }
+
+    static DoubleAnimationUsingKeyFrames Ease(double from, double to, int ms, int delay = 0)
+    {
+        var animation = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        if (delay > 0)
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delay))));
+        animation.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delay + ms)),
+            new CubicEase { EasingMode = EasingMode.EaseOut }));
+        return animation;
+    }
+
+    static void Reveal(string name, int delay)
+    {
+        if (!Motion) return;
+        var element = Find<FrameworkElement>(name);
+        var offset = new TranslateTransform();
+        element.RenderTransform = offset;
+        offset.BeginAnimation(TranslateTransform.YProperty, Ease(9, 0, 285, delay));
+        element.BeginAnimation(UIElement.OpacityProperty, Ease(.18, 1, 200, delay));
+    }
+
+    static void Bloom(string name, double start)
+    {
+        if (!Motion) return;
+        var scale = new ScaleTransform();
+        Find<FrameworkElement>(name).RenderTransform = scale;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, Ease(start, 1, 380));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, Ease(start, 1, 380));
+    }
+
+    static void Turn(double degrees)
+    {
+        if (!Motion) return;
+        var rotation = new RotateTransform();
+        Find<Canvas>("Orbits").RenderTransform = rotation;
+        rotation.BeginAnimation(RotateTransform.AngleProperty, Ease(degrees, 0, 820));
+    }
+
+    static void Lift(Button button, double y)
+    {
+        if (!Motion) return;
+        var transform = (TranslateTransform)button.RenderTransform;
+        double previous = transform.Y;
+        transform.Y = y;
+        transform.BeginAnimation(TranslateTransform.YProperty, Ease(previous, y, 135));
+    }
+
+    static void Stage(int index, string text)
+    {
+        string[] names = { "CheckStep", "InstallStep", "VerifyStep" };
+        Find<TextBlock>("Stage").Text = text;
+        for (int i = 0; i < names.Length; i++) {
+            var step = Find<Border>(names[i]);
+            step.BeginAnimation(UIElement.OpacityProperty, null);
+            step.Opacity = i <= index ? 1 : .18;
+            if (i == index && Motion) {
+                var pulse = new DoubleAnimation(1, .48, TimeSpan.FromMilliseconds(780)) {
+                    AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever
+                };
+                step.BeginAnimation(UIElement.OpacityProperty, pulse);
+            }
+        }
+        Reveal("Stage", 0);
+        Turn(-12);
     }
 
     static void Display(bool working, bool done)
@@ -116,8 +185,18 @@ internal static class Setup
         Find<TextBlock>("Heading").Text = done ? "Perch is ready" : busy ? "Installing Perch" : "Install Perch Client";
         Find<TextBlock>("Description").Text = done ? "The launcher and bundled Fabric modules are installed. Open Perch to choose a profile and play." :
             busy ? "Keep this window open while setup finishes." : "Set up the launcher and bundled Fabric modules for your Windows account.";
-        if (SystemParameters.ClientAreaAnimation)
-            Find<StackPanel>("Body").BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.25, 1, TimeSpan.FromMilliseconds(225)));
+        Find<StackPanel>("Success").Visibility = done ? Visibility.Visible : Visibility.Collapsed;
+        if (!busy) Stage(-1, "");
+        Reveal("Kicker", 0);
+        Reveal("Heading", 30);
+        Reveal("Description", 60);
+        Reveal(done ? "Success" : busy ? "Activity" : "Options", 90);
+        Reveal("Actions", 115);
+        if (done) {
+            Bloom("Seal", .55);
+            Bloom("Emblem", .88);
+            Turn(20);
+        }
     }
 
     static async void Proceed(object sender, RoutedEventArgs args)
@@ -132,7 +211,7 @@ internal static class Setup
             }
             destination = Validate(Find<TextBox>("Folder").Text);
             Display(true, false);
-            await Task.Run(() => Install(destination, text => window.Dispatcher.Invoke(new Action(() => Find<TextBlock>("Stage").Text = text))));
+            await Task.Run(() => Install(destination, (step, text) => window.Dispatcher.Invoke(new Action(() => Stage(step, text)))));
             Display(false, true);
             Find<Button>("Primary").Focus();
         } catch (Exception ex) {
@@ -164,6 +243,20 @@ internal static class Setup
         Find<Button>("Cancel").Click += delegate { window.Close(); };
         Find<Button>("CloseButton").Click += delegate { window.Close(); };
         Find<Border>("Grip").MouseLeftButtonDown += delegate { if (Mouse.LeftButton == MouseButtonState.Pressed) window.DragMove(); };
+        foreach (string name in new[] { "Primary", "Browse", "Cancel", "CloseButton" }) {
+            var button = Find<Button>(name);
+            button.RenderTransform = new TranslateTransform();
+            button.MouseEnter += (s,e) => Lift(button, -2);
+            button.MouseLeave += (s,e) => Lift(button, 0);
+            button.PreviewMouseLeftButtonDown += (s,e) => Lift(button, 1);
+            button.PreviewMouseLeftButtonUp += (s,e) => Lift(button, button.IsMouseOver ? -2 : 0);
+        }
+        window.Loaded += delegate {
+            Display(false, false);
+            Bloom("Emblem", .76);
+            Turn(-28);
+            Reveal("Version", 100);
+        };
         window.Closing += (s,e) => e.Cancel = busy;
         window.PreviewKeyDown += (s,e) => { if (!busy && e.Key == Key.Escape) window.Close(); };
         window.MaxWidth = SystemParameters.WorkArea.Width;
@@ -179,6 +272,7 @@ internal static class Setup
 
     static void CheckUi(string target)
     {
+        preview = true;
         BuildWindow();
         window.Show();
         var root = (FrameworkElement)window.Content;
@@ -188,9 +282,15 @@ internal static class Setup
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(frame));
         using (var file = new FileStream(target,FileMode.CreateNew)) encoder.Save(file);
+        preview = false;
         Display(true,false);
+        Stage(0, "Checking");
+        Stage(1, "Installing");
+        Stage(2, "Verifying");
+        if (Find<TextBlock>("Stage").Text != "Verifying") throw new Exception("Stage state failed");
         if (!busy || Find<Button>("Primary").IsEnabled) throw new Exception("Install state failed");
         Display(false,true);
+        if (Find<StackPanel>("Success").Visibility != Visibility.Visible) throw new Exception("Completion state failed");
         if (!installed || !Find<Button>("Primary").IsEnabled) throw new Exception("Finish state failed");
         window.Close();
     }

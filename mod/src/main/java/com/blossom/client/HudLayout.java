@@ -55,10 +55,11 @@ public final class HudLayout {
     private static final String[][] CHOICES = {
         {"White", "Lilac", "Mint", "Gold"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
         {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"},
-        {"On", "Small", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}
+        {"On", "Small", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"},
+        {"On", "Off"}
     };
     private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space",
-        "scoreboard", "boss", "effects", "titles", "heldTip"};
+        "scoreboard", "boss", "effects", "titles", "heldTip", "motion"};
     private static final int[] style = new int[STYLE.length];
     private static int revision;
     public static int revision() { return revision; }
@@ -74,6 +75,7 @@ public final class HudLayout {
     public static boolean vanillaEffects() { return style[9] == 0; }
     public static boolean titles() { return style[10] == 0; }
     public static boolean heldTip() { return style[11] == 0; }
+    public static boolean motion() { return style[12] == 0; }
     public static int grid() { return style[4] * 4; }
     public static int snap(int v) {
         int grid = grid();

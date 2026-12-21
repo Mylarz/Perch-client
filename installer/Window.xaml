@@ -45,14 +45,14 @@
             <GradientStop Color="#161529" Offset="1"/>
           </RadialGradientBrush>
         </Border.Background>
-        <Grid>
-          <Canvas Width="280" Height="464" ClipToBounds="True">
+        <Grid ClipToBounds="True">
+          <Canvas x:Name="Orbits" RenderTransformOrigin=".5,.474" Width="280" Height="464" ClipToBounds="True">
             <Ellipse Width="355" Height="124" Canvas.Left="-37" Canvas.Top="158" Stroke="#5DDED9FF" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform Angle="-26"/></Ellipse.RenderTransform></Ellipse>
             <Ellipse Width="355" Height="124" Canvas.Left="-37" Canvas.Top="158" Stroke="#44DED9FF" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform Angle="26"/></Ellipse.RenderTransform></Ellipse>
             <Ellipse Width="5" Height="5" Fill="White" Canvas.Left="59" Canvas.Top="302"><Ellipse.Effect><DropShadowEffect Color="#FAD5FF" BlurRadius="11" ShadowDepth="0"/></Ellipse.Effect></Ellipse>
             <Ellipse Width="4" Height="4" Fill="#E3DFFF" Canvas.Left="211" Canvas.Top="135"/>
           </Canvas>
-          <Viewbox Width="144" Height="144" Margin="0,0,0,24">
+          <Viewbox x:Name="Emblem" RenderTransformOrigin=".5,.5" Width="144" Height="144" Margin="0,0,0,24">
             <Canvas Width="448" Height="448">
               <Path Data="M244 9v144L112 384H26Z"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFF" Offset=".33"/><GradientStop Color="#9B9BA0" Offset=".67"/><GradientStop Color="#DEDEE0" Offset="1"/></LinearGradientBrush></Path.Fill></Path>
               <Path Data="M7 306l42-71h178l19 31L361 68h48L270 306Z"><Path.Fill><LinearGradientBrush StartPoint="0,.5" EndPoint="1,.9"><GradientStop Color="#85858A" Offset="0"/><GradientStop Color="#E6E6E9" Offset=".64"/><GradientStop Color="#AFAFB3" Offset="1"/></LinearGradientBrush></Path.Fill></Path>
@@ -81,10 +81,21 @@
           </StackPanel>
           <StackPanel x:Name="Activity" Visibility="Collapsed" Margin="0,34,0,0">
             <TextBlock x:Name="Stage" FontSize="14" Margin="0,0,0,12" Foreground="#DDD7F4"/>
-            <ProgressBar x:Name="Progress" Height="6" BorderThickness="0" Background="#322D49" Foreground="#C9B6FF" IsIndeterminate="True"/>
+            <Grid Height="6" IsHitTestVisible="False">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="CheckStep" Background="#C9B6FF" CornerRadius="3" Margin="0,0,3,0"/>
+              <Border x:Name="InstallStep" Grid.Column="1" Background="#C9B6FF" CornerRadius="3" Margin="3,0"/>
+              <Border x:Name="VerifyStep" Grid.Column="2" Background="#C9B6FF" CornerRadius="3" Margin="3,0,0,0"/>
+            </Grid>
+          </StackPanel>
+          <StackPanel x:Name="Success" Visibility="Collapsed" Orientation="Horizontal" Margin="0,30,0,0">
+            <Border x:Name="Seal" Width="34" Height="34" CornerRadius="17" Background="#C6F6E2" RenderTransformOrigin=".5,.5">
+              <Path Data="M0,7 L5,12 L16,1" Stroke="#173D33" StrokeThickness="2.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Text="Installation verified" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="14" Foreground="#C6F6E2"/>
           </StackPanel>
         </StackPanel>
-        <Grid Margin="0,0,0,31" VerticalAlignment="Bottom" Height="47">
+        <Grid x:Name="Actions" Margin="0,0,0,31" VerticalAlignment="Bottom" Height="47">
           <Grid.ColumnDefinitions><ColumnDefinition Width="115"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="Cancel" Content="_Cancel"/>
           <Button Grid.Column="2" x:Name="Primary" Content="_Install Perch" Foreground="#18132B" FontSize="15" IsDefault="True">

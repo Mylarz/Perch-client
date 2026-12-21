@@ -1815,3 +1815,81 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
   #content .page.leaving { display:none; }
 }
 [data-pref-motion=true] #content .page.leaving { display:none; }
+
+/* Motion inside pages. Keep the existing page and dialog transitions independent. */
+@keyframes perch-reveal {
+  from { opacity:.4; translate:0 6px; }
+  to { opacity:1; translate:0 0; }
+}
+@keyframes perch-orbit {
+  from { rotate:var(--turn); scale:.84; }
+  to { rotate:0deg; scale:1; }
+}
+@keyframes perch-land {
+  0% { scale:.88; translate:0 10px; }
+  70% { scale:1.025; translate:0 -1px; }
+  100% { scale:1; translate:0 0; }
+}
+@keyframes perch-sweep {
+  from { transform:translateX(-110%) skewX(-18deg); }
+  to { transform:translateX(405%) skewX(-18deg); }
+}
+@keyframes perch-check {
+  from { scale:.55; rotate:-12deg; }
+  65% { scale:1.12; rotate:3deg; }
+  to { scale:1; rotate:0deg; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root {
+    --settle:cubic-bezier(.2,.8,.24,1);
+    --press:cubic-bezier(.2,.88,.36,1.24);
+  }
+  .page.active .orbit-art::before { --turn:-21deg; animation:perch-orbit 700ms var(--settle) backwards; }
+  .page.active .orbit-art::after { --turn:21deg; animation:perch-orbit 810ms var(--settle) backwards; }
+  .page.active .orbit-art img { animation:perch-land 510ms var(--settle) backwards; }
+  .page.active :is(.play-details,.play-controls,.play-bottom,.rail-note,.cape-preview-card,
+      .cosmetics-grid .settings-card,.instance-card:nth-child(-n+9),.catalog-list .listing-row:nth-child(-n+8),
+      .account-list-item,.java-result-item,.launch-progress.visible,#perch-state:not([hidden])),
+  .modal-overlay.open :is(.form-group,.modal-footer,.device-code-box,details[open] > div),
+  .pref-panels > :not([hidden]) .settings-row:nth-child(-n+6) {
+    animation:perch-reveal 260ms var(--settle) backwards;
+    animation-delay:var(--row-delay,0ms);
+  }
+  :is(.instance-card,.listing-row,.settings-row,.form-group):nth-child(2),.play-controls { --row-delay:32ms; }
+  :is(.instance-card,.listing-row,.settings-row,.form-group):nth-child(3),.rail-note { --row-delay:58ms; }
+  :is(.instance-card,.listing-row,.settings-row,.form-group):nth-child(n+4),.play-bottom,.modal-footer { --row-delay:82ms; }
+  .toast.success > span:first-child,#quick-list [aria-current] strong::before {
+    animation:perch-check 320ms var(--settle) backwards;
+  }
+  #btn-launch,.get-mod,.hero-tools button,.quick-profiles button,.pref-layout aside button,
+  .tab-btn,.keybind-key,#rail-action,#open-performance,.play-pickers label,.mod-art,.mod-art img {
+    transition:scale 170ms var(--press),translate 190ms var(--settle),background-color 160ms,
+      border-color 170ms,box-shadow 210ms,filter 160ms,color 160ms;
+  }
+  #btn-launch { position:relative; overflow:hidden; }
+  #btn-launch::after,.launch-progress.visible .lp-fill::after {
+    content:""; position:absolute; pointer-events:none; inset:0 auto 0 0; width:34%;
+    background:linear-gradient(90deg,transparent,#ffffff52,transparent);
+    transform:translateX(-110%) skewX(-18deg);
+  }
+  #btn-launch:enabled:is(:hover,:focus-visible)::after { animation:perch-sweep 640ms ease-out; }
+  :root:not([data-pref-motion=true]) #btn-launch:enabled:hover {
+    translate:0 -2px;
+    box-shadow:0 6px 26px color-mix(in srgb,var(--lilac) 28%,transparent),inset 0 1px #ffffff77;
+  }
+  .launch-progress.visible .lp-fill { position:relative; overflow:hidden; }
+  .launch-progress.visible .lp-fill::after { animation:perch-sweep 1.65s ease-in-out infinite; }
+  :root:not([data-pref-motion=true]) :is(.listing-row:hover .mod-art img,.hero-tools button:enabled:hover svg) { scale:1.06; }
+  .hero-tools svg,#open-performance strong span,.plus-icon,.play-details,.orbit-art { transition:translate 220ms var(--settle),scale 220ms var(--settle),rotate 260ms var(--settle); }
+  :root:not([data-pref-motion=true]) .play-hero:hover .orbit-art { translate:0 -3px; }
+  #open-performance strong span,.plus-icon { display:inline-block; }
+  :root:not([data-pref-motion=true]) #open-performance:hover strong span { translate:3px -3px; }
+  :root:not([data-pref-motion=true]) .btn-new-instance:hover .plus-icon { rotate:90deg; }
+  :root:not([data-pref-motion=true]) :is(#quick-list button:enabled:hover,.pref-layout aside button:enabled:hover) { translate:2px 0; }
+  .play-pickers label:focus-within { border-color:var(--lilac); }
+  .toggle-slider::before { transition:transform 245ms var(--press),background-color 160ms,box-shadow 180ms; }
+  :root:not([data-pref-motion=true]) :is(.get-mod,.tab-btn,.keybind-key,.hero-tools button,#rail-action):enabled:hover { translate:0 -1px; }
+  :root:not([data-pref-motion=true]) :is(#btn-launch,.get-mod,.tab-btn,.keybind-key,.hero-tools button,#rail-action,#open-performance,.quick-profiles button):enabled:active {
+    scale:.976; transition-duration:65ms;
+  }
+}

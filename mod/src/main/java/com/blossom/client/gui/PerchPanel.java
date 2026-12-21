@@ -21,6 +21,8 @@ abstract class PerchPanel extends Screen {
     }
 
     private final List<Tile> tiles = new ArrayList<>();
+    private final UiMotion motion = new UiMotion();
+    private float[] hover, switches;
     private int focus = -1;
     protected int left, top;
 
@@ -34,6 +36,12 @@ abstract class PerchPanel extends Screen {
         tiles.clear();
         focus = -1;
         arrange();
+        hover = new float[tiles.size()];
+        switches = new float[tiles.size()];
+        for (int i = 0; i < tiles.size(); i++) {
+            BooleanSupplier toggle = tiles.get(i).toggle;
+            if (toggle != null && toggle.getAsBoolean()) switches[i] = 1;
+        }
     }
 
     protected void tile(int x, int y, int w, Supplier<String> label, BooleanSupplier toggle,
@@ -48,21 +56,28 @@ abstract class PerchPanel extends Screen {
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-        g.fill(0, 0, width, height, 0x85040609);
-        surface(g, left - 7, top - 4, 310, 229, 0x603F4148);
-        surface(g, left - 6, top - 3, 308, 227, 0xF5101114);
+        motion.frame();
+        float enter = motion.enter();
+        g.fill(0, 0, width, height, UiMotion.alpha(0x85040609, enter));
+        surface(g, left - 7, top - 4, 310, 229, UiMotion.alpha(0x603F4148, enter));
+        surface(g, left - 6, top - 3, 308, 227, UiMotion.alpha(0xF5101114, .75f + .25f * enter));
         g.centeredText(font, title, width / 2, top + 5, HudLayout.ink());
         for (int i = 0; i < tiles.size(); i++) {
             Tile t = tiles.get(i);
             boolean hot = t.contains(mx, my) || focus == i;
             int x = t.x, y = t.y, w = t.w;
-            if (hot) surface(g, x - 1, y - 1, w + 2, 20, 0xFF888D98);
-            surface(g, x, y, w, 18, t.accent ? HudLayout.ink() : hot ? 0xFF373940 : 0xFF202226);
+            float heat = hover[i] = motion.approach(hover[i], hot);
+            if (heat > 0) surface(g, x - 1, y - 1, w + 2, 20, UiMotion.alpha(0xFF888D98, heat));
+            int fill = t.accent ? HudLayout.ink() : UiMotion.mix(0xFF202226, 0xFF373940, heat);
+            int inset = Math.round((1 - enter) * 4);
+            surface(g, x + inset, y, w - inset * 2, 18, fill);
             int center = x + w / 2;
             if (t.toggle != null) {
                 boolean on = t.toggle.getAsBoolean();
-                surface(g, x + w - 23, y + 4, 18, 10, on ? HudLayout.ink() : 0xFF484A50);
-                surface(g, x + w - (on ? 13 : 21), y + 6, 6, 6, on ? 0xFF151619 : 0xFFBBBBBB);
+                float pos = switches[i] = motion.approach(switches[i], on);
+                surface(g, x + w - 23, y + 4, 18, 10, UiMotion.mix(0xFF484A50, HudLayout.ink(), pos));
+                surface(g, x + w - 21 + Math.round(8 * pos), y + 6, 6, 6,
+                    UiMotion.mix(0xFFBBBBBB, 0xFF151619, pos));
                 center -= 12;
             }
             g.centeredText(font, Component.literal(t.label.get()), center, y + 5,
