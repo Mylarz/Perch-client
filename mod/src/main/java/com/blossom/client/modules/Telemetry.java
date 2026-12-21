@@ -6,6 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.Item;
+import static com.blossom.client.HudLayout.*;
 import net.minecraft.world.level.Level;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -37,7 +39,24 @@ public final class Telemetry {
     private final int[] armorPercent = new int[4];
     private final int[] drawable = new int[HudLayout.COUNT];
     private int drawCount;
-    private final int[] counts = new int[4];
+    private final int[] counts = new int[9];
+    private final HudSamples samples = new HudSamples();
+    private final PerchIsland island = new PerchIsland();
+    private static final String[] PIECES = {"Helmet", "Chest", "Leggings", "Boots"};
+    private static Item pinned;
+    private static String pinName;
+    private static int pinRevision;
+    private boolean moreCounts, watchPing, watchFps, watchArmor, watchIsland;
+
+    public static boolean pin(Minecraft client) {
+        if (client.player == null) return false;
+        var stack = client.player.getMainHandItem();
+        if (stack.isEmpty()) return false;
+        pinned = stack.getItem();
+        pinName = client.font.plainSubstrByWidth(stack.getHoverName().getString(), 110);
+        pinRevision++;
+        return true;
+    }
     private final SodiumBridge sodium = new SodiumBridge();
     private boolean adaptive;
     private final FrameSamples frames = new FrameSamples();
@@ -57,15 +76,22 @@ public final class Telemetry {
         size = drawCount = 0;
         values.reset();
         Arrays.fill(armorPercent, -1);
-        basicCounts = false;
+        basicCounts = moreCounts = false;
+        watchIsland = HudLayout.enabled(ISLAND);
+        watchArmor = watchIsland || HudLayout.enabled(12) || HudLayout.enabled(ARMOR_ALERT);
+        watchPing = HudLayout.enabled(17) || HudLayout.enabled(GRAPH) || HudLayout.enabled(HIGH_PING);
+        watchFps = HudLayout.enabled(AVG) || HudLayout.enabled(RANGE);
+        samples.clear();
+        island.clear();
         heldStock = HudLayout.enabled(SessionTools.STOCK);
         for (int i = HudLayout.EXTRA; i < lines.length; i++) {
             if (!HudLayout.enabled(i)) continue;
             enabled[size++] = i;
+            if (i >= APPLE && i <= POTIONS) moreCounts = true;
             if (i >= 28 && i <= 31) basicCounts = true;
         }
-        freeSlots = HudLayout.enabled(SessionTools.FREE);
-        counters = basicCounts || heldStock || freeSlots;
+        freeSlots = HudLayout.enabled(SessionTools.FREE) || HudLayout.enabled(FULL);
+        counters = basicCounts || moreCounts || heldStock || freeSlots || HudLayout.enabled(PIN);
         biome = serverName = null;
         adaptive = HudLayout.enabled(21) || HudLayout.enabled(22) || HudLayout.enabled(34);
         revision = HudLayout.revision();
@@ -86,6 +112,8 @@ public final class Telemetry {
                 pause();
                 TOOLS.clear();
                 TOOLS.reset();
+                pinned = null;
+                pinName = null;
             }
             lastWorld = lastPlayer = null;
             started = 0;
@@ -114,22 +142,52 @@ public final class Telemetry {
         if (ticks++ % interval != 0) return;
         int speedFactor = 200 / interval;
         boolean second = (ticks - 1) % 20 == 0;
-        int empty = 0, supply = 0;
+        if (second && watchPing) {
+            var connection = client.getConnection();
+            var info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
+            samples.ping(info == null ? -1 : info.getLatency());
+        }
+        if (second && watchFps) samples.fps(client.getFps());
+        int weakest = -1;
+        boolean armorDirty = false;
+        if (watchArmor) {
+            for (int j = 0; j < ARMOR.length; j++) {
+                var item = p.getItemBySlot(ARMOR[j]);
+                int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
+                int remaining = max == 0 ? 0 : max - item.getDamageValue();
+                int percent = max == 0 ? -1 : Math.round(100f * remaining / max);
+                armorDirty |= armorPercent[j] != percent;
+                armorPercent[j] = percent;
+                if (SessionTools.worn(remaining, max) && (weakest < 0 || percent < armorPercent[weakest])) weakest = j;
+            }
+        }
+        int empty = 0, supply = 0, pinnedCount = 0;
+        Item tracked = HudLayout.enabled(PIN) ? pinned : null;
         if (counters) {
-            if (basicCounts) Arrays.fill(counts, 0);
+            if (basicCounts || moreCounts) Arrays.fill(counts, 0);
             var bag = p.getInventory();
             var held = heldStock ? p.getMainHandItem() : null;
             var target = held == null || held.isEmpty() ? null : held.getItem();
-            int slots = basicCounts || target != null ? 37 : freeSlots ? 36 : 0;
+            boolean checkItems = basicCounts || moreCounts || target != null || tracked != null;
+            int slots = checkItems ? 37 : freeSlots ? 36 : 0;
             for (int slot = 0; slot < slots; slot++) {
                 var stack = slot == 36 ? p.getOffhandItem() : bag.getItem(slot);
                 if (stack.isEmpty()) {
                     if (slot < 36) empty++;
                     continue;
                 }
-                if (!basicCounts && target == null) continue;
+                if (!checkItems) continue;
                 var type = stack.getItem();
                 if (type == target) supply += stack.getCount();
+                if (type == tracked) pinnedCount += stack.getCount();
+                if (moreCounts) {
+                    if (type == Items.GOLDEN_APPLE) counts[4] += stack.getCount();
+                    else if (type == Items.ENCHANTED_GOLDEN_APPLE) counts[5] += stack.getCount();
+                    else if (type == Items.OBSIDIAN) counts[6] += stack.getCount();
+                    else if (type == Items.END_CRYSTAL) counts[7] += stack.getCount();
+                    else if (type == Items.POTION || type == Items.SPLASH_POTION || type == Items.LINGERING_POTION)
+                        counts[8] += stack.getCount();
+                }
                 if (!basicCounts) continue;
                 if (type == Items.ARROW || type == Items.SPECTRAL_ARROW || type == Items.TIPPED_ARROW) counts[0] += stack.getCount();
                 else if (type == Items.TOTEM_OF_UNDYING) counts[1] += stack.getCount();
@@ -180,15 +238,7 @@ public final class Telemetry {
                         lines[i] = max == 0 ? null : "Tool  " + remaining + " / " + max;
                 }
                 case 12 -> {
-                    boolean dirty = lines[i] == null;
-                    for (int j = 0; j < ARMOR.length; j++) {
-                        var item = p.getItemBySlot(ARMOR[j]);
-                        int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
-                        int percent = max == 0 ? -1 : Math.round(100f * (max - item.getDamageValue()) / max);
-                        dirty |= armorPercent[j] != percent;
-                        armorPercent[j] = percent;
-                    }
-                    if (dirty) {
+                    if (armorDirty || lines[i] == null) {
                         StringBuilder armor = new StringBuilder("Armor");
                         for (int percent : armorPercent) {
                             armor.append("  ");
@@ -211,9 +261,7 @@ public final class Telemetry {
                     if (values.changed(i, p.experienceLevel)) lines[i] = "XP level  " + p.experienceLevel;
                 }
                 case 17 -> {
-                    var connection = client.getConnection();
-                    var info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
-                    int latency = info == null ? -1 : info.getLatency();
+                    int latency = samples.latency;
                     if (values.changed(i, latency)) lines[i] = latency < 0 ? "Ping  n/a" : "Ping  " + latency + " ms";
                 }
                 case 18 -> {
@@ -332,11 +380,60 @@ public final class Telemetry {
                     if (values.changed(i, speed)) lines[i] = "Vertical  " + speed / 10.0 + " b/s";
                     lastY = y;
                 }
+                case ISLAND -> {
+                    var item = p.getMainHandItem();
+                    int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
+                    island.update(System.nanoTime(), p.experienceLevel, lines[MUSIC], artist,
+                        p.getHealth() > 0 && p.getHealth() <= 6,
+                        SessionTools.airPercent(p.getAirSupply(), p.getMaxAirSupply()) <= 20,
+                        SessionTools.worn(max - (max > 0 ? item.getDamageValue() : 0), max),
+                        weakest < 0 ? null : PIECES[weakest], HudLayout.enabled(FULL) && empty == 0,
+                        HudLayout.enabled(HIGH_PING) && samples.slow());
+                }
+                case PIN -> {
+                    if (values.changed(i, pinnedCount, pinRevision))
+                        lines[i] = tracked == null ? "Tools > Pin held item" : pinName + " x" + pinnedCount;
+                }
+                case ARMOR_ALERT -> {
+                    int percent = weakest < 0 ? -1 : armorPercent[weakest];
+                    if (values.changed(i, weakest, percent))
+                        lines[i] = weakest < 0 ? null : PIECES[weakest] + " low  " + percent + "%";
+                }
+                case FULL -> lines[i] = empty == 0 ? "Inventory full" : null;
+                case SHIELD -> {
+                    var shield = p.getOffhandItem().getItem() == Items.SHIELD ? p.getOffhandItem() : p.getMainHandItem();
+                    lines[i] = shield.getItem() != Items.SHIELD ? null :
+                        p.getCooldowns().isOnCooldown(shield) ? "Shield cooling down" :
+                        p.isUsingItem() && p.getUseItem() == shield ? "Shield raised" : "Shield ready";
+                }
+                case GRAPH -> {
+                    if (values.changed(i, samples.latency))
+                        lines[i] = samples.latency < 0 ? null : "Ping  " + samples.latency + " ms";
+                }
+                case HIGH_PING -> lines[i] = samples.slow() ? "High ping  200+ ms" : null;
+                case XP -> {
+                    int percent = Math.round(p.experienceProgress * 100);
+                    if (values.changed(i, percent)) lines[i] = "XP  " + percent + "%";
+                }
+                case ABSORB -> {
+                    int amount = Math.round(p.getAbsorptionAmount() * 2);
+                    if (values.changed(i, amount)) lines[i] = amount == 0 ? null : "Absorb  " + amount / 2.0 + " HP";
+                }
+                case APPLE, ENCHANTED, OBSIDIAN, CRYSTAL, POTIONS -> {
+                    int total = counts[4 + i - APPLE];
+                    if (values.changed(i, total)) lines[i] = LABEL[i] + "  " + total;
+                }
+                case AVG -> {
+                    if (values.changed(i, samples.average)) lines[i] = "Avg FPS  " + samples.average;
+                }
+                case RANGE -> {
+                    if (values.changed(i, samples.min, samples.max)) lines[i] = "FPS  " + samples.min + " - " + samples.max;
+                }
                 case HudLayout.MUSIC -> {
                     var track = music.poll();
                     if (track != currentTrack || (ticks - 1) % 100 == 0) {
                         currentTrack = track;
-                        int width = HudLayout.WIDTH[i] - 8;
+                        int width = watchIsland ? 150 : HudLayout.WIDTH[i] - 8;
                         lines[i] = track == null ? null : client.font.plainSubstrByWidth(track.title(), width);
                         artist = track == null || track.artist().isBlank() ? null
                             : client.font.plainSubstrByWidth(track.artist(), width);
@@ -347,7 +444,7 @@ public final class Telemetry {
                     if (values.changed(i, air)) lines[i] = air == 100 ? null : "Air  " + air + "%";
                 }
             }
-            if (lines[i] != null || i == 21 || i == 22 || (i == 23 && effects[0] != null) || i == 33 || i == 34)
+            if (lines[i] != null || i == ISLAND || i == 21 || i == 22 || (i == 23 && effects[0] != null) || i == 33 || i == 34)
                 drawable[drawCount++] = i;
         }
     }
@@ -363,6 +460,7 @@ public final class Telemetry {
     public void pause() {
         if (lastPlayer == null) return;
         stopMusic();
+        island.clear();
         lastPlayer = null;
         biome = serverName = null;
         drawCount = 0;
@@ -385,6 +483,19 @@ public final class Telemetry {
             HudLayout.begin(g, i, x, y);
             try {
                 switch (i) {
+                    case ISLAND -> island.draw(g, client.font, x, y, now);
+                    case GRAPH -> {
+                        int color = HudLayout.background();
+                        if (color != 0) g.fill(x, y, x + 132, y + 34, color);
+                        HudLine.measure(client.font, lines[i], i);
+                        HudLine.paint(g, client.font, lines[i], i, x + 5, y + 3, HudLayout.ink(), color == 0);
+                        for (int age = 0; age < samples.count(); age++) {
+                            int ping = samples.recent(age);
+                            int left = x + 122 - age * 4;
+                            int bar = Math.clamp(ping / 15, 1, 18);
+                            g.fill(left, y + 32 - bar, left + 3, y + 32, ping >= 200 ? 0xFFFF9575 : HudLayout.ink());
+                        }
+                    }
                     case HudLayout.MUSIC -> {
                         int next = HudLine.draw(g, client.font, lines[i], x, y, i);
                         if (artist != null) HudLine.draw(g, client.font, artist, x, next, HudLayout.COUNT + 7);

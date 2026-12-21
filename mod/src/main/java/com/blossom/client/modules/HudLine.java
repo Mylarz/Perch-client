@@ -11,7 +11,7 @@ final class HudLine {
     private HudLine() {}
 
     // One slot per line, including secondary lines for combo, reach and effects.
-    static final int KEY_BASE = HudLayout.COUNT + 8;
+    static final int KEY_BASE = HudLayout.COUNT + 9;
     private static final String[] labels = new String[KEY_BASE + 7];
     private static final int[] widths = new int[labels.length];
     private static final FormattedCharSequence[] prepared = new FormattedCharSequence[labels.length];

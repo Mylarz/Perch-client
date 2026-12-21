@@ -20,3 +20,22 @@ Save twice to confirm writing slot 1, 2 or 3. Share the corresponding config/per
 Right Shift > More HUD widgets > Style > Refresh selects Normal or Eco. At 20 client ticks per second the main telemetry loop runs five or four times per second respectively. Eco spaces inventory, equipment and frame graph preparation at least 100 ms apart. Drawing still runs each visible frame. In menus > Hide skips the Perch widget pass while a screen is open.
 
 Before release, run the same world, camera, render distance and frame cap with a warmed JVM. Compare the HUD off, Minimal, Survival and a dense custom layout in both refresh modes. Record median frame time and 99th percentile over three 60-second runs each. Include inventory changes, movement, GUI scale changes and rejoining. Verify the same movement speed in both modes, accurate cursor bounds at each scale, and clean return to the HUD after menus. Repeat on the oldest and newest supported Minecraft targets.
+
+## Perch Island and Extra widgets
+
+Open Right Shift > More HUD widgets > Extra. All 16 additions start off. Island starts at the top center. Move, resize and recolor it in HUD Studio. Disable animation with Style > Motion.
+
+Island gives low air and health priority over tool and armor warnings. Enabling Inventory full or High ping also sends those warnings to Island. Level gains and new songs show for up to four seconds. The Music switch in Tools controls the existing Windows media reader. Island alone never starts it.
+
+To track a custom item, hold it and choose Tools > Pin held item. The counter follows the item type across hotbar, inventory and offhand even after switching tools. Different names and enchantments count together. Repin after disconnecting. Extra also includes golden apple, enchanted apple, obsidian, end crystal and potion counts. Potions include regular, splash and lingering bottles.
+
+Shield status checks the hands and cooldown. Armor alert shows the weakest worn piece at about 10% remaining. XP progress measures the current level. Absorption shows bonus HP. Ping graph keeps 30 one-second readings, with bars capped at 270 ms. High ping requires two consecutive readings at or above 200 ms. Average FPS and FPS range use the last 60 one-second readings of the client FPS counter. Samples restart after hiding the HUD or changing the widget layout.
+
+### Standalone regression test
+
+Run from the repository root with JDK 21 or newer.
+
+```sh
+javac -d build/hud-tests mod/src/main/java/com/blossom/client/modules/IslandEvents.java mod/src/main/java/com/blossom/client/modules/HudSamples.java tests/hud/IslandChecks.java
+java -ea -cp build/hud-tests com.blossom.client.modules.IslandChecks
+```

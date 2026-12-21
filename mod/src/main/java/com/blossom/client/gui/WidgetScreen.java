@@ -10,6 +10,7 @@ public final class WidgetScreen extends PerchPanel {
         "Scoreboard", "Boss bar", "Effect icons", "Titles", "Item tooltip", "Motion", "Refresh", "In menus"};
     private final int page;
     private boolean dirty;
+    private String pinLabel = "Pin held item";
 
     public WidgetScreen() { this(0); }
     public static WidgetScreen tools() { return new WidgetScreen(2); }
@@ -27,14 +28,14 @@ public final class WidgetScreen extends PerchPanel {
     }
 
     @Override protected void arrange() {
-        String[] tabs = {"Basics", "More", "Tools", "Style"};
+        String[] tabs = {"Basics", "More", "Tools", "Style", "Extra"};
         for (int n = 0; n < tabs.length; n++) {
             int target = n;
-            tile(n * 75, 20, 71, () -> tabs[target], null, page == n,
+            tile(n * 60, 20, 56, () -> tabs[target], null, page == target,
                 () -> GameGui.open(minecraft, new WidgetScreen(target)));
         }
-        int start = HudLayout.EXTRA + 16 * page;
-        int count = page == 3 ? STYLES.length : Math.min(16, HudLayout.COUNT - start);
+        int start = page == 4 ? HudLayout.ISLAND : HudLayout.EXTRA + 16 * page;
+        int count = page == 3 ? STYLES.length : page == 2 ? HudLayout.ISLAND - start : Math.min(16, HudLayout.COUNT - start);
         for (int n = 0; n < count; n++) {
             int i = page == 3 ? n : start + n;
             tile(n % 2 * 150, 41 + n / 2 * 20, 146,
@@ -46,6 +47,12 @@ public final class WidgetScreen extends PerchPanel {
                 });
         }
         if (page == 2) {
+            tile(150, 141, 146, () -> pinLabel, null, false, () -> {
+                if (Telemetry.pin(minecraft)) {
+                    enable(HudLayout.PIN);
+                    pinLabel = "Pinned / repin";
+                } else pinLabel = "Hold an item first";
+            });
             var tools = Telemetry.TOOLS;
             tile(0, 161, 146, () -> tools.running() ? "Pause watch" : "Start / resume", null, false, () -> {
                 enable(SessionTools.WATCH);
