@@ -39,3 +39,19 @@ Run from the repository root with JDK 21 or newer.
 javac -d build/hud-tests mod/src/main/java/com/blossom/client/modules/IslandEvents.java mod/src/main/java/com/blossom/client/modules/HudSamples.java tests/hud/IslandChecks.java
 java -ea -cp build/hud-tests com.blossom.client.modules.IslandChecks
 ```
+
+## Plus widgets
+
+Right Shift > More HUD widgets > Plus. Each switch starts off. All 80 widgets use the same positions, sizing, accent, panel and shadow controls where applicable. Existing layout keys stay unchanged.
+
+Style > Font switches between Game (default) and Inter. Inter uses pre-rendered glyphs for short printable ASCII labels. Formatted, non-ASCII and right-to-left labels use Minecraft’s text renderer. Game minimizes drawing work in dense layouts.
+
+- **CPU usage, System RAM, Garbage collection** report host CPU load, used physical memory percentage and cumulative JVM collections / collection time in milliseconds. One background sample runs at most once per 20 client ticks while enabled. A dash means no reading yet.
+- **Attack cooldown** shows attack strength from 0 to 100%. **Item cooldowns** shows remaining cooldown percentages for main and offhand stacks and hides when both are ready.
+- **Target coordinates** shows the block under the crosshair. **Looking at** identifies the targeted block or entity. Both clear on a miss.
+- **Light level** separates block and sky light at your feet. **Height limit** shows the top buildable Y and signed distance to it. **World difficulty** and **Facing axis** show the dimension's difficulty and horizontal direction.
+- **Food counter** counts items with a food component. **Building blocks** counts block items. Both include the hotbar, backpack and offhand in one scan. An edible block contributes to both totals.
+- **Elytra warning** appears at 10% durability or less on equipped wings. **Effect expiring** shows the soonest finite effect in its final ten seconds.
+- **Local date** follows the computer's date in YYYY-MM-DD format.
+
+For regression testing, load a pre-Plus layout, toggle the last widget and restart. Check target loss and reacquisition, a partially used shield, changing hands, dimension changes, expired effects and a full inventory. Confirm inactive system widgets stop scheduling samples.

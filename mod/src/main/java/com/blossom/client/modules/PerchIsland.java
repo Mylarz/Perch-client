@@ -1,6 +1,7 @@
 package com.blossom.client.modules;
 
 import com.blossom.client.HudLayout;
+import com.blossom.client.gui.StudioPaint;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -15,13 +16,7 @@ final class PerchIsland extends IslandEvents {
         int w = 56 + Math.round(124 * amount), h = 16 + Math.round(12 * amount);
         int px = x + (HudLayout.WIDTH[ID] - w) / 2;
         int bg = HudLayout.background();
-        if (bg != 0) {
-            g.fill(px + 5, y, px + w - 5, y + 1, bg);
-            g.fill(px + 2, y + 1, px + w - 2, y + 3, bg);
-            g.fill(px, y + 3, px + w, y + h - 3, bg);
-            g.fill(px + 2, y + h - 3, px + w - 2, y + h - 1, bg);
-            g.fill(px + 5, y + h - 1, px + w - 5, y + h, bg);
-        }
+        if (bg != 0) StudioPaint.box(g, px, y, w, h, bg, false);
         int ink = severity == 2 ? 0xFFFF827A : severity == 1 ? 0xFFFFCA77 : HudLayout.ink();
         int mid = y + h / 2;
         g.fill(px + 7, mid - 2, px + 9, mid + 3, ink);

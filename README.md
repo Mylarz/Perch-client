@@ -46,6 +46,7 @@ For comparisons use the same world, camera path, render distance, simulation dis
 
 ## HUD controls
 
+- Open [HUD Studio](HUD-STUDIO.md) for all 80 widgets. Plus contains 16 optional monitors, counters and alerts. Choose Style > Font > Inter for smooth Latin lettering or keep Game for resource-pack fonts and lower drawing overhead.
 - Basics and More contain the optional widgets. Equipment shows hands and armor. Inventory shows the 27 storage slots. Potion timers show up to five effects. The portal readout converts Overworld and Nether coordinates, including negative positions.
 - Style controls scale, panel opacity, text palette, crosshair, grid snap, mouse keys, jump indicator, scoreboard, boss bars, effect icons, titles and held-item tooltips. A custom crosshair replaces the vanilla crosshair layer including its attack indicator. Vanilla is the default.
 - Unplaced widgets use available edge space. Reset a widget with R. Use the smaller scale or disable widgets if the viewport is too small. Layouts are stored per game directory in config/perch-hud.properties.

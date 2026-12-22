@@ -6,22 +6,29 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
-/** Editor only. Shapes and labels share a filtered texture and the vanilla GUI pipeline. */
-final class StudioPaint {
+/** HUD and editor. Shapes and labels share a filtered texture and the vanilla GUI pipeline. */
+public final class StudioPaint {
     private static final Identifier SHEET = Identifier.fromNamespaceAndPath("perch", "textures/gui/studio.png");
 
     private static void draw(GuiGraphicsExtractor g, int x, int y, int w, int h,
                              int u, int v, int sw, int sh, int color) {
         if (w <= 0 || h <= 0) return;
         g.blit(RenderPipelines.GUI_TEXTURED, SHEET, x, y, (float) u, (float) v,
-            w, h, sw, sh, 1024, 1536, color);
+            w, h, sw, sh, 1024, 1792, color);
     }
 
     static void dot(GuiGraphicsExtractor g, int x, int y, int size, int color) {
         draw(g, x, y, size, size, 260, 4, 96, 96, color);
     }
 
-    static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int color, boolean outline) {
+    // Tighter corners for rectangular plots and item grids.
+    public static void card(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+        row(g, x, y, w, 5, 132, 4, 32, 5, 32, color);
+        row(g, x, y+5, w, h-10, 132, 36, 32, 5, 32, color);
+        row(g, x, y+h-5, w, 5, 132, 68, 32, 5, 32, color);
+    }
+
+    public static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int color, boolean outline) {
         int u = (outline ? 384 : 0) + (h <= 34 ? 4 : 132);
         if (h <= 34) {
             row(g, x, y, w, h, u, 4, 96, Math.min(w / 2, Math.round(h * 44f / 96)), 44, color);
@@ -44,20 +51,39 @@ final class StudioPaint {
         if (s.isEmpty() || limit <= 0) return;
         // Common labels take one quad. Only dynamic values need individual glyphs.
         StudioAtlas.Strip label = StudioAtlas.labels.get(s);
-        int width = label == null ? 0 : label.width();
-        if (label == null) {
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                if (c < 32 || c > 126 || i >= 80) {
-                    g.centeredText(font, Component.literal(font.plainSubstrByWidth(s, limit)),
-                        cx, cy - font.lineHeight / 2, color);
-                    return;
-                }
-                width += c == ' ' ? 10 : StudioAtlas.glyphs[c].width() - 4;
-            }
+        int width = advance(s);
+        if (width <= 0) {
+            g.centeredText(font, Component.literal(font.plainSubstrByWidth(s, limit)),
+                cx, cy - font.lineHeight / 2, color);
+            return;
         }
         float scale = Math.min(.25f, limit / (float)width);
-        g.pose().pushMatrix().translate(cx - width * scale * .5f, cy).scale(scale, scale);
+        write(g, s, label, width, cx - width * scale * .5f, cy, scale, color);
+    }
+
+    // Cached per live HUD line, in texture pixels. Use the game font for unsupported text.
+    public static int advance(String s) {
+        if (s.length() > 80) return 0;
+        var label = StudioAtlas.labels.get(s);
+        if (label != null) return label.width();
+        int width = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 32 || c > 126) return 0;
+            width += c == ' ' ? 10 : StudioAtlas.glyphs[c].width() - 4;
+        }
+        return width;
+    }
+
+    public static void live(GuiGraphicsExtractor g, String s, int width, int x, int y, int color, boolean shadow) {
+        var label = StudioAtlas.labels.get(s);
+        if (shadow) write(g, s, label, width, x + 1, y + 5.5f, .25f, 0xA0000000);
+        write(g, s, label, width, x, y + 4.5f, .25f, color);
+    }
+
+    private static void write(GuiGraphicsExtractor g, String s, StudioAtlas.Strip label, int width,
+                              float left, float cy, float scale, int color) {
+        g.pose().pushMatrix().translate(left, cy).scale(scale, scale);
         try {
             if (label != null) {
                 draw(g, 0, -24, width, 48, label.u(), label.v(), width, 48, color);

@@ -7,13 +7,14 @@ import com.blossom.client.modules.Telemetry;
 
 public final class WidgetScreen extends PerchPanel {
     private static final String[] STYLES = {"Text", "Panel", "Scale", "Crosshair", "Snap", "Mouse keys", "Space key",
-        "Scoreboard", "Boss bar", "Effect icons", "Titles", "Item tooltip", "Motion", "Refresh", "In menus"};
+        "Scoreboard", "Boss bar", "Effect icons", "Titles", "Item tooltip", "Motion", "Refresh", "In menus", "Font"};
     private final int page;
     private boolean dirty;
     private String pinLabel = "Pin held item";
 
     public WidgetScreen() { this(0); }
     public static WidgetScreen tools() { return new WidgetScreen(2); }
+    public static WidgetScreen plus() { return new WidgetScreen(5); }
     private WidgetScreen(int page) {
         super("HUD widgets");
         this.page = page;
@@ -28,13 +29,13 @@ public final class WidgetScreen extends PerchPanel {
     }
 
     @Override protected void arrange() {
-        String[] tabs = {"Basics", "More", "Tools", "Style", "Extra"};
+        String[] tabs = {"Basics", "More", "Tools", "Style", "Extra", "Plus"};
         for (int n = 0; n < tabs.length; n++) {
             int target = n;
-            tile(n * 60, 20, 56, () -> tabs[target], null, page == target,
+            tile(n * 50, 20, 46, () -> tabs[target], null, page == target,
                 () -> GameGui.open(minecraft, new WidgetScreen(target)));
         }
-        int start = page == 4 ? HudLayout.ISLAND : HudLayout.EXTRA + 16 * page;
+        int start = page == 5 ? HudLayout.CPU : page == 4 ? HudLayout.ISLAND : HudLayout.EXTRA + 16 * page;
         int count = page == 3 ? STYLES.length : page == 2 ? HudLayout.ISLAND - start : Math.min(16, HudLayout.COUNT - start);
         for (int n = 0; n < count; n++) {
             int i = page == 3 ? n : start + n;

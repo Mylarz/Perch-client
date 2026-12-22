@@ -10,7 +10,7 @@ import javax.imageio.ImageIO;
 // Generated PNG and UVs are checked in. No local font or AWT needed to run the mod.
 class EditorAtlas {
     static final int SIZE = 1024;
-    static final BufferedImage image = new BufferedImage(SIZE,1536,BufferedImage.TYPE_INT_ARGB);
+    static final BufferedImage image = new BufferedImage(SIZE,1792,BufferedImage.TYPE_INT_ARGB);
     static final Graphics2D g = image.createGraphics();
     static final Path src = Path.of("mod/src/main/java/com/blossom/client");
     static final Path out = Path.of("mod/src/main/resources/assets/perch/textures/gui");
@@ -61,7 +61,7 @@ class EditorAtlas {
         labels.addAll(Arrays.asList("Smaller   100%", "Larger   100%", "Accent / Theme", "Panel / Theme",
             "Shadow / Auto", "Favorite", "Lock", "Group", "Guides / On", "Overlap / Allow",
             "Custom color", "RMB to multi-select", "Undo Z", "Redo Y", "Widgets","Studio","Done","Scale","Grid Off","Grid 4","Grid 8",
-            "75%","100%","125%","150%","Basics","More","Tools","Style","Extra","Layouts","Back to editor",
+            "75%","100%","125%","150%","Basics","More","Tools","Style","Extra","Plus","Layouts","Back to editor",
             "FPS & TPS Display","CPS Counter","Combo Counter","Reach Display","Keystrokes HUD","Free Camera",
             "Fullbright","Edit HUD layout","More HUD widgets","Edit positions","Find widgets","Favorites",
             "Locked   H hide","RMB multi   H hide","PERCH","HUD Studio","HUD widgets","Modules","Hotwire","Reset widget","Copy style","Paste style"));

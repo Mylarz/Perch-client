@@ -2,6 +2,7 @@ package com.blossom.client.modules;
 
 import com.blossom.client.GameGui;
 import com.blossom.client.HudLayout;
+import com.blossom.client.gui.StudioPaint;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -14,8 +15,7 @@ public class KeystrokesHud {
     private long flashRmb = 0;
     private static final int KEY_SIZE = 18;
     private static final int KEY_GAP  = 2;
-    private static final int COLOR_ACTIVE   = 0xFF555555;
-    private static final int COLOR_TEXT_ON  = 0xFFFFFFFF;
+    private static final int COLOR_TEXT_ON  = 0xFF15151C;
 
     public KeystrokesHud(boolean enabled) { this.enabled = enabled; }
 
@@ -50,11 +50,16 @@ public class KeystrokesHud {
         if (HudLayout.space()) drawKey(ctx, font, baseX, row, 58, "Space", client.options.keyJump.isDown(), 6);
     }
 
+    private static int contrast(int rgb) {
+        int luma = 3 * (rgb >> 16 & 255) + 6 * (rgb >> 8 & 255) + (rgb & 255);
+        return luma >= 1400 ? COLOR_TEXT_ON : 0xFFFFFFFF;
+    }
+
     private void drawKey(GuiGraphicsExtractor ctx, Font font, int x, int y, int w, String label, boolean pressed, int slot) {
-        int bg = pressed ? COLOR_ACTIVE : HudLayout.background();
-        if (bg != 0) ctx.fill(x, y, x + w, y + KEY_SIZE, bg);
+        int bg = pressed ? HudLayout.ink() : HudLayout.background();
+        if (bg != 0) StudioPaint.box(ctx, x, y, w, KEY_SIZE, bg, false);
         int width = HudLine.measure(font, label, HudLine.KEY_BASE + slot);
         HudLine.paint(ctx, font, label, HudLine.KEY_BASE + slot, x + (w - width) / 2, y + (KEY_SIZE - font.lineHeight) / 2,
-            pressed ? COLOR_TEXT_ON : HudLayout.ink(), bg == 0);
+            pressed ? contrast(bg) : HudLayout.ink(), bg == 0);
     }
 }

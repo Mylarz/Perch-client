@@ -1,6 +1,7 @@
 package com.blossom.client.modules;
 
 import com.blossom.client.HudLayout;
+import com.blossom.client.gui.StudioPaint;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
@@ -50,7 +51,7 @@ final class EquipmentHud {
     void draw(GuiGraphicsExtractor g, Minecraft client, int index, int x, int y, long now, long period) {
         if (!ready || now - refreshed >= period) refresh(client, index == 21, now);
         int color = HudLayout.background();
-        if (color != 0) g.fill(x, y, x + HudLayout.WIDTH[index], y + HudLayout.HEIGHT[index], color);
+        if (color != 0) StudioPaint.card(g, x, y, HudLayout.WIDTH[index], HudLayout.HEIGHT[index], color);
         for (int n = 0; n < size; n++) {
             ItemStack stack = items[n];
             if (stack.isEmpty()) continue;

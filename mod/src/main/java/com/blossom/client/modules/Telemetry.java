@@ -2,6 +2,7 @@ package com.blossom.client.modules;
 
 import com.blossom.client.GameGui;
 import com.blossom.client.HudLayout;
+import com.blossom.client.gui.StudioPaint;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -9,6 +10,12 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Item;
 import static com.blossom.client.HudLayout.*;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -66,7 +73,9 @@ public final class Telemetry {
     private int ticks, size, revision = -1;
     private boolean counters, basicCounts, heldStock, freeSlots;
     private Object biome;
-    private String serverName;
+    private String serverName, lastEffect, lastName;
+    private final SystemReadings system = new SystemReadings();
+    private boolean countFood, countBlocks, watchSystem;
     private double lastY;
     private double lastX, lastZ;
 
@@ -91,7 +100,11 @@ public final class Telemetry {
             if (i >= 28 && i <= 31) basicCounts = true;
         }
         freeSlots = HudLayout.enabled(SessionTools.FREE) || HudLayout.enabled(FULL);
-        counters = basicCounts || moreCounts || heldStock || freeSlots || HudLayout.enabled(PIN);
+        lastEffect = lastName = null;
+        watchSystem = HudLayout.enabled(CPU) || HudLayout.enabled(RAM) || HudLayout.enabled(GC);
+        countFood = HudLayout.enabled(FOOD);
+        countBlocks = HudLayout.enabled(BLOCKS);
+        counters = countFood || countBlocks || basicCounts || moreCounts || heldStock || freeSlots || HudLayout.enabled(PIN);
         biome = serverName = null;
         adaptive = HudLayout.enabled(21) || HudLayout.enabled(22) || HudLayout.enabled(34);
         revision = HudLayout.revision();
@@ -142,6 +155,7 @@ public final class Telemetry {
         if (ticks++ % interval != 0) return;
         int speedFactor = 200 / interval;
         boolean second = (ticks - 1) % 20 == 0;
+        if (second && watchSystem) system.poll(HudLayout.enabled(CPU), HudLayout.enabled(RAM), HudLayout.enabled(GC));
         if (second && watchPing) {
             var connection = client.getConnection();
             var info = connection == null ? null : connection.getPlayerInfo(p.getUUID());
@@ -161,14 +175,14 @@ public final class Telemetry {
                 if (SessionTools.worn(remaining, max) && (weakest < 0 || percent < armorPercent[weakest])) weakest = j;
             }
         }
-        int empty = 0, supply = 0, pinnedCount = 0;
+        int foodItems = 0, blocks = 0, empty = 0, supply = 0, pinnedCount = 0;
         Item tracked = HudLayout.enabled(PIN) ? pinned : null;
         if (counters) {
             if (basicCounts || moreCounts) Arrays.fill(counts, 0);
             var bag = p.getInventory();
             var held = heldStock ? p.getMainHandItem() : null;
             var target = held == null || held.isEmpty() ? null : held.getItem();
-            boolean checkItems = basicCounts || moreCounts || target != null || tracked != null;
+            boolean checkItems = countFood || countBlocks || basicCounts || moreCounts || target != null || tracked != null;
             int slots = checkItems ? 37 : freeSlots ? 36 : 0;
             for (int slot = 0; slot < slots; slot++) {
                 var stack = slot == 36 ? p.getOffhandItem() : bag.getItem(slot);
@@ -178,6 +192,8 @@ public final class Telemetry {
                 }
                 if (!checkItems) continue;
                 var type = stack.getItem();
+                if (countFood && stack.has(DataComponents.FOOD)) foodItems += stack.getCount();
+                if (countBlocks && type instanceof BlockItem) blocks += stack.getCount();
                 if (type == target) supply += stack.getCount();
                 if (type == tracked) pinnedCount += stack.getCount();
                 if (moreCounts) {
@@ -198,7 +214,7 @@ public final class Telemetry {
         drawCount = 0;
         for (int n = 0; n < size; n++) {
             int i = enabled[n];
-            if (!second && ((i >= 17 && i <= 20) || (i >= 24 && i <= 27) || i == 35)) {
+            if (!second && ((i >= 17 && i <= 20) || (i >= 24 && i <= 27) || i == 35 || i == DATE || i == DIFFICULTY || (i >= CPU && i <= GC))) {
                 if (lines[i] != null) drawable[drawCount++] = i;
                 continue;
             }
@@ -439,6 +455,94 @@ public final class Telemetry {
                             : client.font.plainSubstrByWidth(track.artist(), width);
                     }
                 }
+                case CPU -> lines[i] = system.cpu();
+                case RAM -> lines[i] = system.memory();
+                case GC -> lines[i] = system.gc();
+                case ATTACK -> {
+                    int percent = Math.round(p.getAttackStrengthScale(0) * 100);
+                    if (values.changed(i, percent)) lines[i] = "Attack  " + percent + "%";
+                }
+                case COOLDOWN -> {
+                    var main = p.getMainHandItem();
+                    var off = p.getOffhandItem();
+                    int a = main.isEmpty() ? 0 : (int)Math.ceil(100 * p.getCooldowns().getCooldownPercent(main, 0));
+                    int b = off.isEmpty() ? 0 : (int)Math.ceil(100 * p.getCooldowns().getCooldownPercent(off, 0));
+                    if (values.changed(i, a, b)) lines[i] = a + b == 0 ? null :
+                        (a > 0 ? "Main " + a + "%" : "") + (a > 0 && b > 0 ? "   " : "") + (b > 0 ? "Off " + b + "%" : "");
+                }
+                case TARGET -> {
+                    if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+                        var pos = hit.getBlockPos();
+                        if (values.changed(i, pos.getX(), pos.getY(), pos.getZ()) || lines[i] == null)
+                            lines[i] = "XYZ  " + pos.getX() + "  " + pos.getY() + "  " + pos.getZ();
+                    } else lines[i] = null;
+                }
+                case LOOK -> {
+                    String name = null;
+                    if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK)
+                        name = client.level.getBlockState(hit.getBlockPos()).getBlock().getName().getString();
+                    else if (client.hitResult instanceof EntityHitResult hit)
+                        name = hit.getEntity().getName().getString();
+                    if (!java.util.Objects.equals(name, lastName) || (ticks - 1) % 100 == 0) {
+                        lastName = name;
+                        lines[i] = name == null ? null : client.font.plainSubstrByWidth(name, WIDTH[i] - 8);
+                    }
+                }
+                case LIGHT -> {
+                    var pos = p.blockPosition();
+                    int block = client.level.getBrightness(LightLayer.BLOCK, pos);
+                    int sky = client.level.getBrightness(LightLayer.SKY, pos);
+                    if (values.changed(i, block, sky)) lines[i] = "Block  " + block + "   Sky  " + sky;
+                }
+                case LIMIT -> {
+                    int top = client.level.getMaxY(), y = p.getBlockY();
+                    if (values.changed(i, top, y)) lines[i] = "Max Y  " + top + "   " + (top - y) + " left";
+                }
+                case DIFFICULTY -> {
+                    var difficulty = client.level.getDifficulty();
+                    if (values.changed(i, difficulty.ordinal())) lines[i] = "World  " + difficulty.name();
+                }
+                case AXIS -> {
+                    var facing = p.getDirection();
+                    if (values.changed(i, facing.ordinal())) lines[i] = "Axis  " + switch (facing) {
+                        case NORTH -> "-Z";
+                        case SOUTH -> "+Z";
+                        case WEST -> "-X";
+                        default -> "+X";
+                    };
+                }
+                case FOOD -> {
+                    if (values.changed(i, foodItems)) lines[i] = "Food items  " + foodItems;
+                }
+                case BLOCKS -> {
+                    if (values.changed(i, blocks)) lines[i] = "Blocks  " + blocks;
+                }
+                case WINGS -> {
+                    var wings = p.getItemBySlot(EquipmentSlot.CHEST);
+                    int max = wings.getItem() == Items.ELYTRA && wings.isDamageableItem() ? wings.getMaxDamage() : 0;
+                    int uses = max == 0 ? 0 : max - wings.getDamageValue();
+                    if (values.changed(i, uses, max)) lines[i] = SessionTools.worn(uses, max) ? "Elytra low  " + uses + " left" : null;
+                }
+                case EXPIRE -> {
+                    int soonest = 201;
+                    String name = null;
+                    for (var effect : p.getActiveEffects()) {
+                        int remaining = effect.getDuration();
+                        if (!effect.isInfiniteDuration() && remaining > 0 && remaining < soonest) {
+                            soonest = remaining;
+                            name = effect.getEffect().value().getDisplayName().getString();
+                        }
+                    }
+                    int seconds = (soonest + 19) / 20;
+                    if (values.changed(i, seconds) || !java.util.Objects.equals(name, lastEffect)) {
+                        lastEffect = name;
+                        lines[i] = name == null ? null : client.font.plainSubstrByWidth(name, 104) + "  " + seconds + "s left";
+                    }
+                }
+                case DATE -> {
+                    var today = java.time.LocalDate.now();
+                    if (values.changed(i, today.toEpochDay())) lines[i] = "Date  " + today;
+                }
                 case SessionTools.AIR -> {
                     int air = SessionTools.airPercent(p.getAirSupply(), p.getMaxAirSupply());
                     if (values.changed(i, air)) lines[i] = air == 100 ? null : "Air  " + air + "%";
@@ -486,7 +590,7 @@ public final class Telemetry {
                     case ISLAND -> island.draw(g, client.font, x, y, now);
                     case GRAPH -> {
                         int color = HudLayout.background();
-                        if (color != 0) g.fill(x, y, x + 132, y + 34, color);
+                        if (color != 0) StudioPaint.card(g, x, y, 132, 34, color);
                         HudLine.measure(client.font, lines[i], i);
                         HudLine.paint(g, client.font, lines[i], i, x + 5, y + 3, HudLayout.ink(), color == 0);
                         for (int age = 0; age < samples.count(); age++) {
@@ -507,7 +611,7 @@ public final class Telemetry {
                     }
                     case 33 -> HudLine.draw(g, client.font, frames.label(), x, y, i);
                     case 34 -> {
-                        if (HudLayout.background() != 0) g.fill(x, y, x + 132, y + 34, HudLayout.background());
+                        if (HudLayout.background() != 0) StudioPaint.card(g, x, y, 132, 34, HudLayout.background());
                         int limit = frames.prepareGraph(now, period);
                         int right = x + 130;
                         for (int run = 0; run < limit; run++) {

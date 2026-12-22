@@ -60,7 +60,8 @@ public final class PerchSmoke implements ClientModInitializer {
             throw new AssertionError("Incorrect refresh budget");
         BlossomClient.LOGGER.info("PERCH_SODIUM_TEST_PASSED active={}", expectedSodium);
         if (!HudLayout.LABEL[HudLayout.MUSIC].equals("Music") || HudLayout.WIDTH.length != HudLayout.COUNT ||
-            HudLayout.HEIGHT[HudLayout.MUSIC] < 28) throw new AssertionError("Music layout");
+            HudLayout.HEIGHT[HudLayout.MUSIC] < 28 || HudLayout.LABEL.length != HudLayout.COUNT ||
+            !HudLayout.LABEL[HudLayout.DATE].equals("Local date")) throw new AssertionError("HUD layout");
         ClientLifecycleEvents.CLIENT_STARTED.register(client ->
             ClientTickEvents.END_CLIENT_TICK.register(this::tick));
     }
@@ -75,14 +76,15 @@ public final class PerchSmoke implements ClientModInitializer {
             case 20 -> expected = new BlossomMenuScreen();
             case 40 -> expected = new WidgetScreen();
             case 60 -> expected = WidgetScreen.tools();
-            case 80 -> expected = new HudEditorScreen();
-            case 100 -> {
+            case 80 -> expected = WidgetScreen.plus();
+            case 100 -> expected = new HudEditorScreen();
+            case 120 -> {
                 expected.onClose();
                 if (!(GameGui.screen(client) instanceof BlossomMenuScreen))
                     throw new AssertionError("Editor did not return to menu");
                 expected = new HudProbe();
             }
-            case 120 -> {
+            case 140 -> {
                 if (((HudProbe) expected).draws < 2)
                     throw new AssertionError("Missing repeated HUD frames");
                 BlossomClient.LOGGER.info("PERCH_SCREEN_TEST_PASSED");

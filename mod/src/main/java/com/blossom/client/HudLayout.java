@@ -18,7 +18,11 @@ public final class HudLayout {
         "stopwatch", "returnMark", "freeSlots", "heldStock", "toolAlert", "chunkLocal",
         "compass8", "healthAlert", "verticalSpeed", "airPercent", "music",
         "island", "pinned", "armorAlert", "bagFull", "shield", "pingGraph", "highPing", "xpProgress",
-        "absorption", "goldApples", "enchantedApples", "obsidian", "crystals", "potions", "avgFps", "fpsRange"
+        "absorption", "goldApples", "enchantedApples", "obsidian", "crystals", "potions", "avgFps", "fpsRange",
+        "cpuLoad", "systemRam", "gcMonitor", "attackCharge", "handCooldown",
+        "targetBlock", "lookingAt", "lightLevel", "buildHeight", "difficulty",
+        "axis", "foodCount", "blockCount", "wingWarning", "effectWarning",
+        "date"
     };
     public static final String[] LABEL = {
         "FPS / TPS", "CPS", "Combo", "Reach", "Keystrokes",
@@ -30,17 +34,29 @@ public final class HudLayout {
         "Compass", "Low health", "Vertical speed", "Air supply", "Music",
         "Perch Island", "Custom item", "Armor alert", "Inventory full", "Shield status", "Ping graph",
         "High ping", "XP progress", "Absorption", "Golden apples", "Enchanted apples", "Obsidian",
-        "End crystals", "Potions", "Average FPS", "FPS range"
+        "End crystals", "Potions", "Average FPS", "FPS range",
+        "CPU usage", "System RAM", "Garbage collection", "Attack cooldown", "Item cooldowns",
+        "Target coordinates", "Looking at", "Light level", "Height limit", "World difficulty",
+        "Facing axis", "Food counter", "Building blocks", "Elytra warning", "Effect expiring",
+        "Local date"
     };
     public static final int MUSIC = 47, ISLAND = 48, PIN = 49, ARMOR_ALERT = 50, FULL = 51,
         SHIELD = 52, GRAPH = 53, HIGH_PING = 54, XP = 55, ABSORB = 56, APPLE = 57, ENCHANTED = 58,
-        OBSIDIAN = 59, CRYSTAL = 60, POTIONS = 61, AVG = 62, RANGE = 63;
+        OBSIDIAN = 59, CRYSTAL = 60, POTIONS = 61, AVG = 62, RANGE = 63,
+        CPU = 64, RAM = 65, GC = 66, ATTACK = 67, COOLDOWN = 68,
+        TARGET = 69, LOOK = 70, LIGHT = 71, LIMIT = 72, DIFFICULTY = 73,
+        AXIS = 74, FOOD = 75, BLOCKS = 76, WINGS = 77, EXPIRE = 78,
+        DATE = 79;
     public static final int COUNT = KEYS.length;
     public static final int[] WIDTH = {
         108, 80, 84, 98, 58, 158, 95, 106, 115, 91, 112, 124, 156, 80, 125, 114, 94, 86, 85, 118, 148,
         164, 110, 150, 152, 136, 136, 94, 86, 86, 86, 94, 142, 164, 132, 112, 150,
         128, 144, 106, 108, 132, 116, 92, 100, 124, 92, 176,
-        180, 160, 148, 112, 132, 132, 124, 100, 120, 110, 142, 100, 108, 96, 126, 158
+        180, 160, 148, 112, 132, 132, 124, 100, 120, 110, 142, 100, 108, 96, 126, 158,
+        100, 114, 142, 106, 146,
+        172, 164, 132, 140, 136,
+        96, 112, 120, 138, 150,
+        116
     };
     public static final int[] HEIGHT = new int[COUNT];
     private static final int[] x = new int[COUNT], y = new int[COUNT];
@@ -60,16 +76,16 @@ public final class HudLayout {
         HEIGHT[GRAPH] = 34;
     }
     private static final int[] INK = {0xFFF9F9F9, 0xFFC4BAFF, 0xFF91F4CC, 0xFFFFCF85};
-    private static final int[] BG = {0xED111111, 0x89111111, 0};
+    private static final int[] BG = {0xED15151C, 0x8915151C, 0};
     private static final float[] SCALE = {1, .75f, 1.25f, 1.5f};
     private static final String[][] CHOICES = {
         {"White", "Lilac", "Mint", "Gold"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
         {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"},
         {"On", "Small", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"},
-        {"On", "Off"}, {"Normal", "Eco"}, {"Show", "Hide"}
+        {"On", "Off"}, {"Normal", "Eco"}, {"Show", "Hide"}, {"Game", "Inter"}
     };
     private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space",
-        "scoreboard", "boss", "effects", "titles", "heldTip", "motion", "refresh", "menus"};
+        "scoreboard", "boss", "effects", "titles", "heldTip", "motion", "refresh", "menus", "typeface"};
     private static final int[] style = new int[STYLE.length];
     private static int revision;
     public static int revision() { return revision; }
@@ -87,6 +103,7 @@ public final class HudLayout {
     public static boolean heldTip() { return style[11] == 0; }
     public static boolean motion() { return style[12] == 0; }
     public static boolean eco() { return style[13] == 1; }
+    public static boolean inter() { return style[15] == 1; }
     public static boolean hideInMenus() { return style[14] == 1; }
     public static int grid() { return style[4] * 4; }
     public static int snap(int v) {
@@ -249,6 +266,7 @@ public final class HudLayout {
         float z = percent(i) * .01f;
         g.pose().pushMatrix().translate(x, y).scale(z, z).translate(-x, -y);
     }
+    public static int lineWidth() { return current < 0 ? Integer.MAX_VALUE : WIDTH[current]; }
     public static int rightLimit(int x, int screen) {
         return current < 0 || options[0][current] == 0 ? screen : x + (screen - x) * 100 / percent(current);
     }
