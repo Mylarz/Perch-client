@@ -11,6 +11,10 @@ base {
 }
 
 repositories {
+    maven {
+        url = "https://maven.maxhenkel.de/repository/public"
+        content { includeGroup "de.maxhenkel.voicechat" }
+    }
     maven { url "https://maven.fabricmc.net/" }
 }
 
@@ -26,12 +30,17 @@ def legacySources = tasks.register('legacySources', Sync) {
     filter { String line ->
         if (mc != '1.21.11') {
             line = line.replace('Identifier', 'ResourceLocation')
+                       .replace('entity.animal.equine.AbstractHorse', 'entity.animal.horse.AbstractHorse')
+                       .replace('entity.vehicle.boat.AbstractBoat', 'entity.vehicle.AbstractBoat')
                        .replace('.identifier()', '.location()')
         }
         if (oldInput) {
             if (line.startsWith('import net.minecraft.client.input.') ||
                 line.startsWith('import net.minecraft.core.ClientAsset;')) return null
             line = line.replace('KeyMapping.Category.MISC', 'KeyMapping.CATEGORY_MISC')
+                .replace('level.getRespawnData().pos()', 'level.getSharedSpawnPos()')
+                .replace('getWindow().handle()', 'getWindow().getWindow()')
+                .replace('getSkin().body().texturePath()', 'getSkin().texture()')
                 .replace('keyPressed(KeyEvent event)', 'keyPressed(int key, int scan, int mods)')
                 .replace('keyPressed(KeyEvent e)', 'keyPressed(int key, int scan, int mods)')
                 .replace('event.key()', 'key').replace('e.key()', 'key')
@@ -49,7 +58,10 @@ def legacySources = tasks.register('legacySources', Sync) {
                          'var cape = CapeManager.CAPE_ID;')
                 .replace('skin.body(), cape, skin.elytra()', 'skin.texture(), skin.textureUrl(), cape, skin.elytraTexture()')
         }
-        line.replace('GuiGraphicsExtractor', 'GuiGraphics')
+        line.replace('getOverworldClockTime()', 'getDayTime()')
+            .replace('item.create().getHoverName()', 'item.getHoverName()')
+            .replace('extractEntityInInventoryFollowsMouse(', 'renderEntityInInventoryFollowsMouse(')
+            .replace('GuiGraphicsExtractor', 'GuiGraphics')
             .replace('extractRenderState(', 'render(')
             .replace('.centeredText(', '.drawCenteredString(')
             .replace('ctx.text(', 'ctx.drawString(')
@@ -64,6 +76,7 @@ def legacySources = tasks.register('legacySources', Sync) {
 sourceSets.main.java.setSrcDirs([legacySources])
 
 dependencies {
+    compileOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0"
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"

@@ -15,6 +15,7 @@
   "icon": "assets/blossom-client/icon.png",
   "environment": "client",
   "entrypoints": {
+    "voicechat": ["com.blossom.client.modules.VoiceBridge"],
     "client": [
       "com.blossom.client.BlossomClient"
     ]

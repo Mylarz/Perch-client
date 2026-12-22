@@ -46,7 +46,7 @@ public class BlossomClient implements ClientModInitializer {
         config = BlossomConfig.load();
         HudLayout.load(config);
         Telemetry telemetry = new Telemetry();
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> telemetry.stopMusic());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> telemetry.shutdown());
 
         kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
@@ -91,9 +91,19 @@ public class BlossomClient implements ClientModInitializer {
             fpsTpsDisplay.tick(client);
         });
 
+        compact(VanillaHudElements.OVERLAY_MESSAGE, 224, .5f, 1);
+        compact(VanillaHudElements.HOTBAR, 225, .5f, 1);
+        compact(VanillaHudElements.SUBTITLES, 231, 1, 1);
+        compact(VanillaHudElements.CHAT, 232, 0, 1);
+        compact(VanillaHudElements.PLAYER_LIST, 233, .5f, 0);
         HudElementRegistry.replaceElement(VanillaHudElements.SCOREBOARD, vanilla -> (g, delta) -> {
             int mode = HudLayout.scoreboard();
             if (mode == 2) return;
+            if (HudSignals.on(222)) {
+                compactPose(g,222,1,.5f);
+                try { vanilla.extractRenderState(g,delta); } finally { g.pose().popMatrix(); }
+                return;
+            }
             if (mode == 0) {
                 vanilla.extractRenderState(g, delta);
                 return;
@@ -106,13 +116,19 @@ public class BlossomClient implements ClientModInitializer {
             }
         });
         HudElementRegistry.replaceElement(VanillaHudElements.BOSS_BAR, vanilla -> (g, delta) -> {
-            if (HudLayout.bossBar()) vanilla.extractRenderState(g, delta);
+            if (!HudLayout.bossBar()) return;
+            if (!HudSignals.on(223)) { vanilla.extractRenderState(g,delta); return; }
+            compactPose(g,223,.5f,0);
+            try { vanilla.extractRenderState(g,delta); } finally { g.pose().popMatrix(); }
         });
         HudElementRegistry.replaceElement(VanillaHudElements.MOB_EFFECTS, vanilla -> (g, delta) -> {
             if (HudLayout.vanillaEffects()) vanilla.extractRenderState(g, delta);
         });
         HudElementRegistry.replaceElement(VanillaHudElements.TITLE_AND_SUBTITLE, vanilla -> (g, delta) -> {
-            if (HudLayout.titles()) vanilla.extractRenderState(g, delta);
+            if (!HudLayout.titles()) return;
+            if (!HudSignals.on(230)) { vanilla.extractRenderState(g,delta); return; }
+            compactPose(g,230,.5f,.5f);
+            try { vanilla.extractRenderState(g,delta); } finally { g.pose().popMatrix(); }
         });
         HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, vanilla -> (g, delta) -> {
             if (HudLayout.heldTip()) vanilla.extractRenderState(g, delta);
@@ -120,12 +136,24 @@ public class BlossomClient implements ClientModInitializer {
         HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (g, delta) -> {
             Minecraft mc = Minecraft.getInstance();
             int style = HudLayout.crosshair();
-            if (style == 0 || mc.player == null || mc.player.isSpectator() || !mc.options.getCameraType().isFirstPerson()) {
+            if (mc.player != null && HudSignals.on(244)) {
+                var item = mc.player.getMainHandItem().getItem();
+                style = item == net.minecraft.world.item.Items.BOW || item == net.minecraft.world.item.Items.CROSSBOW ?
+                    1 : mc.player.getMainHandItem().isEmpty() ? 3 : 2;
+            }
+            boolean dynamic = HudSignals.on(245);
+            if ((!dynamic && style == 0) || mc.player == null || mc.player.isSpectator() || !mc.options.getCameraType().isFirstPerson()) {
                 vanilla.extractRenderState(g, delta);
                 return;
             }
             int x = g.guiWidth() / 2, y = g.guiHeight() / 2, ink = HudLayout.ink();
-            if (style == 1) {
+            if (dynamic) {
+                int gap = 2 + Math.round(5 * (1-mc.player.getAttackStrengthScale(0))) + (mc.player.isSprinting()?2:0);
+                g.fill(x-gap-4,y,x-gap,y+1,ink);
+                g.fill(x+gap+1,y,x+gap+5,y+1,ink);
+                g.fill(x,y-gap-4,x+1,y-gap,ink);
+                g.fill(x,y+gap+1,x+1,y+gap+5,ink);
+            } else if (style == 1) {
                 g.fill(x - 1, y - 1, x + 2, y + 2, ink);
             } else if (style == 2) {
                 g.fill(x - 6, y, x - 1, y + 1, ink);
@@ -146,7 +174,7 @@ public class BlossomClient implements ClientModInitializer {
             Identifier.fromNamespaceAndPath("blossom", "main"),
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
-                if (GameGui.hidden(client) || client.player == null ||
+                if (GameGui.hidden(client) || client.player == null || (HudSignals.on(241) && (client.player.isSpectator() || client.player.isUsingItem() || client.player.isCrouching())) ||
                     (HudLayout.hideInMenus() && GameGui.screen(client) != null) ||
                     GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
                     telemetry.pause();
@@ -196,5 +224,22 @@ public class BlossomClient implements ClientModInitializer {
         } catch (IllegalArgumentException ex) {
             LOGGER.warn("Ignoring unsupported binding: {}", id);
         }
+    }
+
+    private static void compact(Identifier element,int id,float x,float y) {
+        HudElementRegistry.replaceElement(element, vanilla -> (g,delta) -> {
+            // Interactive chat keeps the game's untransformed mouse coordinates.
+            if (!HudSignals.on(id) || id==232 && GameGui.screen(Minecraft.getInstance())!=null) {
+                vanilla.extractRenderState(g,delta);
+                return;
+            }
+            compactPose(g,id,x,y);
+            try { vanilla.extractRenderState(g,delta); } finally { g.pose().popMatrix(); }
+        });
+    }
+
+    private static void compactPose(net.minecraft.client.gui.GuiGraphicsExtractor g,int id,float x,float y) {
+        float size=.85f*HudLayout.percent(HudCatalog.slot(id))/100f;
+        g.pose().pushMatrix().translate(g.guiWidth()*x*(1-size),g.guiHeight()*y*(1-size)).scale(size,size);
     }
 }

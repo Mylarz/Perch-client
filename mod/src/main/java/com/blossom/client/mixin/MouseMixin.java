@@ -22,6 +22,7 @@ public class MouseMixin {
     private void onMouseButton(long window, MouseButtonInfo info, int action, CallbackInfo ci) {
         if (action != GLFW.GLFW_PRESS) return;
         if (info.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (GameGui.screen(Minecraft.getInstance()) == null) com.blossom.client.modules.HudSignals.left();
             if (BlossomClient.cpsCounter != null)    BlossomClient.cpsCounter.recordLeft();
             if (BlossomClient.keystrokesHud != null) BlossomClient.keystrokesHud.flashLmb();
         } else if (info.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
@@ -30,8 +31,14 @@ public class MouseMixin {
         }
     }
 
+    @Inject(method = "onScroll", at = @At("HEAD"), require = 0)
+    private void perchScroll(long window, double x, double y, CallbackInfo ci) {
+        if (GameGui.screen(Minecraft.getInstance()) == null) com.blossom.client.modules.HudSignals.scroll(y);
+    }
+
     @Inject(method = "turnPlayer", at = @At("HEAD"), require = 1)
     private void onUpdateMouse(double elapsed, CallbackInfo ci) {
+        com.blossom.client.modules.HudSignals.move(accumulatedDX, accumulatedDY);
         if (BlossomClient.freeCamera == null || !BlossomClient.freeCamera.isEnabled()) return;
 
         Minecraft client = Minecraft.getInstance();

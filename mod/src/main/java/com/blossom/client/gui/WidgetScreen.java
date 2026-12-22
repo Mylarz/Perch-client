@@ -68,8 +68,9 @@ public final class WidgetScreen extends PerchPanel {
             tile(150, 181, 146, () -> tools.marked() ? "Clear marker" : "No marker", null, false,
                 () -> tools.clear());
         }
-        tile(0, 202, 146, () -> "Edit positions", null, true,
+        tile(0, 202, 96, () -> "Library", null, true, () -> GameGui.open(minecraft, new LibraryPanel()));
+        tile(100, 202, 96, () -> "Edit positions", null, true,
             () -> GameGui.open(minecraft, new HudEditorScreen()));
-        tile(150, 202, 146, () -> "Done", null, false, this::onClose);
+        tile(200, 202, 96, () -> "Done", null, false, this::onClose);
     }
 }

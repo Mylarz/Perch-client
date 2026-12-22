@@ -8,6 +8,14 @@ import java.util.Base64;
 /** One local Windows media reader per enabled HUD. No track history or network access. */
 public final class MusicSession implements AutoCloseable {
     public record Track(String title, String artist) {}
+    private static volatile int progress = -1;
+    private static volatile byte[] cover;
+    private static volatile boolean readCover;
+    private static final java.util.concurrent.atomic.AtomicInteger action = new java.util.concurrent.atomic.AtomicInteger();
+    public static void command(int id) { if (id>=1 && id<=3) action.set(id); }
+    static void artwork(boolean on) { readCover=on; if (!on) cover=null; }
+    static int progress() { return progress; }
+    static byte[] cover() { return cover; }
     private static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
     private static final long TIMEOUT = 12_000_000_000L;
     private static final long BACKOFF = 60_000_000_000L;
@@ -33,7 +41,8 @@ public final class MusicSession implements AutoCloseable {
             return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
         }
         $manager = Resolve-Media ($managerType::RequestAsync()) $managerType
-        while ($null -ne [Console]::ReadLine()) {
+        $lastTitle = ''
+        while ($null -ne ($request = [Console]::ReadLine())) {
             $line = '-'
             try {
                 $session = $manager.GetCurrentSession()
@@ -47,8 +56,43 @@ public final class MusicSession implements AutoCloseable {
                     }
                 }
                 if ($session) {
+                    switch ($request.Substring(0,1)) {
+                        '1' { $null = Resolve-Media ($session.TrySkipPreviousAsync()) ([bool]) }
+                        '2' { $null = Resolve-Media ($session.TryTogglePlayPauseAsync()) ([bool]) }
+                        '3' { $null = Resolve-Media ($session.TrySkipNextAsync()) ([bool]) }
+                    }
                     $info = Resolve-Media ($session.TryGetMediaPropertiesAsync()) $propsType
-                    if ($info.Title) { $line = (Field $info.Title) + ':' + (Field $info.Artist) }
+                    if ($info.Title) {
+                        $line = (Field $info.Title) + ':' + (Field $info.Artist)
+                        $t = $session.GetTimelineProperties()
+                        $length = ($t.EndTime-$t.StartTime).TotalSeconds
+                        $pos = ($t.Position-$t.StartTime).TotalSeconds
+                        if ($session.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing') {
+                            $pos += ([DateTimeOffset]::Now-$t.LastUpdatedTime).TotalSeconds
+                        }
+                        $pct = if ($length -gt 0) { [int][Math]::Min(100,[Math]::Max(0,100*$pos/$length)) } else { -1 }
+                        $art = '-'
+                        if ($request.EndsWith('Y') -and $info.Thumbnail) {
+                            if ($lastTitle -eq $line) { $art = '=' }
+                            else {
+                                try {
+                                    $type = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
+                                    $stream = Resolve-Media ($info.Thumbnail.OpenReadAsync()) $type
+                                    if ($stream.Size -gt 0 -and $stream.Size -le 1048576) {
+                                        $inputStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
+                                        $memory = New-Object System.IO.MemoryStream
+                                        $inputStream.CopyTo($memory)
+                                        $art = [Convert]::ToBase64String($memory.ToArray())
+                                        $lastTitle = $line
+                                        $memory.Dispose()
+                                        $inputStream.Dispose()
+                                    }
+                                    $stream.Dispose()
+                                } catch {}
+                            }
+                        } else { $lastTitle = '' }
+                        $line += ':' + $pct + ':' + $art
+                    }
                 }
             } catch { $line = '-' }
             [Console]::WriteLine($line)
@@ -93,10 +137,19 @@ public final class MusicSession implements AutoCloseable {
                      var output = process.getOutputStream()) {
                     String previous = null;
                     while (!stopped) {
+                        output.write('0'+action.getAndSet(0));
+                        output.write(readCover?'Y':'N');
                         output.write('\n');
                         output.flush();
                         String line = input.readLine();
                         if (line == null) break;
+                        String[] parts=line.split(":",4);
+                        if (parts.length==4) {
+                            line=parts[0]+":"+parts[1];
+                            progress=Integer.parseInt(parts[2]);
+                            if (!readCover || parts[3].equals("-")) cover=null;
+                            else if (!parts[3].equals("=")) cover=Base64.getDecoder().decode(parts[3]);
+                        } else { progress=-1; cover=null; }
                         if (!line.equals(previous)) track = parse(line);
                         previous = line;
                         heartbeat = System.nanoTime();
@@ -140,6 +193,9 @@ public final class MusicSession implements AutoCloseable {
 
     @Override public void close() {
         if (reader != null) reader.stop();
+        progress=-1;
+        cover=null;
+        action.set(0);
         reader = null;
     }
 }

@@ -7,7 +7,11 @@
     "MouseMixin",
     "AbstractClientPlayerEntityMixin",
     "PlayerEntityRendererMixin",
-    "ClientPlayNetworkHandlerMixin"
+    "ClientPlayNetworkHandlerMixin",
+    "LocalDropMixin",
+    "MiningMixin",
+    "PlacementMixin",
+    "FoodAccess"
   ],
   "injectors": {
     "defaultRequire": 0

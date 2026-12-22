@@ -21,6 +21,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 
 public final class Telemetry {
+    private final LibraryHud library = new LibraryHud();
+    public void shutdown() { stopMusic(); library.close(); }
+    public static void allowHotwire(Class<?> contract,Object api) { LibraryHud.allow(contract,api); }
     public static final SessionTools TOOLS = new SessionTools();
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     private static final EquipmentSlot[] ARMOR = {
@@ -45,7 +48,7 @@ public final class Telemetry {
     private final HudValues values = new HudValues(HudLayout.COUNT);
     private final int[] armorPercent = new int[4];
     private final int[] drawable = new int[HudLayout.COUNT];
-    private int drawCount;
+    private int drawCount, libraryRevision = -1;
     private final int[] counts = new int[9];
     private final HudSamples samples = new HudSamples();
     private final PerchIsland island = new PerchIsland();
@@ -80,7 +83,7 @@ public final class Telemetry {
     private double lastX, lastZ;
 
     private void rebuild() {
-        if (!HudLayout.enabled(HudLayout.MUSIC)) stopMusic();
+        if (!HudLayout.enabled(HudLayout.MUSIC) && !HudSignals.on(198) && !HudSignals.on(199) && !HudSignals.on(200)) stopMusic();
         currentTrack = null;
         size = drawCount = 0;
         values.reset();
@@ -104,7 +107,7 @@ public final class Telemetry {
         watchSystem = HudLayout.enabled(CPU) || HudLayout.enabled(RAM) || HudLayout.enabled(GC);
         countFood = HudLayout.enabled(FOOD);
         countBlocks = HudLayout.enabled(BLOCKS);
-        counters = countFood || countBlocks || basicCounts || moreCounts || heldStock || freeSlots || HudLayout.enabled(PIN);
+        counters = library.inventoryEnabled() || countFood || countBlocks || basicCounts || moreCounts || heldStock || freeSlots || HudLayout.enabled(PIN);
         biome = serverName = null;
         adaptive = HudLayout.enabled(21) || HudLayout.enabled(22) || HudLayout.enabled(34);
         revision = HudLayout.revision();
@@ -123,6 +126,8 @@ public final class Telemetry {
         if (p == null || client.level == null) {
             if (lastWorld != null) {
                 pause();
+                library.disconnect(client);
+                libraryRevision = -1;
                 TOOLS.clear();
                 TOOLS.reset();
                 pinned = null;
@@ -137,6 +142,9 @@ public final class Telemetry {
             lastWorld = client.level;
             pause();
         }
+        long now = System.nanoTime();
+        if (libraryRevision != HudLayout.revision()) { library.configure(client,now); libraryRevision = HudLayout.revision(); }
+        library.tick(client,now);
         if (GameGui.hidden(client) || (HudLayout.hideInMenus() && GameGui.screen(client) != null) ||
             GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
             pause();
@@ -178,11 +186,12 @@ public final class Telemetry {
         int foodItems = 0, blocks = 0, empty = 0, supply = 0, pinnedCount = 0;
         Item tracked = HudLayout.enabled(PIN) ? pinned : null;
         if (counters) {
+            library.beginBag();
             if (basicCounts || moreCounts) Arrays.fill(counts, 0);
             var bag = p.getInventory();
             var held = heldStock ? p.getMainHandItem() : null;
             var target = held == null || held.isEmpty() ? null : held.getItem();
-            boolean checkItems = countFood || countBlocks || basicCounts || moreCounts || target != null || tracked != null;
+            boolean checkItems = library.inventoryEnabled() || countFood || countBlocks || basicCounts || moreCounts || target != null || tracked != null;
             int slots = checkItems ? 37 : freeSlots ? 36 : 0;
             for (int slot = 0; slot < slots; slot++) {
                 var stack = slot == 36 ? p.getOffhandItem() : bag.getItem(slot);
@@ -191,6 +200,7 @@ public final class Telemetry {
                     continue;
                 }
                 if (!checkItems) continue;
+                if (library.inventoryEnabled()) library.stack(client,stack);
                 var type = stack.getItem();
                 if (countFood && stack.has(DataComponents.FOOD)) foodItems += stack.getCount();
                 if (countBlocks && type instanceof BlockItem) blocks += stack.getCount();
@@ -210,7 +220,11 @@ public final class Telemetry {
                 else if (type == Items.ENDER_PEARL) counts[2] += stack.getCount();
                 else if (type == Items.FIREWORK_ROCKET) counts[3] += stack.getCount();
             }
+            if (library.inventoryEnabled()) library.endBag(now);
         }
+        MusicSession.artwork(HudSignals.on(198));
+        if (!HudLayout.enabled(MUSIC) && (HudSignals.on(198)||HudSignals.on(199)||HudSignals.on(200))) music.poll();
+        library.sample(client,now,second,lines);
         drawCount = 0;
         for (int n = 0; n < size; n++) {
             int i = enabled[n];
@@ -622,7 +636,8 @@ public final class Telemetry {
                         }
                     }
                     default -> {
-                        if (lines[i] != null) HudLine.draw(g, client.font, lines[i], x, y, i);
+                        if (i >= com.blossom.client.HudCatalog.FIRST) library.draw(g, client, i, x, y, lines[i], now);
+                        else if (lines[i] != null) HudLine.draw(g, client.font, lines[i], x, y, i);
                     }
                 }
             } finally { HudLayout.end(g); }

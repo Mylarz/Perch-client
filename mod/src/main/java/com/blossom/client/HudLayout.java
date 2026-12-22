@@ -9,7 +9,7 @@ import java.util.Properties;
 public final class HudLayout {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("perch-hud.properties");
     public static final int EXTRA = 5;
-    private static final String[] KEYS = {
+    private static final String[] KEYS = HudCatalog.append(new String[]{
         "fps", "cps", "combo", "reach", "keys",
         "xyz", "direction", "speed", "health", "hunger", "saturation", "durability", "armor",
         "movement", "chunk", "rotation", "level", "ping", "clock", "session", "heap",
@@ -23,8 +23,8 @@ public final class HudLayout {
         "targetBlock", "lookingAt", "lightLevel", "buildHeight", "difficulty",
         "axis", "foodCount", "blockCount", "wingWarning", "effectWarning",
         "date"
-    };
-    public static final String[] LABEL = {
+    }, true);
+    public static final String[] LABEL = HudCatalog.append(new String[]{
         "FPS / TPS", "CPS", "Combo", "Reach", "Keystrokes",
         "Coordinates", "Direction", "Speed", "Health", "Hunger", "Saturation", "Tool durability", "Armor durability",
         "Movement", "Chunk", "Rotation", "XP level", "Ping", "Local clock", "Session time", "JVM memory",
@@ -39,7 +39,7 @@ public final class HudLayout {
         "Target coordinates", "Looking at", "Light level", "Height limit", "World difficulty",
         "Facing axis", "Food counter", "Building blocks", "Elytra warning", "Effect expiring",
         "Local date"
-    };
+    }, false);
     public static final int MUSIC = 47, ISLAND = 48, PIN = 49, ARMOR_ALERT = 50, FULL = 51,
         SHIELD = 52, GRAPH = 53, HIGH_PING = 54, XP = 55, ABSORB = 56, APPLE = 57, ENCHANTED = 58,
         OBSIDIAN = 59, CRYSTAL = 60, POTIONS = 61, AVG = 62, RANGE = 63,
@@ -48,7 +48,7 @@ public final class HudLayout {
         AXIS = 74, FOOD = 75, BLOCKS = 76, WINGS = 77, EXPIRE = 78,
         DATE = 79;
     public static final int COUNT = KEYS.length;
-    public static final int[] WIDTH = {
+    public static final int[] WIDTH = HudCatalog.widths(new int[]{
         108, 80, 84, 98, 58, 158, 95, 106, 115, 91, 112, 124, 156, 80, 125, 114, 94, 86, 85, 118, 148,
         164, 110, 150, 152, 136, 136, 94, 86, 86, 86, 94, 142, 164, 132, 112, 150,
         128, 144, 106, 108, 132, 116, 92, 100, 124, 92, 176,
@@ -57,7 +57,7 @@ public final class HudLayout {
         172, 164, 132, 140, 136,
         96, 112, 120, 138, 150,
         116
-    };
+    });
     public static final int[] HEIGHT = new int[COUNT];
     private static final int[] x = new int[COUNT], y = new int[COUNT];
     private static final boolean[] defaults = new boolean[EXTRA];
@@ -74,6 +74,15 @@ public final class HudLayout {
         HEIGHT[MUSIC] = 28;
         HEIGHT[ISLAND] = 28;
         HEIGHT[GRAPH] = 34;
+        WIDTH[HudCatalog.slot(71)]=212;
+        HEIGHT[HudCatalog.slot(71)]=72;
+        HEIGHT[HudCatalog.slot(72)]=36;
+        for(int n : new int[]{163,198,219,239}) WIDTH[HudCatalog.slot(n)] = HEIGHT[HudCatalog.slot(n)] = n==239?24:48;
+        WIDTH[HudCatalog.slot(216)] = 44;
+        HEIGHT[HudCatalog.slot(216)] = 74;
+        HEIGHT[HudCatalog.slot(240)] = 84;
+        for (int n : new int[]{99,100}) WIDTH[HudCatalog.slot(n)] = HEIGHT[HudCatalog.slot(n)] = 80;
+        for (int n : new int[]{17, 69, 70, 79}) HEIGHT[HudCatalog.slot(n)] = 34;
     }
     private static final int[] INK = {0xFFF9F9F9, 0xFFC4BAFF, 0xFF91F4CC, 0xFFFFCF85};
     private static final int[] BG = {0xED15151C, 0x8915151C, 0};
@@ -112,7 +121,8 @@ public final class HudLayout {
     }
     public static String choice(int i) { return CHOICES[i][style[i]]; }
     public static void cycle(int i) { style[i] = (style[i] + 1) % CHOICES[i].length; revision++; }
-    public static boolean enabled(int i) { return visible[i]; }
+    static void sourcesChanged() { revision++; }
+    public static boolean enabled(int i) { return visible[i] && HudSources.available(i); }
     public static void toggle(int i) {
         visible[i] = !visible[i];
         revision++;
@@ -199,11 +209,18 @@ public final class HudLayout {
     public static boolean importLayout(int slot) {
         Path path = profile(slot);
         try {
-            if (!Files.isRegularFile(path) || Files.size(path) > 65536) return false;
+            if (!Files.isRegularFile(path) || Files.size(path) > 131072) return false;
             Properties p = new Properties();
             try (var input = Files.newInputStream(path)) { p.load(input); }
             if (!p.containsKey("fps.x") || !p.containsKey("style.scale")) return false;
             // Keep local privacy and accessibility choices when sharing layouts.
+            // Layout imports must not turn on identity, server, or external data displays.
+            for (int i = HudCatalog.FIRST; i < COUNT; i++)
+                if (HudCatalog.entry(i).source() != HudCatalog.BUILT_IN ||
+                    switch (HudCatalog.entry(i).number()) {
+                        case 179, 71, 72, 168, 235, 8, 9, 10, 11, 13, 160, 163, 191, 198, 199, 200, 219, 240, 213, 214, 215, 218, 234, 238 -> true;
+                        default -> false;
+                    }) p.setProperty(KEYS[i], Boolean.toString(visible[i]));
             p.setProperty("music", Boolean.toString(visible[MUSIC]));
             p.setProperty("style.motion", Integer.toString(style[12]));
             restore(p);

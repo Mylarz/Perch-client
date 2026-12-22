@@ -28,6 +28,7 @@ final class WidgetFinder extends PerchPanel {
             () -> { favorites = !favorites; refresh(); });
         int matches = 0;
         for (int i = 0; i < HudLayout.COUNT; i++) {
+            if (!com.blossom.client.HudSources.available(i)) continue;
             if (favorites && !HudLayout.favorite(i)) continue;
             if (!HudLayout.LABEL[i].toUpperCase(Locale.ROOT).contains(query)) continue;
             int n = matches++ - page * 16;

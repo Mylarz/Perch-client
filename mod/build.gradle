@@ -11,6 +11,10 @@ base {
 }
 
 repositories {
+    maven {
+        url = "https://maven.maxhenkel.de/repository/public"
+        content { includeGroup "de.maxhenkel.voicechat" }
+    }
     maven { url "https://maven.fabricmc.net/" }
 }
 
@@ -18,6 +22,7 @@ def guiVersion = project.minecraft_version == '26.2' ? '26.2' : '26.1'
 sourceSets.main.java.srcDir("src/${guiVersion}/java")
 
 dependencies {
+    compileOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0"
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"

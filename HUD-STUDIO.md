@@ -23,7 +23,7 @@ Before release, run the same world, camera, render distance and frame cap with a
 
 ## Perch Island and Extra widgets
 
-Open Right Shift > More HUD widgets > Extra. All 16 additions start off. Island starts at the top center. Move, resize and recolor it in HUD Studio. Disable animation with Style > Motion.
+Open Right Shift > More HUD widgets > Extra. All 16 Extra widgets start off. Island starts at the top center. Move, resize and recolor it in HUD Studio. Disable animation with Style > Motion.
 
 Island gives low air and health priority over tool and armor warnings. Enabling Inventory full or High ping also sends those warnings to Island. Level gains and new songs show for up to four seconds. The Music switch in Tools controls the existing Windows media reader. Island alone never starts it.
 
@@ -42,7 +42,7 @@ java -ea -cp build/hud-tests com.blossom.client.modules.IslandChecks
 
 ## Plus widgets
 
-Right Shift > More HUD widgets > Plus. Each switch starts off. All 80 widgets use the same positions, sizing, accent, panel and shadow controls where applicable. Existing layout keys stay unchanged.
+Right Shift > More HUD widgets > Plus. Each switch starts off. The original 80 widgets use the same positions, sizing, accent, panel and shadow controls where applicable. Existing layout keys stay unchanged.
 
 Style > Font switches between Game (default) and Inter. Inter uses pre-rendered glyphs for short printable ASCII labels. Formatted, non-ASCII and right-to-left labels use Minecraft’s text renderer. Game minimizes drawing work in dense layouts.
 
@@ -55,3 +55,20 @@ Style > Font switches between Game (default) and Inter. Inter uses pre-rendered 
 - **Local date** follows the computer's date in YYYY-MM-DD format.
 
 For regression testing, load a pre-Plus layout, toggle the last widget and restart. Check target loss and reacquisition, a partially used shield, changing hands, dimension changes, expired effects and a full inventory. Confirm inactive system widgets stop scheduling samples.
+
+## Widget library
+
+Open Right Shift → More HUD widgets → Library. Choose a category, then press its page heading to advance. Search all finds widgets by name. The 180 new entries use independent saved switches and start off. Existing keys and placements keep their original IDs. Use moderate layouts, particularly with map, keyboard and model displays enabled.
+
+- **S** reads a matching visible sidebar line. It disappears when the line goes away. The English label filters depend on the server and mode. Hypixel statistics, history, timers and win rates only show values the server supplies. Perch does not collect matches from a remote account.
+- **F** takes a local value from an [optional adapter](integrations/README.md). The plus sign indicates a missing Simple Voice Chat integration. Hotwire counters require opening Hotwire and approving its original prompt first. Hotwire stays separate.
+- **Appearance** includes compact versions of several vanilla layers. Their Studio scale adjusts the original layer around its standard anchor. Interactive chat keeps its original hitboxes. Crosshair profiles choose a dot for bows, a ring for an empty hand and a cross for other items. Dynamic crosshair takes priority and responds to sprinting and attack charge. Context visibility hides the Perch overlay while crouching, using an item or spectating.
+- **Navigation** includes a north-up minimap and a wider regional overview. The grids sample 24 by 24 surface columns, two or twelve blocks apart. Unloaded columns remain blank or keep previously observed colors. The maps are session-local. Select Waypoints and parkour in Library, choose one of eight slots and mark your position. Save twice to replace an existing file. Load imports all slots from `config/perch-waypoints.properties`. Rename a point by editing the first comma-separated field after its equals sign. Points are local to the instance and dimension. Load the right file for the current server. For parkour, set both gates, return to the start, then leave it and reach the finish.
+- **Timer controls** sets three countdowns, a run with splits, a local alarm in five-minute steps, a walking goal and a 15-minute reminder. Playtime counts while at least one history widget is enabled. Per-server tracking starts with its own switch. Singleplayer worlds share a local bucket. Totals are stored in `config/perch-playtime.properties`.
+- **Personal settings** use the first UTF-8 line of each local file. Set `config/perch-text.txt` for custom text, `config/perch-friends.txt` for space-separated names on the current server, and `config/perch-keys.txt` for up to three rows such as `W / A S D / LMB Space RMB`. Toggle the widget after editing. Key displays are limited to focused gameplay. Put a PNG in `config/perch-image.png` for custom artwork. Screenshot preview watches new PNGs in the instance's screenshots directory. Treat names, coordinates, screenshots, media and channel information as visible to viewers.
+- **Performance** uses Windows counters for GPU activity, dedicated memory, battery and local adapter drops. Temperature readings require Libre Hardware Monitor's WMI sensors. A dash means unavailable. Adapter drops cover local physical interfaces and do not measure end-to-end Minecraft packet loss. Entity and chunk totals count loaded data. TPS estimates use server time messages. A delay is a warning, not proof of disconnection.
+- **Combat and survival** show client observations. Damage estimates associate a recent attack with a visible health change. PvP kills use recent damage followed by a death event, so simultaneous hits and some servers affect accuracy. HP lost includes environmental damage. Click hit rate includes noncombat clicks. Armor shows nominal base protection. Drops, mining and placement use local actions and may differ from server corrections. Local difficulty, slime chunks, exhaustion and server uptime use integrated server data in singleplayer. Server uptime is measured in game ticks.
+
+### Regression checks
+
+Run `node tests/channels.mjs` from the repository root. Compile HudCatalog.java and tests/hud/CatalogChecks.java together and run com.blossom.client.CatalogChecks with assertions enabled. LibraryChecks.java exercises sidebar labels, clock boundaries, feed expiry and registration on an isolated client classpath. Verify both legacy and modern game launches before releasing. Benchmark maps, keyboard, images, player model and integrations separately, including reconnects, changes in screen size and disabled switches.

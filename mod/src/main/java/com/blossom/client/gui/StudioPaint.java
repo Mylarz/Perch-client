@@ -47,7 +47,7 @@ public final class StudioPaint {
         draw(g, x+w-cap, y, cap, h, u+96-src, v, src, sh, color);
     }
 
-    static void text(GuiGraphicsExtractor g, Font font, String s, int cx, int cy, int limit, int color) {
+    public static void text(GuiGraphicsExtractor g, Font font, String s, int cx, int cy, int limit, int color) {
         if (s.isEmpty() || limit <= 0) return;
         // Common labels take one quad. Only dynamic values need individual glyphs.
         StudioAtlas.Strip label = StudioAtlas.labels.get(s);

@@ -57,6 +57,7 @@ final class HotwirePanel extends PerchPanel {
             detail = text(field(status, "message"));
             if (!"READY".equals(state)) return;
             ready = true;
+            com.blossom.client.modules.Telemetry.allowHotwire(contract, api);
             int mods = ((List<?>)read("getMods")).size();
             int pending = ((List<?>)read("getPendingTasks")).size();
             summary = mods + " mods   /   " + pending + " pending";
