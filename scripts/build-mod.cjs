@@ -70,6 +70,7 @@ function build(minecraft, api, companion) {
   if (listing.status !== 0) throw new Error('Unable to inspect the mod with the JDK jar tool');
   const entries = listing.stdout.split(/\r?\n/);
   for (const required of ['LICENSE_' + archiveName, 'fabric.mod.json', 'com/blossom/client/BlossomClient.class',
+    'assets/perch/textures/gui/studio.png', 'assets/perch/textures/gui/studio.png.mcmeta', 'LICENSE-Inter.txt',
     'com/blossom/client/gui/BlossomMenuScreen.class', 'com/blossom/client/gui/HotwirePanel.class']) {
     if (!entries.includes(required)) throw new Error('Missing mod entry: ' + required);
   }

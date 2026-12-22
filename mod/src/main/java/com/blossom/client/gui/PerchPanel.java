@@ -26,7 +26,8 @@ abstract class PerchPanel extends Screen {
     private int focus = -1;
     protected int left, top;
 
-    PerchPanel(String name) { super(Component.literal("PERCH   /   " + name)); }
+    private final String heading;
+    PerchPanel(String name) { super(Component.literal("PERCH   /   " + name)); heading = name; }
     @Override public boolean isPauseScreen() { return false; }
     protected abstract void arrange();
 
@@ -50,38 +51,40 @@ abstract class PerchPanel extends Screen {
     }
 
     static void surface(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
-        g.fill(x + 2, y, x + w - 2, y + 1, color);
-        g.fill(x, y + 1, x + w, y + h - 1, color);
-        g.fill(x + 2, y + h - 1, x + w - 2, y + h, color);
+        StudioPaint.box(g, x, y, w, h, color, false);
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
         motion.frame();
         float enter = motion.enter();
         g.fill(0, 0, width, height, UiMotion.alpha(0x85040609, enter));
-        surface(g, left - 7, top - 4, 310, 229, UiMotion.alpha(0x603F4148, enter));
-        surface(g, left - 6, top - 3, 308, 227, UiMotion.alpha(0xF5101114, .75f + .25f * enter));
-        g.centeredText(font, title, width / 2, top + 5, HudLayout.ink());
+        surface(g, left - 7, top - 4, 310, 229, UiMotion.alpha(0xFA111116, .8f + .2f * enter));
+        StudioPaint.box(g, left - 7, top - 4, 310, 229, 0x605B596F, true);
+        StudioPaint.dot(g, left + 4, top + 6, 6, HudLayout.ink());
+        StudioPaint.text(g, font, "PERCH", left + 31, top + 9, 34, HudLayout.ink());
+        StudioPaint.text(g, font, heading, left + 148, top + 9, 190, 0xFFF4F3FA);
         for (int i = 0; i < tiles.size(); i++) {
             Tile t = tiles.get(i);
             boolean hot = t.contains(mx, my) || focus == i;
             int x = t.x, y = t.y, w = t.w;
             float heat = hover[i] = motion.approach(hover[i], hot);
-            if (heat > 0) surface(g, x - 1, y - 1, w + 2, 20, UiMotion.alpha(0xFF888D98, heat));
-            int fill = t.accent ? HudLayout.ink() : UiMotion.mix(0xFF202226, 0xFF373940, heat);
-            int inset = Math.round((1 - enter) * 4);
-            surface(g, x + inset, y, w - inset * 2, 18, fill);
+            int fill = t.accent ? UiMotion.mix(HudLayout.ink(), 0xFFFFFFFF, heat)
+                : UiMotion.mix(0xFF222229, 0xFF393844, heat);
+            g.pose().pushMatrix().translate(0, (1 - enter) * 3);
+            surface(g, x, y, w, 18, fill);
+            if (heat > 0) StudioPaint.box(g, x, y, w, 18, UiMotion.alpha(HudLayout.ink(), heat * .65f), true);
             int center = x + w / 2;
             if (t.toggle != null) {
-                boolean on = t.toggle.getAsBoolean();
-                float pos = switches[i] = motion.approach(switches[i], on);
-                surface(g, x + w - 23, y + 4, 18, 10, UiMotion.mix(0xFF484A50, HudLayout.ink(), pos));
-                surface(g, x + w - 21 + Math.round(8 * pos), y + 6, 6, 6,
-                    UiMotion.mix(0xFFBBBBBB, 0xFF151619, pos));
+                float pos = switches[i] = motion.approach(switches[i], t.toggle.getAsBoolean());
+                surface(g, x + w - 23, y + 4, 18, 10, UiMotion.mix(0xFF494951, HudLayout.ink(), pos));
+                g.pose().pushMatrix().translate(8 * pos, 0);
+                StudioPaint.dot(g, x + w - 21, y + 6, 6, UiMotion.mix(0xFFE2E2EB, 0xFF151619, pos));
+                g.pose().popMatrix();
                 center -= 12;
             }
-            g.centeredText(font, Component.literal(t.label.get()), center, y + 5,
+            StudioPaint.text(g, font, t.label.get(), center, y + 9, w - (t.toggle == null ? 10 : 34),
                 t.accent ? 0xFF111215 : 0xFFF2F2F4);
+            g.pose().popMatrix();
         }
     }
 

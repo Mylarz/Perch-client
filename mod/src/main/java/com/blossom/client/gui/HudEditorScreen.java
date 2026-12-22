@@ -13,11 +13,6 @@ public final class HudEditorScreen extends Screen {
     private static final int STEP = 59;
     private static final String[] ACTIONS = {"Widgets", "Scale", "Snap", "Studio", "Done"};
     private boolean hidden;
-    private static final Component[] LABELS = new Component[HudLayout.COUNT];
-    static {
-        for (int i = 0; i < LABELS.length; i++) LABELS[i] = Component.literal(HudLayout.LABEL[i]);
-    }
-
     private int selected, offsetX, offsetY;
     private boolean moving, resizing;
     final Studio studio = new Studio();
@@ -89,31 +84,30 @@ public final class HudEditorScreen extends Screen {
                     UiMotion.alpha(HudLayout.ink(), .15f * focus + .32f * flash));
             }
             int border = UiMotion.alpha(edge, .55f + .45f * enter);
-            g.fill(x, y, x + w, y + 1, border);
-            g.fill(x, y + h - 1, x + w, y + h, border);
-            g.fill(x, y + 1, x + 1, y + h - 1, border);
-            g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
-            PerchPanel.surface(g, x + 1, y + 1, w - 2, h - 2, fill);
-            int rail = Math.round((w - 4) * focus);
-            if (rail > 0) g.fill(x + 2, y + h - 2, x + 2 + rail, y + h - 1, HudLayout.ink());
+            StudioPaint.box(g, x, y, w, h, fill, false);
+            StudioPaint.box(g, x, y, w, h, border, true);
             HudLayout.begin(g, i, x, y);
             try {
-                g.centeredText(font, LABELS[i], x + HudLayout.WIDTH[i] / 2,
-                    y + (HudLayout.HEIGHT[i] - font.lineHeight) / 2, HudLayout.accent(i));
+                StudioPaint.text(g, font, HudLayout.LABEL[i], x + HudLayout.WIDTH[i] / 2,
+                    y + HudLayout.HEIGHT[i] / 2, HudLayout.WIDTH[i] - 14, HudLayout.accent(i));
             } finally { HudLayout.end(g); }
-            if (HudLayout.locked(i)) g.fill(x + 1, y + 1, x + 4, y + h - 1, 0xFFFFCF85);
+            if (HudLayout.locked(i)) StudioPaint.dot(g, x + 3, y + h / 2 - 2, 4, 0xFFFFCF85);
             else if (selected == i && studio.count() == 1)
-                g.fill(x + w - 5, y + h - 5, x + w, y + h, HudLayout.accent(i));
+                StudioPaint.dot(g, x + w - 6, y + h - 6, 6, HudLayout.accent(i));
         }
         g.pose().popMatrix();
         toolbarOffset = Math.round(46 * (1 - toolbar));
         if (toolbar == 0) return;
         int x = barX(), y = height - 25 + toolbarOffset;
-        PerchPanel.surface(g, x - 5, y - 18, STEP * 5 + 7, 42, UiMotion.alpha(0xF5101114, .65f + .35f * enter));
-        String info = (studio.count() > 1 ? studio.count() + " selected" : HudLayout.LABEL[selected])
-            + "   " + HudLayout.percent(selected) + "%   /   " + (studio.fixed() ? "Locked" : "RMB multi")
-            + "   /   H hide";
-        g.centeredText(font, Component.literal(info), width / 2, y - 13, HudLayout.ink());
+        g.pose().pushMatrix().translate(0, 46 * (1 - toolbar) - toolbarOffset);
+        PerchPanel.surface(g, x - 5, y - 18, STEP * 5 + 7, 42, UiMotion.alpha(0xFA111116, .65f + .35f * enter));
+        StudioPaint.box(g, x - 5, y - 18, STEP * 5 + 7, 42, 0x995B596F, true);
+        StudioPaint.text(g, font, "PERCH", x + 22, y - 9, 36, HudLayout.ink());
+        String subject = studio.count() > 1 ? studio.count() + " selected" : HudLayout.LABEL[selected];
+        StudioPaint.text(g, font, subject, x + 101, y - 9, 98, 0xFFF3F3FA);
+        StudioPaint.text(g, font, HudLayout.percent(selected) + "%", x + 172, y - 9, 36, HudLayout.ink());
+        StudioPaint.text(g, font, studio.fixed() ? "Locked   H hide" : "RMB multi   H hide",
+            x + 243, y - 9, 93, 0xFFB8B8C6);
         for (int i = 0; i < ACTIONS.length; i++) {
             int px = x + i * STEP;
             boolean hot = !moving && !hidden && control(mx, my) == i;
@@ -124,13 +118,13 @@ public final class HudEditorScreen extends Screen {
                 default -> ACTIONS[i];
             };
             int color = i == 4 ? UiMotion.mix(HudLayout.ink(), 0xFFFFFFFF, heat)
-                : UiMotion.mix(0xFF26282E, 0xFF44464C, heat);
+                : i == 3 ? UiMotion.mix(0xFF484062, 0xFF605786, heat)
+                : UiMotion.mix(0xFF26262F, 0xFF444450, heat);
             PerchPanel.surface(g, px, y, STEP - 3, 19, color);
-            int line = Math.round(22 * heat);
-            if (line > 0) g.fill(px + 28 - line, y + 17, px + 28 + line, y + 18,
-                i == 4 ? 0xFF252633 : HudLayout.ink());
-            g.centeredText(font, Component.literal(label), px + 28, y + 5, i == 4 ? 0xFF121315 : 0xFFFFFFFF);
+            if (heat > 0) StudioPaint.box(g, px, y, STEP - 3, 19, UiMotion.alpha(HudLayout.ink(), .6f * heat), true);
+            StudioPaint.text(g, font, label, px + 28, y + 9, STEP - 10, i == 4 ? 0xFF121315 : 0xFFFFFFFF);
         }
+        g.pose().popMatrix();
     }
 
     private int barX() { return width / 2 - 146; }
