@@ -88,6 +88,16 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  catalog[lithium][0].dependencies.push({dependency_type:'incompatible',project_id:sodium})
  await assert.rejects(ctx.performancePlan(b,[sodium,lithium]),/Incompatible/)
  console.log('Performance selections, dependencies, conflict, cancel and failed download passed')
+ const conflict=build('new1')
+ conflict.dependencies.push({dependency_type:'incompatible',version_id:'lib1'})
+ await assert.rejects(ctx.resolvePlan(profiles[1],'new',conflict),/Incompatible mod version/)
+ const stale={...profiles[1],disabled_mods:['cache/lib1.jar']}
+ const pending=await ctx.resolvePlan(stale,'new',conflict)
+ await assert.rejects(ctx.installPlan(stale,pending,false),/Incompatible mod version/)
+ const replacement=new Map([['lib',build('lib2')]])
+ await assert.rejects(ctx.installPlan(stale,replacement,false),/Mod state changed/)
+ assert.equal(JSON.stringify(profiles),before)
+ console.log('Version-only conflicts and mod state changes during install passed')
  profiles[0].version='1.21.4'
  await assert.rejects(installFile(a,f('old')),/Profile changed/)
  console.log('Profile routing, concurrent changes, retry, metadata and stale version checks passed')

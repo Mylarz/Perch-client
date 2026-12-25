@@ -469,13 +469,13 @@ function remember(receipts?: Map<string, Receipt>) {
   });
 }
 
-function mutateMods(inst: Instance, change: (paths: string[]) => string[], toggle?: string, receipts?: Map<string, Receipt>) {
+function mutateMods(inst: Instance, change: (paths: string[], current: Instance) => string[], toggle?: string, receipts?: Map<string, Receipt>) {
   const task = mutating.then(async () => {
     const config = await invoke<{instances: Instance[]}>('cmd_get_config');
     const fresh = config.instances.find(p => p.id === inst.id);
     if (!fresh || fresh.version !== inst.version || fresh.loader !== inst.loader)
       throw new Error('Profile changed. Reopen Mods and select a compatible version.');
-    const paths = [...new Set(change(fresh.custom_mods ?? []))];
+    const paths = [...new Set(change(fresh.custom_mods ?? [], fresh))];
     const disabled = new Set((fresh.disabled_mods ?? []).filter(p => paths.includes(p)));
     if (toggle && paths.includes(toggle)) {
       if (disabled.has(toggle)) disabled.delete(toggle);
@@ -537,12 +537,7 @@ async function resolvePlan(inst: Instance, project: string, root: Build, plan: P
       const child = dep.project_id;
       if (!child) throw new Error('A required dependency has no project ID.');
       const pin = dep.version_id;
-      if (child === HOTWIRE) {
-        const path = hotwireSource(inst);
-        if (path && !inst.disabled_mods?.includes(path) && receipt(path)?.project === HOTWIRE &&
-            (!pin || receipt(path)?.version === pin)) continue;
-        throw new Error('Requires Hotwire. Install it and this dependent mod manually from Modrinth.');
-      }
+      if (child === HOTWIRE) continue;
       if (plan.has(child)) {
         if (pin && plan.get(child)?.id !== pin) throw new Error('Conflicting versions for ' + child);
         continue;
@@ -557,15 +552,36 @@ async function resolvePlan(inst: Instance, project: string, root: Build, plan: P
     }
   }
   await visit(project, root);
+  validatePlan(inst, plan);
+  return plan;
+}
+
+function validatePlan(inst: Instance, plan: Plan) {
+  const active = new Map<string, string>();
+  for (const path of inst.custom_mods) {
+    if (inst.disabled_mods?.includes(path)) continue;
+    const item = receipt(path);
+    if (item && !plan.has(item.project)) active.set(item.project, item.version);
+  }
+  for (const [id, build] of plan) active.set(id, build.id);
   for (const build of plan.values()) {
     for (const d of build.dependencies) {
-      if (d.dependency_type !== 'incompatible' || !d.project_id) continue;
-      const other = plan.get(d.project_id)?.id ?? inst.custom_mods
-        .filter(p => !inst.disabled_mods?.includes(p)).map(receipt).find(r => r?.project === d.project_id)?.version;
-      if (other && (!d.version_id || d.version_id === other)) throw new Error('Incompatible mod: ' + d.project_id);
+      if (d.dependency_type === 'required' && d.project_id === HOTWIRE) {
+        const path = hotwireSource(inst);
+        const item = path && !inst.disabled_mods?.includes(path) ? receipt(path) : null;
+        if (!item || item.project !== HOTWIRE || (d.version_id && item.version !== d.version_id))
+          throw new Error('Requires Hotwire. Install it and this dependent mod manually from Modrinth.');
+      }
+      if (d.dependency_type !== 'incompatible') continue;
+      if (d.project_id) {
+        const other = active.get(d.project_id);
+        if (other && (!d.version_id || d.version_id === other))
+          throw new Error('Incompatible mod: ' + d.project_id);
+      } else if (d.version_id && [...active.values()].includes(d.version_id)) {
+        throw new Error('Incompatible mod version: ' + d.version_id);
+      }
     }
   }
-  return plan;
 }
 
 async function applyPlan(inst: Instance, project: string, build: Build) {
@@ -579,10 +595,13 @@ async function installPlan(inst: Instance, plan: Plan, review: boolean) {
   if ((review || old.length) && !confirm('Install and enable in ' + inst.name +
       ' replacing matching versions?\n' + names.join('\n'))) return false;
   const results = await downloadPlan(inst, plan);
-  await mutateMods(inst, paths => {
+  await mutateMods(inst, (paths, current) => {
+    validatePlan(current, plan);
     const matches = paths.filter(p => plan.has(receipt(p)?.project ?? ''));
     if (matches.length !== old.length || matches.some(p => !old.includes(p)))
       throw new Error('Installed versions changed. Reopen Mods and try again.');
+    if (matches.some(p => !!current.disabled_mods?.includes(p) !== !!inst.disabled_mods?.includes(p)))
+      throw new Error('Mod state changed. Reopen Mods and try again.');
     return [...paths.filter(p => !old.includes(p)), ...results.keys()];
   }, undefined, results);
   return true;
