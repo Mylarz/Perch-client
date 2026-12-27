@@ -121,6 +121,17 @@ public final class Telemetry {
         ticks = 0;
     }
 
+    // Tick and render must agree. Otherwise context hiding restarts the
+    // media reader and rebuilds all samples once per tick while crouching.
+    public static boolean hidden(Minecraft client) {
+        var player = client.player;
+        if (player == null || client.level == null || GameGui.hidden(client)) return true;
+        if (HudSignals.on(241) && (player.isSpectator() || player.isUsingItem() || player.isCrouching())) return true;
+        var screen = GameGui.screen(client);
+        return (HudLayout.hideInMenus() && screen != null) ||
+            screen instanceof com.blossom.client.gui.HudEditorScreen;
+    }
+
     public void tick(Minecraft client) {
         var p = client.player;
         if (p == null || client.level == null) {
@@ -144,15 +155,15 @@ public final class Telemetry {
         }
         long now = System.nanoTime();
         if (libraryRevision != HudLayout.revision()) { library.configure(client,now); libraryRevision = HudLayout.revision(); }
-        library.tick(client,now);
-        if (GameGui.hidden(client) || (HudLayout.hideInMenus() && GameGui.screen(client) != null) ||
-            GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
+        boolean hidden = hidden(client);
+        library.tick(client, now, !hidden);
+        if (hidden) {
             pause();
             return;
         }
         if (lastPlayer != p || revision != HudLayout.revision()) {
             lastPlayer = p;
-            if (started == 0) started = System.nanoTime();
+            if (started == 0) started = now;
             lastX = p.getX();
             lastY = p.getY();
             lastZ = p.getZ();
@@ -299,7 +310,7 @@ public final class Telemetry {
                     if (values.changed(i, time.getHour(), time.getMinute())) lines[i] = "Time  " + time.format(CLOCK);
                 }
                 case 19 -> {
-                    long seconds = (System.nanoTime() - started) / 1_000_000_000L;
+                    long seconds = (now - started) / 1_000_000_000L;
                     lines[i] = "Session  " + seconds / 3600 + ":" + clock(seconds % 3600);
                 }
                 case 20 -> {
@@ -373,7 +384,7 @@ public final class Telemetry {
                     } else lines[i] = null;
                 }
                 case SessionTools.WATCH -> {
-                    long seconds = TOOLS.seconds(System.nanoTime());
+                    long seconds = TOOLS.seconds(now);
                     boolean running = TOOLS.running();
                     if (values.changed(i, seconds, running ? 1 : 0))
                         lines[i] = (running ? "Timer  " : "Paused  ") + seconds / 3600 + ":" + clock(seconds % 3600);
@@ -413,7 +424,7 @@ public final class Telemetry {
                 case ISLAND -> {
                     var item = p.getMainHandItem();
                     int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
-                    island.update(System.nanoTime(), p.experienceLevel, lines[MUSIC], artist,
+                    island.update(now, p.experienceLevel, lines[MUSIC], artist,
                         p.getHealth() > 0 && p.getHealth() <= 6,
                         SessionTools.airPercent(p.getAirSupply(), p.getMaxAirSupply()) <= 20,
                         SessionTools.worn(max - (max > 0 ? item.getDamageValue() : 0), max),

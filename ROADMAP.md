@@ -4,6 +4,9 @@ Open work for the 1.0.5 development branch. Remove an item once its scope is com
 
 ## Release checks
 
+- [ ] Measure frame times in the same world with the map moving, hidden and stationary. Compare dense HUD edits with Sodium on and off.
+- [ ] Test simultaneous mod downloads on Windows. Interrupt one transfer, retry with a warm cache and verify the profile stays unchanged until every file passes verification.
+
 - [ ] On a clean Windows account, test the approved Microsoft application through Minecraft ownership checks, launch, token refresh, cancellation, account switching and credential migration.
 - [ ] Test Java selection and provisioning on fresh and offline profiles. Cover interrupted downloads, corrupt caches, failed servers and recovery without losing existing files.
 - [ ] Run the frontend, Rust and Fabric suites on the release commit. Review current dependency advisories, generated permissions, production WebView behavior, sensitive log output and custom directory handling on Windows.

@@ -4,10 +4,13 @@ import com.blossom.client.config.BlossomConfig;
 import net.fabricmc.loader.api.FabricLoader;
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.Arrays;
 import java.util.Properties;
 
 public final class HudLayout {
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("perch-hud.properties");
+    private static final class Storage {
+        static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("perch-hud.properties");
+    }
     public static final int EXTRA = 5;
     private static final String[] KEYS = HudCatalog.append(new String[]{
         "fps", "cps", "combo", "reach", "keys",
@@ -130,9 +133,10 @@ public final class HudLayout {
     public static boolean editable(int i) { return i < EXTRA || enabled(i); }
 
     public static void load(BlossomConfig config) {
+        saved = null;
         Properties p = new Properties();
-        if (Files.exists(FILE)) {
-            try (var input = Files.newInputStream(FILE)) {
+        if (Files.exists(Storage.FILE)) {
+            try (var input = Files.newInputStream(Storage.FILE)) {
                 p.load(input);
             } catch (IOException | IllegalArgumentException e) {
                 BlossomClient.LOGGER.warn("Could not load HUD layout", e);
@@ -200,10 +204,57 @@ public final class HudLayout {
         return p;
     }
 
-    public static void save() { write(FILE); }
+    // Keep the properties format at the disk boundary. History entries are reusable
+    // value copies of the editable fields. Core module switches stay in BlossomConfig.
+    public static final class EditState {
+        private final int[] horizontal = new int[COUNT], vertical = new int[COUNT];
+        private final int[] styles = new int[style.length];
+        private final boolean[] flags = new boolean[COUNT];
+        private final int[][] settings = new int[options.length][COUNT];
+
+        public void capture() {
+            System.arraycopy(x, 0, horizontal, 0, COUNT);
+            System.arraycopy(y, 0, vertical, 0, COUNT);
+            System.arraycopy(visible, 0, flags, 0, COUNT);
+            System.arraycopy(style, 0, styles, 0, styles.length);
+            for (int j = 0; j < options.length; j++)
+                System.arraycopy(options[j], 0, settings[j], 0, COUNT);
+        }
+
+        public boolean matches() {
+            if (!Arrays.equals(x, horizontal) || !Arrays.equals(y, vertical) ||
+                !Arrays.equals(style, styles) || !Arrays.equals(visible, flags)) return false;
+            for (int j = 0; j < options.length; j++)
+                if (!Arrays.equals(options[j], settings[j])) return false;
+            return true;
+        }
+
+        public void apply() {
+            System.arraycopy(horizontal, 0, x, 0, COUNT);
+            System.arraycopy(vertical, 0, y, 0, COUNT);
+            System.arraycopy(flags, 0, visible, 0, COUNT);
+            System.arraycopy(styles, 0, style, 0, style.length);
+            for (int j = 0; j < options.length; j++)
+                System.arraycopy(settings[j], 0, options[j], 0, COUNT);
+            revision++;
+        }
+    }
+
+    private static EditState saved;
+    private static int savedCore;
+    public static void save() {
+        BlossomConfig c = BlossomClient.config;
+        int core = (c.fpsTpsDisplay ? 1 : 0) | (c.cpsCounter ? 2 : 0) | (c.comboCounter ? 4 : 0)
+            | (c.reachDisplay ? 8 : 0) | (c.keystrokesHud ? 16 : 0);
+        if (saved != null && savedCore == core && saved.matches() && Files.isRegularFile(Storage.FILE)) return;
+        if (!write(Storage.FILE)) return;
+        if (saved == null) saved = new EditState();
+        saved.capture();
+        savedCore = core;
+    }
 
     private static Path profile(int slot) {
-        return FILE.resolveSibling("perch-layout-" + Math.clamp(slot, 1, 3) + ".properties");
+        return Storage.FILE.resolveSibling("perch-layout-" + Math.clamp(slot, 1, 3) + ".properties");
     }
     public static boolean exportLayout(int slot) { return write(profile(slot)); }
     public static boolean importLayout(int slot) {
@@ -231,8 +282,8 @@ public final class HudLayout {
     private static boolean write(Path path) {
         Properties p = snapshot();
         try {
-            Files.createDirectories(FILE.getParent());
-            Path tmp = Files.createTempFile(FILE.getParent(), "perch-hud-", ".tmp");
+            Files.createDirectories(Storage.FILE.getParent());
+            Path tmp = Files.createTempFile(Storage.FILE.getParent(), "perch-hud-", ".tmp");
             try {
                 try (var output = Files.newOutputStream(tmp)) { p.store(output, "Perch HUD"); }
                 try { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
@@ -268,8 +319,10 @@ public final class HudLayout {
     }
     public static int option(int field, int i) { return options[field][i]; }
     public static void change(int field, int i, int value) {
-        options[field][i] = Math.floorMod(value, limits[field] + 1);
-        if (field == 0) layoutWidth = -1;
+        int next = Math.floorMod(value, limits[field] + 1);
+        if (options[field][i] == next) return;
+        options[field][i] = next;
+        if (field == 0) layoutWidth = layoutHeight = -1;
     }
     public static void resize(int i, int value) {
         int step = Math.clamp(Math.round(value / 10f), 5, 15);
@@ -300,9 +353,19 @@ public final class HudLayout {
     private static final int[] autoX = new int[COUNT], autoY = new int[COUNT];
 
     // Pack unset widgets along the edges once per layout change. Keep the hotbar and aim clear.
-    // Reuse scratch space on the client thread. Collect horizontal overlaps once
-    // per column instead of scanning every widget after each vertical adjustment.
-    private static final int[] placed = new int[COUNT], overlaps = new int[COUNT];
+    // Keep occupied rectangles sorted top to bottom. Once a gap fits, nothing
+    // farther down the column can block it. Include the two-pixel gutter.
+    private static final int[] placed = new int[COUNT], rightEdge = new int[COUNT], bottom = new int[COUNT];
+    private static void place(int i, int used) {
+        rightEdge[i] = autoX[i] + width(i) + 2;
+        bottom[i] = autoY[i] + height(i) + 2;
+        int j = used;
+        while (j > 0 && autoY[placed[j - 1]] > autoY[i]) {
+            placed[j] = placed[j - 1];
+            j--;
+        }
+        placed[j] = i;
+    }
 
     public static void prepare(int w, int h) {
         if (layoutWidth == w && layoutHeight == h && layoutRevision == revision) return;
@@ -315,11 +378,11 @@ public final class HudLayout {
             if (i == ISLAND && x[i] < 0 && y[i] < 0) {
                 autoX[i] = Math.max(0, (w - width(i)) / 2);
                 autoY[i] = 6;
-                placed[used++] = i;
+                place(i, used++);
             } else if (x[i] >= 0 && y[i] >= 0) {
                 autoX[i] = position(x[i], w - width(i), 0);
                 autoY[i] = position(y[i], h - height(i), 0);
-                placed[used++] = i;
+                place(i, used++);
             }
         }
         for (int i = 0; i < COUNT; i++) {
@@ -332,33 +395,26 @@ public final class HudLayout {
                 for (int side = 0; side < 2; side++) {
                     int px = (right == (side == 0)) ? w - inset - width : inset;
                     if (px < 0 || px + width > w) continue;
-                    int matches = 0;
-                    for (int k = 0; k < used; k++) {
-                        int j = placed[k];
-                        if (px < autoX[j] + width(j) + 2 && px + width + 2 > autoX[j])
-                            overlaps[matches++] = j;
-                    }
+                    boolean middle = px < w / 2 + 12 && px + width > w / 2 - 12;
+                    boolean hotbar = px < w / 2 + 105 && px + width > w / 2 - 105;
+                    int limit = h - (hotbar ? 54 : 4) - height;
                     int py = 6;
-                    while (py + height <= h - 4) {
-                        int next = py;
-                        if (px < w / 2 + 12 && px + width > w / 2 - 12 &&
-                            py < h / 2 + 12 && py + height > h / 2 - 12) next = h / 2 + 12;
-                        if (py + height > h - 54 && px < w / 2 + 105 && px + width > w / 2 - 105) break;
-                        for (int k = 0; k < matches; k++) {
-                            int j = overlaps[k];
-                            if (py < autoY[j] + height(j) + 2 && py + height + 2 > autoY[j])
-                                next = Math.max(next, autoY[j] + height(j) + 2);
-                        }
-                        if (py == next) {
-                            autoX[i] = px;
-                            autoY[i] = py;
-                            break find;
-                        }
-                        py = next;
+                    if (middle && py < h / 2 + 12 && py + height > h / 2 - 12) py = h / 2 + 12;
+                    for (int k = 0; k < used && py <= limit; k++) {
+                        int j = placed[k];
+                        if (autoY[j] >= py + height + 2) break;
+                        if (bottom[j] <= py || px >= rightEdge[j] || px + width + 2 <= autoX[j]) continue;
+                        py = bottom[j];
+                        if (middle && py < h / 2 + 12 && py + height > h / 2 - 12) py = h / 2 + 12;
+                    }
+                    if (py <= limit) {
+                        autoX[i] = px;
+                        autoY[i] = py;
+                        break find;
                     }
                 }
             }
-            placed[used++] = i;
+            place(i, used++);
         }
         for (int i = 0; i < COUNT; i++) {
             pixelX[i] = position(x[i], w - width(i), autoX[i]);

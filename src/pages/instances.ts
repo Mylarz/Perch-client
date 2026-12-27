@@ -138,6 +138,7 @@ function renderInstanceCard(instance: Instance): HTMLElement {
 }
 
 let loading: Promise<void> | undefined;
+let ramLoaded = false;
 let editorRequest = 0;
 
 async function loadOptions() {
@@ -145,8 +146,8 @@ async function loadOptions() {
     versions ? undefined : invoke<VersionManifest>('cmd_get_versions')
       .then(result => { versions = result; })
       .catch(() => showToast('Version list unavailable. Reopen the editor to retry.', 'error')),
-    invoke<number>('cmd_get_system_ram')
-      .then(ram => { systemRamMb = ram; })
+    ramLoaded ? undefined : invoke<number>('cmd_get_system_ram')
+      .then(ram => { systemRamMb = ram; ramLoaded = true; })
       .catch(() => { systemRamMb = 16384; }),
   ]);
 }
@@ -165,7 +166,7 @@ export function editFromHome(profile: Instance | null, onSaved: (id: string) => 
   return prepareEditor(profile, document.getElementById('page-home')!, onSaved);
 }
 
-async function mergeProfileEdits(original: Instance, edited: Instance): Promise<Instance> {
+async function mergeProfileEdits(original: Instance, edited: Instance) {
   const config = await invoke<{instances: Instance[]}>('cmd_get_config');
   const latest = config.instances.find(item => item.id === original.id);
   if (!latest) throw new Error('This profile was removed.');
@@ -173,8 +174,9 @@ async function mergeProfileEdits(original: Instance, edited: Instance): Promise<
   if (fields.some(key => latest[key] !== original[key])) {
     throw new Error('Profile settings changed. Reopen the editor and try again.');
   }
-  return { ...latest, name: edited.name, version: edited.version, loader: edited.loader,
+  const instance = { ...latest, name: edited.name, version: edited.version, loader: edited.loader,
     loader_version: edited.loader_version, memory_mb: edited.memory_mb, java_args: edited.java_args };
+  return { instance, expected: latest };
 }
 
 function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => void) {
@@ -344,11 +346,11 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       if (existing && !fork) {
         const merged = await mergeProfileEdits(existing, instance);
         if (mods?.changes.size && !targetChanged()) {
-          if (!await saveModVersions(merged, new Map(mods.changes), existing)) {
+          if (!await saveModVersions(merged.instance, new Map(mods.changes), existing)) {
             cancel.disabled = saveButton.disabled = false;
             return;
           }
-        } else await invoke('cmd_update_instance', { instance: merged });
+        } else await invoke('cmd_update_instance', merged);
         showToast('Instance updated', 'success');
       } else {
         await invoke('cmd_create_instance', { instance });

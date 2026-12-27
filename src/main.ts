@@ -15,6 +15,8 @@ import type { AppConfig } from './types';
 
 // ── State ─────────────────────────────────────────────────────────
 let currentPage = 'home';
+let ready = false;
+let pendingPage: string | undefined;
 export let appConfig: AppConfig | null = null;
 
 // ── Routing ───────────────────────────────────────────────────────
@@ -77,6 +79,10 @@ function hidePage(panel: HTMLElement, scroll: number, direction: number) {
 }
 
 export function navigateTo(page: string) {
+  if (!ready) {
+    if (Object.prototype.hasOwnProperty.call(PAGES, page)) pendingPage = page;
+    return;
+  }
   if (page === currentPage) return;
 
   const bar = document.querySelector<HTMLElement>('.top-tabs')!;
@@ -141,9 +147,15 @@ function setupNavigation() {
 }
 
 // ── Config ────────────────────────────────────────────────────────
+let configRequest = 0;
+let lastApplied = 0;
 export async function reloadConfig() {
+  const request = ++configRequest;
   try {
-    appConfig = await invoke<AppConfig>('cmd_get_config');
+    const config = await invoke<AppConfig>('cmd_get_config');
+    if (request < lastApplied) return;
+    lastApplied = request;
+    appConfig = config;
     updateAccountDisplay();
   } catch (e) {
     console.error('Config load failed:', e);
@@ -292,44 +304,46 @@ async function openAuthModal() {
 
 // ── Event listeners ───────────────────────────────────────────────
 async function setupEventListeners() {
-  await listen('launch_status', (event) => {
-    const statusEl = document.getElementById('launch-status');
-    if (statusEl) statusEl.textContent = event.payload as string;
-  });
+  await Promise.all([
+    listen('launch_status', (event) => {
+      const statusEl = document.getElementById('launch-status');
+      if (statusEl) statusEl.textContent = event.payload as string;
+    }),
 
-  await listen('download_progress', (event: any) => {
-    const { downloaded, total, file } = event.payload;
-    const ratio = total > 0 ? downloaded / total : 0;
-    const pct = Number.isFinite(ratio) ? Math.round(Math.max(0, Math.min(1, ratio)) * 100) : 0;
-    const fill  = document.getElementById('progress-fill')  as HTMLElement;
-    const label = document.getElementById('progress-label');
-    const pctEl = document.getElementById('progress-pct');
-    if (fill)  fill.style.width  = `${pct}%`;
-    if (label) label.textContent = file;
-    if (pctEl) pctEl.textContent = `${pct}%`;
-  });
+    listen('download_progress', (event: any) => {
+      const { downloaded, total, file } = event.payload;
+      const ratio = total > 0 ? downloaded / total : 0;
+      const pct = Number.isFinite(ratio) ? Math.round(Math.max(0, Math.min(1, ratio)) * 100) : 0;
+      const fill  = document.getElementById('progress-fill')  as HTMLElement;
+      const label = document.getElementById('progress-label');
+      const pctEl = document.getElementById('progress-pct');
+      if (fill)  fill.style.width  = `${pct}%`;
+      if (label) label.textContent = file;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+    }),
 
-  await listen<boolean>('game_exited', async event => {
-    endSession();
-    if (event.payload) showToast('Game session ended', 'info');
-    else showToast('Minecraft exited unexpectedly. Check the instance logs/latest.log file.', 'error');
-    await reloadConfig();
-    if (currentPage === 'home') await renderHomePage();
-  });
+    listen<boolean>('game_exited', async event => {
+      endSession(false);
+      if (event.payload) showToast('Game session ended', 'info');
+      else showToast('Minecraft exited unexpectedly. Check the instance logs/latest.log file.', 'error');
+      await reloadConfig();
+      if (currentPage === 'home') await renderHomePage();
+    }),
 
-  await listen('auth_success', async () => {
-    const overlay = document.getElementById('auth-modal-overlay');
-    overlay?.dispatchEvent(new Event('perch-login-success'));
-    await reloadConfig();
-    if (currentPage === 'settings') refreshAccounts();
-    if (currentPage === 'home' || currentPage === 'cosmetics') await PAGES[currentPage]();
-    showToast('Microsoft Login Successful!', 'success');
-  });
+    listen('auth_success', async () => {
+      const overlay = document.getElementById('auth-modal-overlay');
+      overlay?.dispatchEvent(new Event('perch-login-success'));
+      await reloadConfig();
+      if (currentPage === 'settings') refreshAccounts();
+      if (currentPage === 'home' || currentPage === 'cosmetics') await PAGES[currentPage]();
+      showToast('Microsoft Login Successful!', 'success');
+    }),
 
-  await listen('auth_error', (event) => {
-    const overlay = document.getElementById('auth-modal-overlay');
-    overlay?.dispatchEvent(new CustomEvent('perch-login-error', { detail: event.payload }));
-  });
+    listen('auth_error', (event) => {
+      const overlay = document.getElementById('auth-modal-overlay');
+      overlay?.dispatchEvent(new CustomEvent('perch-login-error', { detail: event.payload }));
+    }),
+  ]);
 }
 
 // ── Bootstrap ─────────────────────────────────────────────────────
@@ -349,10 +363,11 @@ async function init() {
   });
   setupNavigation();
   setupGlassBar();
-  await reloadConfig();
-  await setupEventListeners();
-  if (preferences.start === 'home') await PAGES.home();
-  else navigateTo(preferences.start);
+  await Promise.all([reloadConfig(), setupEventListeners()]);
+  ready = true;
+  const start = pendingPage ?? preferences.start;
+  if (start === 'home') await PAGES.home();
+  else navigateTo(start);
 }
 
 document.addEventListener('DOMContentLoaded', init);

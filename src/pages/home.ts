@@ -14,11 +14,11 @@ let message = '';
 let selected = '';
 try { selected = localStorage.getItem('perch.profile') || ''; } catch { /* session only */ }
 
-export function endSession() {
+export function endSession(render = true) {
   generation++;
   phase = 'idle';
   message = '';
-  renderHomePage();
+  if (render) renderHomePage();
 }
 
 export async function renderHomePage() {

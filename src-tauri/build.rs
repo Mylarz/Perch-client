@@ -32,10 +32,14 @@ fn main() {
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         if let Ok(id) = std::env::var("PERCH_MS_CLIENT_ID") {
             let registered = include_str!("src/auth/mod.rs")
-                .split("const PERCH_APP_ID: &str = \"").nth(1)
-                .and_then(|s| s.split('"').next()).expect("Perch app ID");
-            assert!(id.trim().is_empty() || id.trim().eq_ignore_ascii_case(registered),
-                "Release app ID differs from the registered Perch app ID.");
+                .split("const PERCH_APP_ID: &str = \"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .expect("Perch app ID");
+            assert!(
+                id.trim().is_empty() || id.trim().eq_ignore_ascii_case(registered),
+                "Release app ID differs from the registered Perch app ID."
+            );
         }
     }
     tauri_build::try_build(

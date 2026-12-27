@@ -220,9 +220,6 @@ async fn download_to_file(
         file.sync_all().await?;
         drop(file);
 
-        if tokio::fs::symlink_metadata(dest).await.is_ok() {
-            tokio::fs::remove_file(dest).await?;
-        }
         tokio::fs::rename(&temp_path, dest).await?;
         Ok::<(), anyhow::Error>(())
     };
@@ -250,14 +247,16 @@ async fn cached_file_matches(
     // for every metadata lookup, open and read on the async runtime.
     let path = path.to_owned();
     let hash = expected_hash.to_owned();
-    tokio::task::spawn_blocking(move || verify_cache(&path, &hash, expected_size, max_size)).await?
+    tokio::task::spawn_blocking(move || verify_cache(&path, &hash, expected_size, max_size, None))
+        .await?
 }
 
-fn verify_cache(
+pub(crate) fn verify_cache(
     path: &Path,
     expected_hash: &str,
     expected_size: Option<u64>,
     max_size: u64,
+    sha512: Option<&str>,
 ) -> Result<bool> {
     use std::io::Read;
 
@@ -277,6 +276,7 @@ fn verify_cache(
     let file = std::fs::File::open(path)?;
     let mut reader = file.take(max_size + 1);
     let mut buffer = [0; 65536];
+    let mut strong = sha512.map(|_| sha2::Sha512::new());
     let mut hasher = Sha1::new();
     loop {
         let count = reader.read(&mut buffer)?;
@@ -284,9 +284,17 @@ fn verify_cache(
             break;
         }
         hasher.update(&buffer[..count]);
+        if let Some(h) = &mut strong {
+            h.update(&buffer[..count]);
+        }
     }
     if reader.limit() == 0 || max_size + 1 - reader.limit() != metadata.len() {
         return Ok(false);
+    }
+    if let (Some(h), Some(expected)) = (strong, sha512) {
+        if !hex::encode(h.finalize()).eq_ignore_ascii_case(expected) {
+            return Ok(false);
+        }
     }
     Ok(hex::encode(hasher.finalize()) == expected_hash)
 }
@@ -361,6 +369,24 @@ pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, S
 #[cfg(test)]
 mod download_validation_tests {
     use super::*;
+
+    #[test]
+    fn cached_mod_requires_size_and_both_hashes() {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::write(&path, b"abc").unwrap();
+        let short = hex::encode(Sha1::digest(b"abc"));
+        let strong = hex::encode(sha2::Sha512::digest(b"abc"));
+        let valid = |sha1: &str, sha512: &str, size| {
+            verify_cache(&path, sha1, Some(size), size, Some(sha512)).unwrap()
+        };
+        assert!(valid(&short, &strong, 3));
+        assert!(!valid(&short, "bad", 3));
+        assert!(!valid("bad", &strong, 3));
+        assert!(!valid(&short, &strong, 4));
+        std::fs::write(&path, b"xyz").unwrap();
+        assert!(!valid(&short, &strong, 3));
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[tokio::test]
     async fn cache_without_known_size_still_requires_matching_hash() {

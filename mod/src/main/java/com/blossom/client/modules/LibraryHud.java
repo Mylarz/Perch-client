@@ -145,15 +145,19 @@ final class LibraryHud {
         Arrays.fill(trailX,0);
         Arrays.fill(trailY,0);
     }
-    void tick(Minecraft mc,long now) {
+    void tick(Minecraft mc, long now, boolean visible) {
         if (joined == 0) joined = now;
         if (on(86) || on(98) || on(99) || on(100) || GameGui.screen(mc)!=null) Navigation.update(mc,now);
         if (active.length == 0) { ready = false; return; }
         var p = mc.player;
-        if (on(99) && !GameGui.hidden(mc)) { if (near==null) near=new Navigation.MapTile(2); near.sample(mc); }
-        if (on(100) && !GameGui.hidden(mc)) { if (far==null) far=new Navigation.MapTile(12); far.sample(mc); }
-        if (on(71)) keyboard.sample(mc);
-        if (on(72)) custom.sample(mc);
+        // Preserve session statistics and course state while hidden. Skip
+        // expensive visual-only world queries and key polling until visible.
+        if (visible) {
+            if (on(99)) { if (near == null) near = new Navigation.MapTile(2); near.sample(mc); }
+            if (on(100)) { if (far == null) far = new Navigation.MapTile(12); far.sample(mc); }
+            if (on(71)) keyboard.sample(mc);
+            if (on(72)) custom.sample(mc);
+        }
         if (!needsTicks) { ready=false; return; }
         var world = mc.level.dimension();
         double nx = p.getX(), ny = p.getY(), nz = p.getZ();

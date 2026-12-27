@@ -7,7 +7,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 /** One-way local display values. Never read credentials or load executable content. */
 final class LocalFeeds {
-    private static final Path ROOT=FabricLoader.getInstance().getConfigDir().resolve("perch-feeds");
+    private Path root;
     private CompletableFuture<Map<Integer,String>> pending;
     private Map<Integer,String> current=Map.of();
     private int[] ids=new int[0];
@@ -23,8 +23,9 @@ final class LocalFeeds {
             if(!pending.isDone())return;
             current=pending.getNow(Map.of());
         }
+        if (root == null) root = FabricLoader.getInstance().getConfigDir().resolve("perch-feeds");
         int[] requested=ids;
-        pending=CompletableFuture.supplyAsync(()->read(ROOT,requested)).exceptionally(error->Map.of());
+        pending=CompletableFuture.supplyAsync(()->read(root,requested)).exceptionally(error->Map.of());
     }
     String line(int id){return current.get(id);}
     static Map<Integer,String> read(Path root,int[] requested) {

@@ -213,7 +213,9 @@ pub async fn cmd_get_mod_versions(
     let mut builds: Vec<ModrinthVersion> =
         fetch_api_json(&http, &url, MAX_MODRINTH_RESPONSE_BYTES).await?;
     builds.retain(|v| permitted_build(v, &project_id, &game_version, &loader));
-    let license = project.license.as_ref()
+    let license = project
+        .license
+        .as_ref()
         .and_then(|value| value.get("id"))
         .and_then(serde_json::Value::as_str);
     for build in &mut builds {
@@ -345,6 +347,20 @@ pub async fn cmd_download_mod_file(
 
     // The final path is derived from the verified hash, never from caller input.
     let dest = cache_dir.join(format!("{expected_sha1}.jar"));
+    let cached = dest.clone();
+    let hash = expected_sha1.clone();
+    let strong = file.hashes.sha512.clone();
+    let size = file.size;
+    if tokio::task::spawn_blocking(move || {
+        crate::assets::verify_cache(&cached, &hash, Some(size), size, Some(&strong))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?
+    {
+        let _ = app.emit("mod_download_done", &filename);
+        return Ok(dest.to_string_lossy().into_owned());
+    }
     tracing::info!("[Modrinth] Downloading {} to cache", filename);
     let _ = app.emit("mod_download_start", &filename);
 
@@ -369,9 +385,9 @@ pub async fn cmd_download_mod_file(
     }
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_MOD_DOWNLOAD_BYTES)
+        .is_some_and(|length| length != size)
     {
-        return Err("Mod download exceeds the 200 MiB size limit".to_string());
+        return Err("Mod size differs from its approved release".to_string());
     }
 
     let temp_path = cache_dir.join(format!(".{expected_sha1}.{}.tmp", uuid::Uuid::new_v4()));
@@ -400,10 +416,10 @@ pub async fn cmd_download_mod_file(
         };
 
         total_bytes = total_bytes.saturating_add(chunk.len() as u64);
-        if total_bytes > MAX_MOD_DOWNLOAD_BYTES {
+        if total_bytes > size {
             drop(temp_file);
             let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err("Mod download exceeds the 200 MiB size limit".to_string());
+            return Err("Mod size differs from its approved release".to_string());
         }
 
         hasher.update(&chunk);
@@ -436,13 +452,6 @@ pub async fn cmd_download_mod_file(
         ));
     }
 
-    // Remove an existing cache entry only after the new download has passed
-    // status, size, and hash validation.
-    if tokio::fs::symlink_metadata(&dest).await.is_ok() {
-        tokio::fs::remove_file(&dest)
-            .await
-            .map_err(|error| error.to_string())?;
-    }
     if let Err(error) = tokio::fs::rename(&temp_path, &dest).await {
         let _ = tokio::fs::remove_file(&temp_path).await;
         return Err(error.to_string());

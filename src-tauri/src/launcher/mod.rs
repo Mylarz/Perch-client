@@ -203,7 +203,7 @@ impl GameLauncher {
         let session = SESSION
             .try_lock()
             .map_err(|_| anyhow!("Minecraft is already starting or running"))?;
-        let config = crate::config::load_config(app).await?;
+        let config = crate::config::read_metadata(app).await?;
 
         let instance = config
             .instances
@@ -238,12 +238,14 @@ impl GameLauncher {
             }))
             .build()?;
 
-        let base_account = config
+        let mut base_account = config
             .accounts
             .iter()
             .find(|a| a.uuid == opts.account_uuid)
             .cloned()
             .ok_or_else(|| anyhow!("Account not found: {}", opts.account_uuid))?;
+
+        crate::auth::hydrate_account_credentials(&mut base_account)?;
 
         // Refresh Minecraft access token if expired or within 5 minutes of expiry
         let account = {
@@ -251,7 +253,9 @@ impl GameLauncher {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
-            if base_account.expires_at.saturating_sub(now) < 300 {
+            if base_account.access_token.is_empty()
+                || base_account.expires_at.saturating_sub(now) < 300
+            {
                 let _ = app.emit("launch_status", "Refreshing account token...");
                 let refreshed = crate::auth::AuthManager::refresh_account(&http, &base_account)
                     .await
@@ -293,26 +297,26 @@ impl GameLauncher {
         let version_profile =
             Self::resolve_version_profile(&http, app, &data_dir, &instance).await?;
 
-        // Libraries and the client JAR have independent destinations. Wait for
-        // both branches so failed launches never leave detached file writers.
-        let _ = app.emit("launch_status", "Preparing libraries and Minecraft...");
+        // Drain all three independent writers before releasing the session lock.
+        let _ = app.emit(
+            "launch_status",
+            "Preparing libraries, Minecraft and assets...",
+        );
         let libs_dir = data_dir.join("libraries");
         let versions_dir = data_dir.join("versions");
-        let (libraries, client) = tokio::join!(
-            Self::download_libraries(&http, &libs_dir, &version_profile.libraries),
-            Self::download_client_jar(&http, &versions_dir, &version_profile),
-        );
-        let classpath = libraries?;
-        let client_jar = client?;
-
-        // ── 4. Download & verify assets ──────────────────────────────────────
-        let _ = app.emit("launch_status", "Checking assets...");
         let assets_dir = data_dir.join("assets");
         let asset_index = version_profile
             .asset_index
             .as_ref()
             .ok_or_else(|| anyhow!("No assetIndex found in version profile"))?;
-        Self::ensure_assets(&http, app, &assets_dir, asset_index).await?;
+        let (libraries, client, assets) = tokio::join!(
+            Self::download_libraries(&http, &libs_dir, &version_profile.libraries),
+            Self::download_client_jar(&http, &versions_dir, &version_profile),
+            Self::ensure_assets(&http, app, &assets_dir, asset_index),
+        );
+        let classpath = libraries?;
+        let client_jar = client?;
+        assets?;
 
         // Only install the bundled mod on the Minecraft version it targets.
         let cape_url = config
@@ -442,31 +446,28 @@ impl GameLauncher {
         } else {
             config.settings.discord_app_id.as_str()
         };
-        let discord_handle = if config.settings.discord_rpc {
-            match crate::discord::start_rpc(discord_app_id, instance.version.clone()).await {
-                Ok(h) => {
-                    tracing::info!("[Discord] Rich Presence started");
-                    Some(h)
-                }
-                Err(e) => {
-                    tracing::warn!("[Discord] Failed to start RPC: {}", e);
-                    None
-                }
-            }
-        } else {
-            None
-        };
-
-        // Minecraft writes its own logs. Never forward raw output or account arguments.
+        let discord_id = config
+            .settings
+            .discord_rpc
+            .then(|| discord_app_id.to_owned());
+        let version = instance.version.clone();
         let app_clone = app.clone();
         tokio::spawn(async move {
-            let status = child.wait().await;
+            // Game exit cancels an unfinished handshake, even if Discord stalls.
+            let status = if let Some(id) = discord_id {
+                tokio::select! {
+                    status = child.wait() => status,
+                    result = crate::discord::start_rpc(&id, version) => {
+                        let handle = result.inspect_err(|e| tracing::warn!("Discord RPC: {e}")).ok();
+                        let status = child.wait().await;
+                        if let Some(handle) = handle { handle.stop(); }
+                        status
+                    }
+                }
+            } else {
+                child.wait().await
+            };
             tracing::info!("Game exited: {:?}", status);
-
-            // Stop Discord RPC when game closes
-            if let Some(handle) = discord_handle {
-                handle.stop();
-            }
 
             if opts.close_launcher {
                 if let Some(window) = app_clone.get_webview_window("main") {
@@ -954,7 +955,7 @@ pub async fn cmd_get_versions() -> Result<VersionManifest, String> {
 
 #[tauri::command]
 pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> {
-    let config = crate::config::load_config(&app)
+    let config = crate::config::read_metadata(&app)
         .await
         .map_err(|e| e.to_string())?;
     Ok(config.instances)
@@ -999,7 +1000,11 @@ pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+pub async fn cmd_update_instance(
+    app: AppHandle,
+    instance: Instance,
+    expected: Instance,
+) -> Result<(), String> {
     crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
@@ -1009,6 +1014,9 @@ pub async fn cmd_update_instance(app: AppHandle, instance: Instance) -> Result<(
     let Some(existing) = config.instances.iter_mut().find(|i| i.id == instance.id) else {
         return Err("Instance not found".to_string());
     };
+    if *existing != expected {
+        return Err("Profile changed during save. Reopen it and try again.".into());
+    }
     *existing = instance;
     crate::config::save_config(&app, &config)
         .await
@@ -1164,7 +1172,10 @@ async fn java_major_for_path(path: &str) -> Option<u8> {
 
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        java::background_command(path).arg("-version").output(),
+        java::background_command(path)
+            .kill_on_drop(true)
+            .arg("-version")
+            .output(),
     )
     .await
     .ok()?

@@ -174,9 +174,7 @@ public class BlossomClient implements ClientModInitializer {
             Identifier.fromNamespaceAndPath("blossom", "main"),
             (ctx, delta) -> {
                 Minecraft client = Minecraft.getInstance();
-                if (GameGui.hidden(client) || client.player == null || (HudSignals.on(241) && (client.player.isSpectator() || client.player.isUsingItem() || client.player.isCrouching())) ||
-                    (HudLayout.hideInMenus() && GameGui.screen(client) != null) ||
-                    GameGui.screen(client) instanceof com.blossom.client.gui.HudEditorScreen) {
+                if (Telemetry.hidden(client)) {
                     telemetry.pause();
                     return;
                 }

@@ -61,7 +61,7 @@ pub async fn detect_java() -> Vec<JavaInstall> {
     // Check PATH. A broken or malicious java shim must not hang the launcher.
     for candidate in &["java", "javaw"] {
         let mut probe_command = background_command(candidate);
-        probe_command.arg("-version");
+        probe_command.kill_on_drop(true).arg("-version");
         if let Ok(Ok(output)) =
             tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe_command.output()).await
         {
@@ -99,7 +99,7 @@ pub async fn detect_java() -> Vec<JavaInstall> {
                     let java_exe = entry.path().join("bin").join("java.exe");
                     if java_exe.is_file() {
                         let mut probe_command = background_command(&java_exe);
-                        probe_command.arg("-version");
+                        probe_command.kill_on_drop(true).arg("-version");
                         if let Ok(Ok(output)) =
                             tokio::time::timeout(JAVA_PROBE_TIMEOUT, probe_command.output()).await
                         {
@@ -129,15 +129,18 @@ pub async fn detect_java() -> Vec<JavaInstall> {
 }
 
 pub(crate) fn parse_java_version(text: &str) -> Option<String> {
-    // Parses: java version "21.0.1" or openjdk version "21.0.2"
-    let re = text.lines().next()?;
-    let start = re.find('"')? + 1;
-    let end = re.rfind('"')?;
-    if start < end {
-        Some(re[start..end].to_string())
-    } else {
-        None
-    }
+    text.lines().find_map(|line| {
+        let line = line.trim();
+        let rest = line
+            .strip_prefix("openjdk version ")
+            .or_else(|| line.strip_prefix("java version "))?;
+        let version = rest.strip_prefix('"')?.split_once('"')?.0;
+        version
+            .as_bytes()
+            .first()?
+            .is_ascii_digit()
+            .then(|| version.to_owned())
+    })
 }
 
 async fn which_java(cmd: &str) -> Result<String> {
@@ -146,9 +149,12 @@ async fn which_java(cmd: &str) -> Result<String> {
     #[cfg(not(target_os = "windows"))]
     let mut command = background_command("which");
 
-    let output = tokio::time::timeout(JAVA_PROBE_TIMEOUT, command.arg(cmd).output())
-        .await
-        .map_err(|_| anyhow!("Timed out while locating Java"))??;
+    let output = tokio::time::timeout(
+        JAVA_PROBE_TIMEOUT,
+        command.kill_on_drop(true).arg(cmd).output(),
+    )
+    .await
+    .map_err(|_| anyhow!("Timed out while locating Java"))??;
     if !output.status.success() {
         return Err(anyhow!("Java executable was not found"));
     }
@@ -485,6 +491,19 @@ pub async fn cmd_download_java(app: AppHandle, version: u8) -> Result<String, St
 
 #[cfg(test)]
 mod java_download_validation_tests {
+    #[test]
+    fn version_probe_ignores_environment_warnings() {
+        assert_eq!(
+            parse_java_version("Picked up \"options\"\n\nopenjdk version \"25.0.1\" 2025")
+                .as_deref(),
+            Some("25.0.1")
+        );
+        assert_eq!(
+            parse_java_version("\njava version \"1.8.0_322\"").as_deref(),
+            Some("1.8.0_322")
+        );
+        assert_eq!(parse_java_version("Error \"21\""), None);
+    }
     use super::*;
 
     #[test]

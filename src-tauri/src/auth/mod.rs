@@ -164,24 +164,10 @@ fn read_credential(uuid: &str, kind: &str) -> Result<String> {
     }
 }
 
-pub(crate) fn hydrate_account_credentials(account: &mut AuthAccount) -> Result<bool> {
-    let had_legacy_credentials =
-        !account.access_token.is_empty() || !account.refresh_token.is_empty();
-
-    if had_legacy_credentials {
-        store_account_credentials(account)?;
-        if account.access_token.is_empty() {
-            account.access_token = read_credential(&account.uuid, "access")?;
-        }
-        if account.refresh_token.is_empty() {
-            account.refresh_token = read_credential(&account.uuid, "refresh")?;
-        }
-        return Ok(true);
-    }
-
+pub(crate) fn hydrate_account_credentials(account: &mut AuthAccount) -> Result<()> {
     account.access_token = read_credential(&account.uuid, "access")?;
     account.refresh_token = read_credential(&account.uuid, "refresh")?;
-    Ok(false)
+    Ok(())
 }
 
 pub(crate) fn delete_account_credentials(uuid: &str) -> Result<()> {
@@ -582,7 +568,9 @@ pub async fn cmd_cancel_auth() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn cmd_get_accounts(app: AppHandle) -> Result<Vec<AuthAccountSummary>, String> {
-    let config = config::load_config(&app).await.map_err(|e| e.to_string())?;
+    let config = config::read_metadata(&app)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(config
         .accounts
         .iter()
@@ -613,12 +601,14 @@ pub async fn cmd_refresh_account(
     let account = {
         let _guard = config::acquire_config_lock().await;
         let stored = config::load_config(&app).await.map_err(|e| e.to_string())?;
-        stored
+        let mut selected = stored
             .accounts
             .iter()
             .find(|account| account.uuid == uuid)
             .cloned()
-            .ok_or("Account not found")?
+            .ok_or("Account not found")?;
+        hydrate_account_credentials(&mut selected).map_err(|e| e.to_string())?;
+        selected
     };
 
     let http = Client::builder()

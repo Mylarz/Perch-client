@@ -106,7 +106,7 @@ async fn keep_alive_windows(
     // Keep frame reads in their own task. Cancelling read_exact midway through a
     // frame would desynchronize the byte stream, so the writer loop never cancels it.
     let (frame_tx, mut frame_rx) = mpsc::channel(16);
-    tokio::spawn(async move {
+    let reader_task = tokio::spawn(async move {
         let mut reader = reader;
         loop {
             match recv_frame(&mut reader).await {
@@ -163,6 +163,7 @@ async fn keep_alive_windows(
             }
         }
     }
+    reader_task.abort();
 }
 
 // Non-Windows stub (macOS / Linux use Unix sockets — implement if needed)
@@ -189,8 +190,11 @@ async fn send_frame(
     frame.extend_from_slice(&op.to_le_bytes());
     frame.extend_from_slice(&len.to_le_bytes());
     frame.extend_from_slice(bytes);
-    writer.write_all(&frame).await?;
-    writer.flush().await?;
+    tokio::time::timeout(DISCORD_IO_TIMEOUT, async {
+        writer.write_all(&frame).await?;
+        writer.flush().await
+    })
+    .await??;
     Ok(())
 }
 
@@ -211,7 +215,6 @@ async fn recv_frame(reader: &mut (impl AsyncReadExt + Unpin)) -> Result<(u32, se
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body).await?;
     let value: serde_json::Value = serde_json::from_slice(&body)?;
-    tracing::debug!("[Discord] recv op={} payload={}", op, &value);
     Ok((op, value))
 }
 

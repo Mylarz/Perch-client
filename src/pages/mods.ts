@@ -279,7 +279,7 @@ async function saveBlossomMods() {
   }
 
   try {
-    await invoke('cmd_update_instance', { instance: { ...inst, mods, keybinds } });
+    await invoke('cmd_update_instance', { instance: { ...inst, mods, keybinds }, expected: inst });
     await reloadConfig();
     showToast('Saved', 'success');
   } catch (e: any) { showToast('Save failed: ' + e, 'error'); }
@@ -379,7 +379,7 @@ function renderBrowseTab(inst: Instance) {
   let timer: ReturnType<typeof setTimeout>;
   async function search(offset = 0) {
     clearTimeout(timer);
-    if (!panel.isConnected) return;
+    if (!panel.closest('.page.active') || !panel.isConnected) return;
     const generation = ++searchGeneration;
     searchQuery = input.value.trim();
     if (!offset) list.replaceChildren();
@@ -389,19 +389,24 @@ function renderBrowseTab(inst: Instance) {
       const result = await invoke<{ hits: Hit[]; total_hits: number }>('cmd_search_modrinth', {
         query: searchQuery, gameVersion: inst.version, loader: inst.loader.toLowerCase(), offset, category, ordering,
       });
-      if (generation !== searchGeneration || !panel.isConnected) return;
-      result.hits.forEach(hit => list.append(buildRow(hit, inst)));
+      if (generation !== searchGeneration || !panel.isConnected || !panel.closest('.page.active')) return;
+      const current = appConfig?.instances.find(p => p.id === inst.id);
+      if (!current || current.loader !== inst.loader || current.version !== inst.version)
+        throw new Error('Profile changed. Reopen Mods.');
+      const installed = installedProjects(current);
+      list.append(...result.hits.map(hit => buildRow(hit, current, installed)));
       const next = offset + result.hits.length;
       status.textContent = result.total_hits ? result.total_hits.toLocaleString() + ' matches' : 'No matches. Try another category or search.';
       if (next < result.total_hits && result.hits.length) end.append(action('Load more', () => search(next)));
     } catch (e) {
-      if (generation !== searchGeneration || !panel.isConnected) return;
+      if (generation !== searchGeneration || !panel.isConnected || !panel.closest('.page.active')) return;
       status.textContent = 'Modrinth search failed. ' + String(e);
       end.append(action('Retry', () => search(offset)));
     }
   }
   input.oninput = () => {
     ++searchGeneration;
+    end.replaceChildren();
     clearTimeout(timer);
     timer = setTimeout(() => search(), 280);
   };
@@ -411,7 +416,17 @@ function renderBrowseTab(inst: Instance) {
   search();
 }
 
-function buildRow(hit: Hit, inst: Instance) {
+// Scope the index to a single render so a completed install is visible on the next page.
+function installedProjects(inst: Instance) {
+  const projects = new Map<string, string>();
+  for (const path of inst.custom_mods) {
+    const item = receipt(path);
+    if (item && !projects.has(item.project)) projects.set(item.project, path);
+  }
+  return projects;
+}
+
+function buildRow(hit: Hit, inst: Instance, installed: ReadonlyMap<string, string>) {
   if (hit.project_id === HOTWIRE) return hotwireCard(inst);
   const row = document.createElement('article');
   row.className = 'listing-row';
@@ -453,7 +468,7 @@ function buildRow(hit: Hit, inst: Instance) {
       showToast(String(e), 'error');
     }
   });
-  if (inst.custom_mods.some(path => receipt(path)?.project === hit.project_id)) {
+  if (installed.has(hit.project_id)) {
     get.disabled = true;
     get.textContent = 'Installed';
     get.title = 'Change versions in Edit Instance';
@@ -482,7 +497,7 @@ function mutateMods(inst: Instance, change: (paths: string[], current: Instance)
       else disabled.add(toggle);
     }
     receipts?.forEach((_, path) => disabled.delete(path));
-    await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths, disabled_mods: [...disabled]}});
+    await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths, disabled_mods: [...disabled]}, expected: fresh});
     remember(receipts);
     await reloadConfig();
   });
@@ -609,13 +624,32 @@ async function installPlan(inst: Instance, plan: Plan, review: boolean) {
 
 async function downloadPlan(inst: Instance, plan: Plan) {
   if (plan.has(HOTWIRE)) throw new Error('Hotwire is installed manually from Modrinth.');
-  const results = new Map<string, Receipt>();
-  for (const [id, version] of plan) {
-    const file = primary(version);
-    const path = await downloadFile(inst, file, id, version.id);
-    results.set(path, {license:version.project_license, project:id, version:version.id, filename:file.filename, published:version.date_published});
+  const entries = [...plan];
+  const saved = new Array<[string, Receipt]>(entries.length);
+  const paths = new Set<string>();
+  let next = 0;
+  let failure: { error: unknown } | undefined;
+
+  // Stop admitting new files after a failure, then drain in-flight writes before retry.
+  async function worker() {
+    while (!failure && next < entries.length) {
+      const index = next++;
+      const [id, version] = entries[index];
+      try {
+        const file = primary(version);
+        const path = await downloadFile(inst, file, id, version.id);
+        if (paths.has(path)) throw new Error('Two projects resolved to the same mod file.');
+        paths.add(path);
+        saved[index] = [path, { license: version.project_license, project: id, version: version.id,
+          filename: file.filename, published: version.date_published }];
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
   }
-  return results;
+  await Promise.all(Array.from({ length: Math.min(3, entries.length) }, worker));
+  if (failure) throw failure.error;
+  return new Map(saved);
 }
 
 async function downloadFile(inst: Instance, file: Build['files'][number], projectId: string, versionId: string) {
@@ -641,6 +675,16 @@ export function modVersionEditor(inst: Instance, footer: Element) {
   summary.style.cursor = 'pointer';
   section.append(summary);
   const changes: Plan = new Map();
+  section.ontoggle = () => {
+    if (!section.open) return;
+    section.ontoggle = null;
+    populateVersionRows(inst, section, changes);
+  };
+  footer.before(section);
+  return { section, changes };
+}
+
+function populateVersionRows(inst: Instance, section: HTMLElement, changes: Plan) {
   for (const path of inst.custom_mods) {
     const item = receipt(path);
     const line = document.createElement('div');
@@ -683,8 +727,6 @@ export function modVersionEditor(inst: Instance, footer: Element) {
     load.className = 'btn btn-secondary';
     line.append(load);
   }
-  footer.before(section);
-  return { section, changes };
 }
 
 export async function saveModVersions(inst: Instance, changes: Plan, original: Instance = inst) {
@@ -711,7 +753,7 @@ export async function saveModVersions(inst: Instance, changes: Plan, original: I
   const latest = config.instances.find(p => p.id === inst.id);
   if (!latest || JSON.stringify(latest) !== JSON.stringify(original))
     throw new Error('Profile changed during download. Reopen the editor.');
-  await invoke('cmd_update_instance', {instance: {...inst, custom_mods, disabled_mods}});
+  await invoke('cmd_update_instance', {instance: {...inst, custom_mods, disabled_mods}, expected: latest});
   remember(results);
   return true;
 }
@@ -738,7 +780,8 @@ function renderInstalledTab(inst: Instance) {
     name.textContent = path.split(/[\\/]/).pop() ?? path;
     name.title = path;
     const disabled = inst.disabled_mods?.includes(path);
-    if (receipt(path)?.project === 'AANobbMI' && hasHud(inst.loader, inst.version)) {
+    const metadata = receipt(path);
+    if (metadata?.project === 'AANobbMI' && hasHud(inst.loader, inst.version)) {
       name.textContent += disabled ? ' · Companion off' : ' · Perch companion linked';
     }
     const toggle = action(disabled ? 'Enable' : 'Disable', async () => {
@@ -755,7 +798,6 @@ function renderInstalledTab(inst: Instance) {
         if (panel.isConnected) renderModsPage();
       } catch (e) { showToast(String(e), 'error'); }
     }));
-    const metadata = receipt(path);
     const terms = document.createElement('small');
     terms.textContent = metadata ? 'License · ' + licenseLabel(metadata.license) : 'Local file · Check author terms';
     name.append(terms);
@@ -820,12 +862,13 @@ function renderPerformance(inst: Instance) {
   header.textContent = 'Choose optional Modrinth mods for ' + inst.name + ' · Fabric ' + inst.version +
     '. Review the compatible releases before installing. Changes apply on the next launch.';
   panel.append(header);
+  const projects = installedProjects(inst);
   const checks = performanceMods.map(mod => {
     const row = document.createElement('label');
     const check = document.createElement('input');
     check.type = 'checkbox';
     check.value = mod.id;
-    const installed = inst.custom_mods.find(path => receipt(path)?.project === mod.id);
+    const installed = projects.get(mod.id);
     check.checked = mod.recommended && !installed;
     const name = document.createElement('strong');
     name.textContent = mod.name;

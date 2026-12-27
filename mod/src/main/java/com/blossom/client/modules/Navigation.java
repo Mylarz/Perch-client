@@ -119,44 +119,50 @@ public final class Navigation {
 
     /** North-up surface sampler. Only query loaded columns. Never scan an entire region per frame. */
     static final class MapTile {
-        private static final int SIDE=24;
-        private final int[] pixels=new int[SIDE*SIDE];
+        private static final int SIDE = MapSurface.SIDE;
+        private final MapSurface surface = new MapSurface();
+        private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         private final int scale;
-        private int centerX,centerZ,next;
+        private int centerX, centerZ, next;
         private Object dimension;
-        MapTile(int scale){ this.scale=scale; }
+
+        MapTile(int scale) { this.scale = scale; }
+
         void sample(Minecraft mc) {
-            int x=Math.floorDiv(mc.player.getBlockX(),scale), z=Math.floorDiv(mc.player.getBlockZ(),scale);
-            if (dimension!=mc.level.dimension() || Math.abs(x-centerX)>=4 || Math.abs(z-centerZ)>=4) {
-                int dx=x-centerX, dz=z-centerZ;
-                if(dimension!=mc.level.dimension() || Math.abs(dx)>=SIDE || Math.abs(dz)>=SIDE) Arrays.fill(pixels,0);
-                else {
-                    int[] old=pixels.clone();
-                    for(int i=0;i<pixels.length;i++){
-                        int a=i%SIDE+dx,b=i/SIDE+dz;
-                        pixels[i]=a<0||b<0||a>=SIDE||b>=SIDE ? 0 : old[a+b*SIDE];
-                    }
+            int x = Math.floorDiv(mc.player.getBlockX(), scale);
+            int z = Math.floorDiv(mc.player.getBlockZ(), scale);
+            int dx = x - centerX, dz = z - centerZ;
+            if (dimension != mc.level.dimension() || Math.abs(dx) >= 4 || Math.abs(dz) >= 4) {
+                if (dimension != mc.level.dimension()) surface.clear();
+                else surface.shift(dx, dz);
+                dimension = mc.level.dimension();
+                centerX = x;
+                centerZ = z;
+            }
+            int budget = HudLayout.eco() ? 8 : 16;
+            for (int i = 0; i < budget; i++) {
+                int k = next;
+                next = (next + 73) % MapSurface.CELLS;
+                int a = (centerX + k % SIDE - SIDE / 2) * scale;
+                int b = (centerZ + k / SIDE - SIDE / 2) * scale;
+                if (!mc.level.hasChunkAt(pos.set(a, 0, b))) continue;
+                int h = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, a, b) - 1;
+                if (h < mc.level.getMinY()) {
+                    surface.set(k, 0);
+                    continue;
                 }
-                dimension=mc.level.dimension(); centerX=x; centerZ=z;
+                pos.set(a, h, b);
+                surface.set(k, 0xff000000 | mc.level.getBlockState(pos).getMapColor(mc.level, pos).col);
             }
-            for(int i=0;i<(HudLayout.eco()?8:16);i++) {
-                int k=next; next=(next+73)%pixels.length;
-                int a=(centerX+k%SIDE-SIDE/2)*scale, b=(centerZ+k/SIDE-SIDE/2)*scale;
-                if(!mc.level.hasChunkAt(new BlockPos(a,0,b))) continue;
-                int h=mc.level.getHeight(Heightmap.Types.WORLD_SURFACE,a,b)-1;
-                if(h<mc.level.getMinY()){pixels[k]=0;continue;}
-                var pos=new BlockPos(a,h,b);
-                pixels[k]=0xff000000|mc.level.getBlockState(pos).getMapColor(mc.level,pos).col;
-            }
+            surface.prepare();
         }
-        void draw(GuiGraphicsExtractor g,int x,int y) {
-            if (HudLayout.background()!=0) StudioPaint.card(g,x,y,80,80,HudLayout.background());
-            for(int i=0;i<pixels.length;) {
-                int color=pixels[i],end=i+1;
-                while(end%SIDE!=0 && pixels[end]==color)end++;
-                int a=x+4+i%SIDE*3,b=y+4+i/SIDE*3;
-                if(color!=0)g.fill(a,b,a+(end-i)*3,b+3,color);
-                i=end;
+
+        void draw(GuiGraphicsExtractor g, int x, int y) {
+            int background = HudLayout.background();
+            if (background != 0) StudioPaint.card(g, x, y, 80, 80, background);
+            for (int i = 0; i < surface.count(); i++) {
+                g.fill(x + 4 + surface.left(i), y + 4 + surface.top(i),
+                    x + 4 + surface.right(i), y + 4 + surface.bottom(i), surface.color(i));
             }
             if(here!=null){
                 int a=x+41+(Math.floorDiv(here.x,scale)-centerX)*3;

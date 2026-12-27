@@ -1,15 +1,14 @@
 package com.blossom.client.gui;
 
 import java.util.ArrayDeque;
-import java.util.Properties;
 import static com.blossom.client.HudLayout.*;
 
 // Created with the editor and discarded on exit. No gameplay callbacks.
 final class Studio {
     final boolean[] chosen = new boolean[COUNT];
     final int[] sx = new int[COUNT], sy = new int[COUNT];
-    private final ArrayDeque<Properties> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
-    private Properties before;
+    private final ArrayDeque<EditState> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
+    private EditState before, spare;
     private int minX, maxX, minY, maxY;
     int guideX = -1, guideY = -1;
     boolean magnets = true, prevent;
@@ -35,20 +34,34 @@ final class Studio {
         return false;
     }
 
-    void start() { before = snapshot(); }
+    private EditState captureState() {
+        EditState state = spare == null ? new EditState() : spare;
+        spare = null;
+        state.capture();
+        return state;
+    }
+
+    void start() { before = captureState(); }
+
     void commit() {
-        if (before != null && !before.equals(snapshot())) {
-            if (undo.size() == 32) undo.removeFirst();
+        if (before == null) return;
+        if (before.matches()) {
+            spare = before;
+        } else {
+            if (undo.size() == 32) spare = undo.removeFirst();
+            else spare = redo.pollLast();
             undo.addLast(before);
             redo.clear();
         }
         before = null;
     }
+
     void history(boolean forward) {
         var from = forward ? redo : undo;
         if (from.isEmpty()) return;
-        (forward ? undo : redo).addLast(snapshot());
-        restore(from.removeLast());
+        (forward ? undo : redo).addLast(captureState());
+        spare = from.removeLast();
+        spare.apply();
     }
 
     void connect() {

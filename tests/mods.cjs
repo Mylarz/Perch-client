@@ -98,6 +98,40 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await assert.rejects(ctx.installPlan(stale,replacement,false),/Mod state changed/)
  assert.equal(JSON.stringify(profiles),before)
  console.log('Version-only conflicts and mod state changes during install passed')
+ const originalInvoke=ctx.invoke
+ const batch=new Map(Array.from({length:7},(_,i)=>['id'+i,build('file'+i)]))
+ const turn=()=>new Promise(resolve=>setImmediate(resolve))
+ const inFlight=[]
+ ctx.invoke=(cmd,args)=>new Promise((resolve,reject)=>inFlight.push({resolve,reject}))
+ const downloadBatch=ctx.downloadPlan(b,batch)
+ assert.equal(inFlight.length,3)
+ inFlight[2].resolve('file2')
+ await turn()
+ assert.equal(inFlight.length,4)
+ for(const i of [1,0,3,4,5,6]){inFlight[i].resolve('file'+i);await turn()}
+ assert.deepEqual([...(await downloadBatch).keys()],Array.from({length:7},(_,i)=>'file'+i))
+ inFlight.length=0
+ let finished=false
+ const draining=assert.rejects(ctx.downloadPlan(b,batch),/offline/).then(()=>{finished=true})
+ inFlight[0].reject(Error('offline'))
+ await turn()
+ assert.equal(finished,false)
+ inFlight[1].resolve('one')
+ inFlight[2].resolve('two')
+ await draining
+ assert.equal(inFlight.length,3)
+ ctx.invoke=async()=> 'duplicate.jar'
+ await assert.rejects(ctx.downloadPlan(b,batch),/same mod file/)
+ ctx.invoke=originalInvoke
+ assert.equal((await ctx.downloadPlan(b,batch)).size,7)
+ let reads=0
+ const get=localStorage.getItem
+ localStorage.getItem=k=>{reads++;return get(k)}
+ const indexed=ctx.installedProjects({...b,custom_mods:Array.from({length:128},(_,i)=>'mod'+i)})
+ for(let i=0;i<20;i++) indexed.has('id'+i)
+ assert.equal(reads,128)
+ localStorage.getItem=get
+ console.log('Bounded downloads, ordering, draining, duplicate paths, retries and receipt indexing passed')
  profiles[0].version='1.21.4'
  await assert.rejects(installFile(a,f('old')),/Profile changed/)
  console.log('Profile routing, concurrent changes, retry, metadata and stale version checks passed')

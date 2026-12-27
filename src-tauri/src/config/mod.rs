@@ -46,7 +46,7 @@ pub enum AppConfigUpdate {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Instance {
     pub id: String,
     pub name: String,
@@ -92,7 +92,7 @@ pub enum LoaderType {
     Vanilla,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ModConfig {
     pub free_camera: bool,
     pub cps_counter: bool,
@@ -117,7 +117,7 @@ impl Default for ModConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct KeybindConfig {
     pub menu: String,
@@ -421,6 +421,13 @@ pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+// Readers also take the lock because legacy credential migration rewrites config.
+pub async fn read_metadata(app: &AppHandle) -> Result<AppConfig> {
+    let _guard = acquire_config_lock().await;
+    load_config(app).await
+}
+
+/// Caller holds the config lock. Only launch and token refresh need credential reads.
 pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
     let path = config_path(app)?;
     if !path.exists() {
@@ -431,12 +438,16 @@ pub async fn load_config(app: &AppHandle) -> Result<AppConfig> {
 
     // Move legacy plaintext credentials into the OS store before removing them
     // from config.json. If the credential store fails, the original file stays intact.
-    let mut migrated_legacy_credentials = false;
-    for account in &mut config.accounts {
-        migrated_legacy_credentials |= crate::auth::hydrate_account_credentials(account)?;
-    }
-    if migrated_legacy_credentials {
+    if config
+        .accounts
+        .iter()
+        .any(|a| !a.access_token.is_empty() || !a.refresh_token.is_empty())
+    {
         save_config(app, &config).await?;
+        for account in &mut config.accounts {
+            account.access_token.clear();
+            account.refresh_token.clear();
+        }
     }
 
     Ok(config)
@@ -481,7 +492,7 @@ pub async fn save_config(app: &AppHandle, config: &AppConfig) -> Result<()> {
 
 #[tauri::command]
 pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String> {
-    let config = load_config(&app).await.map_err(|e| e.to_string())?;
+    let config = read_metadata(&app).await.map_err(|e| e.to_string())?;
     Ok(FrontendAppConfig {
         accounts: config
             .accounts
@@ -508,7 +519,7 @@ pub async fn cmd_save_config(app: AppHandle, config: AppConfigUpdate) -> Result<
 
 #[tauri::command]
 pub async fn cmd_get_mod_config(app: AppHandle, instance_id: String) -> Result<ModConfig, String> {
-    let config = load_config(&app).await.map_err(|e| e.to_string())?;
+    let config = read_metadata(&app).await.map_err(|e| e.to_string())?;
     config
         .instances
         .iter()

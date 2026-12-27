@@ -17,7 +17,8 @@ const context = vm.createContext({
 vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + source), context)
 
 async function checkProfiles() {
-  const merged = await context.mergeProfileEdits(original, edited)
+  const { instance: merged, expected } = await context.mergeProfileEdits(original, edited)
+  assert.deepEqual(expected, instances[0])
   assert.equal(merged.name, 'After')
   assert.deepEqual(merged.custom_mods, ['new.jar'])
   assert.deepEqual(merged.disabled_mods, ['new.jar'])
