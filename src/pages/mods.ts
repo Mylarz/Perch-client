@@ -1,5 +1,5 @@
 import { compareRuns } from '../benchmarks';
-import { presets, targets, backends, suggestedPreset, readPerformance, hasHud, hudRequirement } from '../hud';
+import { presets, targets, backends, heapGuide, suggestedPreset, readPerformance, hasHud, hudRequirement } from '../hud';
 // Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
@@ -478,6 +478,20 @@ function buildRow(hit: Hit, inst: Instance, installed: ReadonlyMap<string, strin
   return row;
 }
 
+function rollbackKey(inst:Instance, project:string) {
+  return 'perch.rollback.'+inst.id+'.'+inst.version+'.'+project;
+}
+
+function rememberVersions(inst:Instance, results:Map<string,Receipt>) {
+  const versions = new Map([...results.values()].map(item=>[item.project,item.version]));
+  for (const path of inst.custom_mods) {
+    const old = receipt(path);
+    if (!old || !versions.has(old.project) || versions.get(old.project)===old.version) continue;
+    try { localStorage.setItem(rollbackKey(inst,old.project),old.version); }
+    catch { showToast('Previous mod version unavailable.', 'info'); }
+  }
+}
+
 function remember(receipts?: Map<string, Receipt>) {
   receipts?.forEach((item, path) => {
     try { localStorage.setItem('perch.mod.' + path, JSON.stringify(item)); }
@@ -499,6 +513,7 @@ function mutateMods(inst: Instance, change: (paths: string[], current: Instance)
     }
     receipts?.forEach((_, path) => disabled.delete(path));
     await invoke('cmd_update_instance', {instance: {...fresh, custom_mods: paths, disabled_mods: [...disabled]}, expected: fresh});
+    if (receipts) rememberVersions(fresh,receipts);
     remember(receipts);
     await reloadConfig();
   });
@@ -757,8 +772,24 @@ export async function saveModVersions(inst: Instance, changes: Plan, original: I
   if (!latest || JSON.stringify(latest) !== JSON.stringify(original))
     throw new Error('Profile changed during download. Reopen the editor.');
   await invoke('cmd_update_instance', {instance: {...inst, custom_mods, disabled_mods}, expected: latest});
+  rememberVersions(original,results);
   remember(results);
   return true;
+}
+
+async function availableUpdates(inst:Instance) {
+  const updates:Plan = new Map();
+  const items = inst.custom_mods.filter(path=>!inst.disabled_mods?.includes(path)).map(receipt)
+    .filter((item):item is Receipt => !!item && item.project!==HOTWIRE);
+  for (let i=0;i<items.length;i+=3) {
+    const batch = items.slice(i,i+3);
+    const builds = await Promise.all(batch.map(item=>compatible(inst,item.project)));
+    batch.forEach((item,j)=>{
+      const newer = builds[j].find(b=>b.version_type==='release' && Date.parse(b.date_published)>Date.parse(item.published));
+      if (newer) updates.set(item.project,newer);
+    });
+  }
+  return updates;
 }
 
 function renderInstalledTab(inst: Instance) {
@@ -774,7 +805,21 @@ function renderInstalledTab(inst: Instance) {
       if (panel.isConnected) renderModsPage();
     } catch (e) { showToast(String(e), 'error'); }
   }));
-  if (inst.loader === 'Fabric') panel.append(hotwireCard(inst));
+  if (inst.loader === 'Fabric') {
+    panel.append(hotwireCard(inst));
+    const all = action('Check all updates',async () => {
+      all.disabled = true;
+      try {
+        const changes=await availableUpdates(inst);
+        if (!panel.isConnected) return;
+        if (!changes.size) { showToast('No updates for enabled managed mods.', 'info'); return; }
+        if (!confirm('Update in '+inst.name+'?\n'+[...changes.values()].map(v=>primary(v).filename).join('\n'))) return;
+        if (await saveModVersions(inst,changes)) { await reloadConfig(); renderModsPage(); }
+      } catch (e) { showToast(String(e),'error'); }
+      finally { all.disabled=false; }
+    });
+    panel.firstElementChild!.append(all);
+  }
   for (const path of inst.custom_mods ?? []) {
     const row = document.createElement('div');
     row.className = 'listing-row';
@@ -817,6 +862,24 @@ function renderInstalledTab(inst: Instance) {
         finally { update.disabled = false; }
       });
       row.append(update);
+      let previous:string|null=null;
+      try { previous=localStorage.getItem(rollbackKey(inst,metadata.project)); } catch {}
+      if (previous && previous!==metadata.version) {
+        const undo=action('Roll back',async ()=>{
+          undo.disabled=true;
+          try {
+            const prior=(await compatible(inst,metadata.project)).find(b=>b.id===previous);
+            if (!prior) throw Error('Previous version is no longer available for this profile.');
+            if (!panel.isConnected || !confirm('Restore '+primary(prior).filename+' in '+inst.name+'?')) return;
+            if (await saveModVersions(inst,new Map([[metadata.project,prior]]))) {
+              await reloadConfig();
+              renderModsPage();
+            }
+          } catch (e) { showToast(String(e),'error'); }
+          finally { undo.disabled=false; }
+        });
+        row.append(undo);
+      }
     }
     panel.append(row);
   }
@@ -824,6 +887,13 @@ function renderInstalledTab(inst: Instance) {
 }
 
 const performanceMods = [
+  { id: 'g96Z4WVZ', name: 'BadOptimizations', purpose: 'Client update and rendering optimizations', recommended: false },
+  { id: 'PtjYWJkn', name: 'Sodium Extra', purpose: 'Additional Sodium graphics controls', recommended: false },
+  { id: 'x1hIzbuY', name: 'FastQuit', purpose: 'Background world saving. Wait before closing Minecraft.', recommended: false },
+  { id: 'DynYZEae', name: 'Exordium', purpose: 'Reduced GUI updates. Check HUD responsiveness.', recommended: false },
+  { id: 'RSeLon5O', name: 'Particle Core', purpose: 'Particle processing. Test with adaptive target off first.', recommended: false },
+  { id: 'l6YH9Als', name: 'spark', purpose: 'Optional profiler for diagnostics', recommended: false },
+
   { id: 'AANobbMI', name: 'Sodium', purpose: 'Chunk rendering', recommended: true },
   { id: 'gvQqBUqZ', name: 'Lithium', purpose: 'Game logic and integrated server ticks', recommended: true },
   { id: 'uXXizFIs', name: 'FerriteCore', purpose: 'Memory use', recommended: true },
@@ -889,11 +959,20 @@ function renderTuning(panel: HTMLElement, inst: Instance) {
     fields.append(label);
     return select;
   }
-  const preset = picker('Graphics',presets,['Custom','Maximum FPS','Competitive','Balanced','Quality'],saved.preset);
+  const preset = picker('Graphics',presets,['Custom','Maximum FPS','Competitive','Balanced','Quality','Survival','Exploration','Megabase','Creative','Shaders','Laptop','Low-End'],saved.preset);
   const target = picker('Adaptive target',targets,targets.map(v => v ? v + ' FPS' : 'Off · no target'),saved.target);
-  const backend = inst.version === '26.2'
+  const backend = ['26.2','26.3','26.4','26.4.1'].includes(inst.version)
     ? picker('Graphics API',backends,['Game default','OpenGL','Vulkan'],saved.backend) : undefined;
+  const jfr = picker('F8 diagnostics', ['off','on'], ['CSV only','CSV + local JFR'], saved.jfr ? 'on' : 'off');
   const descriptions: Record<string,string> = {
+    'survival':'14 chunks · 8 simulation · 100% entity distance · shadows on.',
+    'exploration':'18 chunks · 5 simulation · 75% entity distance · shadows off.',
+    'megabase':'10 chunks · 6 simulation · 75% entity distance · shadows off.',
+    'creative':'20 chunks · 6 simulation · 100% entity distance · shadows on.',
+    'shaders':'10 chunks · 6 simulation · 100% entity distance · shadows off.',
+    'laptop':'8 chunks · 5 simulation · 75% entity distance · shadows off.',
+    'low-end':'4 chunks · 5 simulation · 50% entity distance · shadows off.',
+
     custom:'Keep current Minecraft video settings.',
     maximum:'6 chunks · 5 simulation · 50% entity distance · minimal particles · shadows and clouds off · no blend.',
     competitive:'8 chunks · 5 simulation · 75% entity distance · minimal particles · shadows and clouds off · no blend.',
@@ -912,21 +991,34 @@ function renderTuning(panel: HTMLElement, inst: Instance) {
       const ram = await invoke<number>('cmd_get_system_ram');
       preset.value = suggestedPreset(ram, navigator.hardwareConcurrency || 4);
       describe();
-      info.textContent += ' Based on RAM and CPU threads. Save to apply.';
+      info.textContent += ' Based on RAM and CPU threads. Suggested heap ' + heapGuide(ram) + '. Memory stays unchanged.';
     } catch { showToast('Hardware details unavailable.', 'error'); }
   });
   const save = action('Save frame settings', () => {
     try {
       localStorage.setItem('perch.performance.' + inst.id, JSON.stringify({
-        preset:preset.value, target:Number(target.value), backend:backend?.value ?? 'default'
+        jfr:jfr.value === 'on', preset:preset.value, target:Number(target.value), backend:backend?.value ?? 'default'
       }));
       showToast('Saved for the next launch of ' + inst.name, 'success');
     } catch { showToast('Unable to save frame settings.', 'error'); }
   });
   save.classList.add('download');
-  card.querySelector('.tuning-actions')!.append(suggest,save);
+  const restore = action('Last successful settings', () => {
+    try {
+      const last = JSON.parse(localStorage.getItem('perch.exits.'+inst.id+'.'+inst.version+'.good') || 'null');
+      if (!last || !presets.includes(last.preset) || !targets.includes(last.target) || !backends.includes(last.backend))
+        throw new Error();
+      preset.value=last.preset;
+      target.value=String(last.target);
+      jfr.value=last.jfr===true?'on':'off';
+      if (backend) backend.value=last.backend;
+      describe();
+      info.textContent += ' Review these settings and save to restore.';
+    } catch { showToast('No successful session recorded for this game version.', 'info'); }
+  });
+  card.querySelector('.tuning-actions')!.append(suggest,restore,save);
   const help = document.createElement('p');
-  help.textContent = 'The target adjusts effects and HUD refresh without limiting FPS. Press F8 in a world for a 15s warmup and 60s test. Results go to perch-benchmarks in the game folder.';
+  help.textContent = 'The target adjusts effects and HUD refresh without limiting FPS. Press F8 in a world for a 15s warmup and 60s test. Results go to perch-benchmarks in the game folder. Optional JFR traces include local paths and JVM details. Keep traces private.';
   card.append(help);
   panel.append(card);
 }

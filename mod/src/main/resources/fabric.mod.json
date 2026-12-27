@@ -24,7 +24,7 @@
     "blossom.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.19.3",
+    "fabricloader": ">=${loader}",
     "minecraft": "${minecraft}",
     "java": ">=${javaMajor}",
     "fabric-api": "*"

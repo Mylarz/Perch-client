@@ -4,8 +4,13 @@ Open work for the 1.0.5 development branch. Remove an item once its scope is com
 
 ## Release checks
 
+- [ ] Verify device-code copy before browser focus in Windows WebView2 with clipboard access allowed and denied. Test cancel and retry with a real Microsoft account.
+- [ ] Verify WebView2 suspension and tray restore while playing. Test two early exits, recovery, restoration of the last successful profile and managed mod rollback.
+- [ ] Check 26.3 and 26.4 SDL key mappings, mouse buttons and custom layouts in game. Check texture reload, capes, the map and HUD extraction on 26.4 and 26.4.1 using Fabric Loader 0.20.0 or newer.
+- [ ] Measure startup, chunk events, GPU time and heap across multiple sessions. Verify new optional mods individually before recommending combinations.
+
 - [ ] Verify F8 timing and CSVs against an independent recorder on Windows. Capture three matched runs in each of seven scenes for Vanilla, Fabric with Sodium, three Perch configurations, Lunar, Badlion and Fabulously Optimized.
-- [ ] Test Vulkan fallback on 26.2 with supported drivers, shaders and resource packs. Verify adaptive capes, ambient particles, HUD model quality and recovery on every Fabric target.
+- [ ] Test Vulkan fallback on 26.2 through 26.4.1 with supported drivers, shaders and resource packs. Verify adaptive capes, ambient particles, HUD model quality and recovery on every Fabric target.
 - [ ] Profile name tags and armor stands in crowded scenes before adding renderer changes. Track retained heap across repeated world switches and investigate sustained growth.
 
 - [ ] Measure frame times in the same world with the map moving, hidden and stationary. Compare dense HUD edits with Sodium on and off.
@@ -15,7 +20,7 @@ Open work for the 1.0.5 development branch. Remove an item once its scope is com
 - [ ] Test Java selection and provisioning on fresh and offline profiles. Cover interrupted downloads, corrupt caches, failed servers and recovery without losing existing files.
 - [ ] Run the frontend, Rust and Fabric suites on the release commit. Review current dependency advisories, generated permissions, production WebView behavior, sensitive log output and custom directory handling on Windows.
 - [ ] Verify manual JAR upgrades, dependency conflicts, disabled mods and version changes with real profiles. Check Hotwire absent, declined, approved and outdated. Keep it player-installed and unmodified.
-- [ ] Build and launch all ten supported Fabric targets. Publish the tested version matrix with matching artifacts. Check capes, keybinds, custom fonts, F1, respawn, reconnect, dimension changes, GUI scale, saved layouts and optional Sodium support.
+- [ ] Build and launch all thirteen supported Fabric targets. Publish the tested version matrix with matching artifacts. Check capes, keybinds, custom fonts, F1, respawn, reconnect, dimension changes, GUI scale, saved layouts and optional Sodium support.
 - [ ] Measure cold and warm starts, RAM, median and P99 frame times and 1% lows. Follow the [repeatable HUD test](HUD-STUDIO.md#performance-checks-for-release-builds) and include the Plus tab, both refresh modes and the editor itself.
 - [ ] Review remaining third-party notices and distribution permissions. Supply verified publisher details, public contact and imprint before public release.
 - [ ] Verify protected release permissions, hashes and artifact attestations against the exact installer. Test clean installation, upgrades, uninstall, rollback and the website's latest installer link.

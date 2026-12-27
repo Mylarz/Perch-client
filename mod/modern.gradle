@@ -1,0 +1,44 @@
+// Adapt shared sources for SDL and the 26.4 texture provider API.
+def modern = project.minecraft_version != '26.3'
+def generated = layout.buildDirectory.dir("generated/modern/${project.minecraft_version}")
+def adapt = tasks.register('adaptModern', Sync) {
+    inputs.property('textureProviders', modern)
+    from('src/main/java', 'src/26.2/java')
+    into(generated)
+    filteringCharset = 'UTF-8'
+    filter { String line ->
+        if (line.contains('import org.lwjgl.glfw.GLFW;')) return ''
+        line = line.replace('InputConstants.Type.KEYSYM','InputConstants.Type.KEYBOARD')
+            .replace('GLFW.GLFW_KEY_ENTER','com.mojang.blaze3d.platform.InputConstants.KEY_RETURN')
+            .replace('GLFW.GLFW_KEY_RIGHT_SHIFT','com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT')
+            .replace('GLFW.GLFW_KEY_BACKSPACE','259')
+            .replace('GLFW.GLFW_', 'com.mojang.blaze3d.platform.InputConstants.')
+            .replace('int code = event.key();','int code = com.blossom.client.SdlInput.character(event.key());')
+            .replace('event.button() < 0 || event.button() > 1','event.button() != 1 && event.button() != 3')
+            .replace('event.button() == 1','event.button() == 3')
+            .replace('event.button() == 0','event.button() == 1')
+            .replace('event.button() != 0','event.button() != 1')
+            .replace('mc.getWindow().getRefreshRate()', 'com.blossom.client.SdlInput.refresh(mc)')
+        if (line.contains('GLFW.glfwGetMouseButton')) line = '            down[i]=com.blossom.client.SdlInput.down(mc,code);'
+        if (!modern) return line
+        return line.replace('net.minecraft.client.renderer.RenderPipelines','net.minecraft.client.renderer.pipeline.RenderPipelines')
+            .replace('RenderPipelines.GUI_TEXTURED','GuiPipeline.TEXTURED')
+            .replace('net.minecraft.client.renderer.pipeline.GuiPipeline','net.minecraft.client.gui.GuiPipeline')
+            .replace('import net.minecraft.client.renderer.pipeline.RenderPipelines;', 'import net.minecraft.client.gui.GuiPipeline;')
+            .replace('super.extractRenderState(g, mx, my, delta);','super.extractRenderState(g);')
+            .replace('net.minecraft.client.renderer.texture.DynamicTexture','com.blossom.client.PerchTexture')
+            .replace('DynamicTexture','PerchTexture')
+            .replace('mc.getTextureManager().register(key, texture);','texture.register(mc.getTextureManager(),key);')
+            .replace('Minecraft.getInstance().getTextureManager().register(CAPE_ID, texture);','texture.register(Minecraft.getInstance().getTextureManager(),CAPE_ID);')
+            .replace('mc.getTextureManager().register(texture,new PerchTexture(()->"Perch HUD",image));','new PerchTexture(()->"Perch HUD",image).register(mc.getTextureManager(),texture);')
+            .replace('texture == null ? new NativeImage(SIDE,SIDE,false) : texture.getPixels()', 'new NativeImage(SIDE,SIDE,false)')
+            .replace('else texture.upload();','else texture.update(image);')
+            .replace('extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {','extractRenderState(GuiGraphicsExtractor g) { int mx=g.mouseX(), my=g.mouseY();')
+            .replace('(g, delta)', '(g)').replace('(g,delta)', '(g)').replace('(ctx, delta) ->','(ctx) ->')
+            .replace('pkt.getItemId()', 'pkt.itemId()').replace('pkt.getPlayerId()', 'pkt.playerId()').replace('pkt.getAmount()', 'pkt.amount()')
+            .replace('screens.inventory.InventoryScreen.extractEntityInInventoryFollowsMouse','screens.social.EntityPortraitWidget.extractEntityInInventoryFollowsMouse')
+            .replace('32,.0625f,x+22,y+34,mc.player','32,.0625f,mc.player')
+    }
+}
+sourceSets.main.java.setSrcDirs([adapt, 'src/26.3/java'])
+if (modern) sourceSets.main.java.srcDir('src/26.4/java')

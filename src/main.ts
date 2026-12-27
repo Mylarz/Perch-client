@@ -191,7 +191,7 @@ async function openAuthModal() {
       <div class="modal-subtitle">${isLoggedIn ? 'Sign in with another Microsoft account' : 'Sign in with your Microsoft account to play'}</div>
       <div id="auth-step-start">
         <p id="auth-hint" style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;line-height:1.6">
-          Generate a code, then enter it on Microsoft’s sign-in page in your browser.
+          Perch copies your login code to the clipboard and opens Microsoft. Press Ctrl+V there to paste it.
         </p>
         <p id="auth-failure" role="alert" hidden style="color:#ffbfbf;margin-bottom:12px;user-select:text;overflow-wrap:anywhere"></p>
         <button class="btn btn-primary" id="btn-start-auth" style="width:100%;justify-content:center">
@@ -200,7 +200,7 @@ async function openAuthModal() {
       </div>
       <div id="auth-step-code" style="display:none">
         <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">
-          Enter this code at <strong id="auth-address">Microsoft</strong>.
+          <span id="auth-instructions" role="status">Enter this code at</span> <strong id="auth-address" style="user-select:text">Microsoft</strong>.
         </p>
         <div class="device-code-box">
           <div class="device-code" id="auth-device-code">——————</div>
@@ -251,6 +251,8 @@ async function openAuthModal() {
     const current = ++attempt;
     failure.hidden = true;
     overlay.querySelector('#auth-copy')!.textContent = 'Copy code';
+    const instructions = overlay.querySelector<HTMLElement>('#auth-instructions')!;
+    instructions.textContent = 'Enter this code at';
     overlay.querySelector('#auth-address')!.textContent = 'Microsoft';
     overlay.querySelector<HTMLButtonElement>('#btn-auth-cancel')!.focus();
     overlay.querySelector<HTMLElement>('#auth-device-code')!.textContent = '——————';
@@ -274,16 +276,24 @@ async function openAuthModal() {
       overlay.querySelector<HTMLElement>('#auth-address')!.textContent = result.verification_url;
       const copy = overlay.querySelector<HTMLButtonElement>('#auth-copy')!;
       copy.disabled = false;
-      copy.onclick = async () => {
+      const active = () => authStarted && current === attempt && overlay.isConnected && Date.now() < deadline;
+      const copyCode = async (manual: boolean) => {
+        if (!active()) return;
         try {
           await navigator.clipboard.writeText(result.user_code);
-          if (current === attempt) copy.textContent = 'Copied';
+          if (!active()) return;
+          copy.textContent = 'Copy again';
+          instructions.textContent = 'Code copied. Press Ctrl+V at';
         } catch {
-          if (current !== attempt || !authStarted) return;
-          window.getSelection()?.selectAllChildren(code);
-          copy.textContent = 'Press Ctrl+C';
+          if (!active()) return;
+          if (manual) {
+            window.getSelection()?.selectAllChildren(code);
+            copy.textContent = 'Press Ctrl+C';
+          }
+          instructions.textContent = 'Copy the code manually and enter it at';
         }
       };
+      copy.onclick = () => copyCode(true);
       const expiry = overlay.querySelector<HTMLElement>('#auth-expiry')!;
       const deadline = Date.now() + result.expires_in * 1000;
       function countdown() {
@@ -296,6 +306,14 @@ async function openAuthModal() {
         if (seconds) window.setTimeout(countdown, 1000);
       }
       countdown();
+      // A pending clipboard permission prompt must never block login.
+      await Promise.race([copyCode(false), new Promise(resolve => window.setTimeout(resolve, 1200))]);
+      if (!active()) return;
+      try {
+        await invoke('cmd_open_device_login', {url: result.verification_url});
+      } catch {
+        if (active()) instructions.textContent = 'Open this address manually and enter the code at';
+      }
     } catch (e: any) {
       if (authStarted && current === attempt) fail(e);
     }
@@ -323,7 +341,7 @@ async function setupEventListeners() {
     }),
 
     listen<boolean>('game_exited', async event => {
-      endSession(false);
+      endSession(false,event.payload);
       if (event.payload) showToast('Game session ended', 'info');
       else showToast('Minecraft exited unexpectedly. Check the instance logs/latest.log file.', 'error');
       await reloadConfig();
@@ -348,6 +366,9 @@ async function setupEventListeners() {
 
 // ── Bootstrap ─────────────────────────────────────────────────────
 async function init() {
+  const updateVisibility = () => document.documentElement.classList.toggle('perch-hidden', document.hidden);
+  document.addEventListener('visibilitychange', updateVisibility);
+  updateVisibility();
   loadPreferences();
   playOpening();
   setupWindowControls();

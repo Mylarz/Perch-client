@@ -67,7 +67,10 @@
       "resources/perch-1.21.9.jar",
       "resources/perch-1.21.10.jar",
       "resources/perch-1.21.11.jar",
-      "resources/perch-26.2.jar"
+      "resources/perch-26.2.jar",
+      "resources/perch-26.3.jar",
+      "resources/perch-26.4.jar",
+      "resources/perch-26.4.1.jar"
     ],
     "externalBin": [],
     "copyright": "",

@@ -47,6 +47,7 @@ pub fn run() {
                 }
                 "show" => {
                     if let Some(win) = app.get_webview_window("main") {
+                        webview_power(&win, false);
                         let _ = win.show();
                         let _ = win.set_focus();
                     }
@@ -62,6 +63,7 @@ pub fn run() {
                 {
                     let app = tray.app_handle();
                     if let Some(window) = app.get_webview_window("main") {
+                        webview_power(&window, false);
                         let _ = window.show();
                         let _ = window.set_focus();
                     }
@@ -82,13 +84,14 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 // Minimize to tray instead of closing
-                window.hide().unwrap();
+                let _ = window.hide();
                 api.prevent_close();
             }
         })
         .invoke_handler(tauri::generate_handler![
             // Auth commands
             auth::cmd_start_auth,
+            auth::cmd_open_device_login,
             auth::cmd_cancel_auth,
             auth::cmd_get_accounts,
             auth::cmd_remove_account,
@@ -178,3 +181,38 @@ async fn cmd_maximize_window(window: tauri::Window) -> Result<(), String> {
         window.maximize().map_err(|e| e.to_string())
     }
 }
+
+// Suspend only a hidden game-launch window. Tray downloads and sign-in stay active.
+#[cfg(windows)]
+fn webview_power(window: &tauri::WebviewWindow, hidden: bool) {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::ICoreWebView2_3, TrySuspendCompletedHandler,
+    };
+    use windows_core::Interface;
+    let win = window.clone();
+    let _ = window.with_webview(move |platform| {
+        // SAFETY: Tauri invokes this closure on the owning UI thread. No COM pointer escapes it.
+        unsafe {
+            let Ok(core) = platform.controller().CoreWebView2() else {
+                return;
+            };
+            let Ok(view) = core.cast::<ICoreWebView2_3>() else {
+                return;
+            };
+            if hidden && matches!(win.is_visible(), Ok(false)) {
+                let callback = TrySuspendCompletedHandler::create(Box::new(move |_, _| {
+                    if win.is_visible().unwrap_or(true) {
+                        webview_power(&win, false);
+                    }
+                    Ok(())
+                }));
+                let _ = view.TrySuspend(&callback);
+            } else {
+                let _ = view.Resume();
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn webview_power(_: &tauri::WebviewWindow, _: bool) {}

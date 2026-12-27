@@ -1,6 +1,6 @@
 import { modVersionEditor, saveModVersions } from './mods';
 import { preferences } from '../preferences';
-import { hasHud, hudRequirement } from '../hud';
+import { readPerformance, hasHud, hudRequirement } from '../hud';
 // Instances Page — Create, edit, delete game instances
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
@@ -124,6 +124,9 @@ function renderInstanceCard(instance: Instance): HTMLElement {
       const copy = { ...instance, id: crypto.randomUUID(), game_dir: null,
         name: instance.name.slice(0, 50).trimEnd() + ' (copy)' };
       await invoke('cmd_create_instance', {instance: copy});
+      try {
+        localStorage.setItem('perch.performance.'+copy.id,JSON.stringify(readPerformance(instance.id,instance.version)));
+      } catch { showToast('Graphics preferences were not copied.', 'info'); }
       await reloadConfig();
       await renderInstancesPage();
       showToast('Profile copied. Worlds stay in the original profile.', 'success');

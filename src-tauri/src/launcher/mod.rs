@@ -195,6 +195,9 @@ fn bundled_jar(instance: &Instance) -> Option<&'static str> {
         "26.1.1" => Some("perch-26.1.1.jar"),
         "26.1.2" => Some("blossom-client-mod.jar"),
         "26.2" => Some("perch-26.2.jar"),
+        "26.3" => Some("perch-26.3.jar"),
+        "26.4" => Some("perch-26.4.jar"),
+        "26.4.1" => Some("perch-26.4.1.jar"),
         _ => None,
     }
 }
@@ -441,6 +444,8 @@ impl GameLauncher {
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = window.hide() {
                     tracing::warn!("Could not hide launcher: {error}");
+                } else {
+                    crate::webview_power(&window, true);
                 }
             }
         }
@@ -481,6 +486,7 @@ impl GameLauncher {
 
             if opts.close_launcher {
                 if let Some(window) = app_clone.get_webview_window("main") {
+                    crate::webview_power(&window, false);
                     let _ = window.show();
                 }
             }
@@ -523,13 +529,9 @@ impl GameLauncher {
         version: &str,
     ) -> Result<VersionProfile> {
         validate_path_component(version, "Minecraft version")?;
-        let manifest: VersionManifest = http
-            .get(VERSION_MANIFEST)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        let manifest = cached_manifest(Some(version))
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let entry = manifest
             .versions
@@ -547,13 +549,12 @@ impl GameLauncher {
         Ok(serde_json::from_str(&profile_json)?)
     }
 
-    async fn fetch_fabric_profile(
+    async fn fabric_metadata(
         http: &Client,
         data_dir: &Path,
         mc_version: &str,
         loader_version: &Option<String>,
     ) -> Result<VersionProfile> {
-        validate_path_component(mc_version, "Minecraft version")?;
         // Get latest Fabric loader version if not specified
         let loader_ver = if let Some(v) = loader_version {
             v.clone()
@@ -580,30 +581,50 @@ impl GameLauncher {
             .join(format!("fabric-loader-{}-{}", loader_ver, mc_version))
             .join(format!("fabric-loader-{}-{}.json", loader_ver, mc_version));
 
-        let profile_json = if profile_path.exists() {
-            tokio::fs::read_to_string(&profile_path).await?
-        } else {
-            let json = http
-                .get(&profile_url)
-                .send()
-                .await?
-                .error_for_status()?
-                .text()
-                .await?;
-            if let Some(parent) = profile_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::write(&profile_path, &json).await?;
-            json
-        };
-
-        // Fabric profile inherits from vanilla — merge them
-        let mut fabric: VersionProfile = serde_json::from_str(&profile_json)?;
-        if fabric.inherits_from.as_deref() != Some(mc_version) {
-            bail!("Fabric profile does not target Minecraft {}", mc_version);
-        }
+        const LIMIT: u64 = 4 << 20;
+        if tokio::fs::metadata(&profile_path)
+            .await
+            .is_ok_and(|m| m.len() <= LIMIT)
         {
-            let vanilla = Self::fetch_vanilla_profile(http, data_dir, mc_version).await?;
+            if let Ok(bytes) = tokio::fs::read(&profile_path).await {
+                if let Ok(profile) = parse_fabric(&bytes, mc_version) {
+                    return Ok(profile);
+                }
+            }
+        }
+        let mut response = http.get(&profile_url).send().await?.error_for_status()?;
+        anyhow::ensure!(
+            response.url().as_str() == profile_url,
+            "Unexpected Fabric metadata redirect"
+        );
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            anyhow::ensure!(
+                (bytes.len() + chunk.len()) as u64 <= LIMIT,
+                "Fabric profile too large"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        let profile = parse_fabric(&bytes, mc_version)?;
+        if let Some(parent) = profile_path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(&profile_path, &bytes).await?;
+        Ok(profile)
+    }
+
+    async fn fetch_fabric_profile(
+        http: &Client,
+        data_dir: &Path,
+        mc_version: &str,
+        loader_version: &Option<String>,
+    ) -> Result<VersionProfile> {
+        validate_path_component(mc_version, "Minecraft version")?;
+        let (mut fabric, vanilla) = tokio::try_join!(
+            Self::fabric_metadata(http, data_dir, mc_version, loader_version),
+            Self::fetch_vanilla_profile(http, data_dir, mc_version)
+        )?;
+        {
             // Merge vanilla libraries into fabric
             fabric.libraries.extend(vanilla.libraries);
             // Use vanilla downloads for client jar
@@ -881,7 +902,7 @@ impl GameLauncher {
         }
 
         // Newer JDKs can break older loaders and JVM flags.
-        let installs = java::detect_java().await;
+        let installs = java::scan_java(Some(required_version)).await;
         for install in &installs {
             if java_major(&install.version) == Some(required_version) {
                 return Ok(install.path.clone());
@@ -922,6 +943,40 @@ pub async fn cmd_launch_game(app: AppHandle, opts: LaunchOptions) -> Result<(), 
 
 #[tauri::command]
 pub async fn cmd_get_versions() -> Result<VersionManifest, String> {
+    cached_manifest(None).await
+}
+
+fn parse_fabric(bytes: &[u8], version: &str) -> Result<VersionProfile> {
+    let profile: VersionProfile = serde_json::from_slice(bytes)?;
+    anyhow::ensure!(
+        profile.inherits_from.as_deref() == Some(version),
+        "Fabric profile does not target Minecraft {}",
+        version
+    );
+    Ok(profile)
+}
+
+async fn cached_manifest(required: Option<&str>) -> Result<VersionManifest, String> {
+    use std::time::{Duration, Instant};
+    static CACHE: tokio::sync::Mutex<Option<(Instant, VersionManifest)>> =
+        tokio::sync::Mutex::const_new(None);
+    let mut slot = CACHE.lock().await;
+    if let Some((loaded, manifest)) = slot.as_ref() {
+        if loaded.elapsed() < Duration::from_secs(300)
+            && required.is_none_or(|id| manifest.versions.iter().any(|v| v.id == id))
+        {
+            return Ok(manifest.clone());
+        }
+    }
+    let fresh = fetch_manifest().await?;
+    if fresh.versions.is_empty() || !fresh.versions.iter().any(|v| v.id == fresh.latest.release) {
+        return Err("Incomplete Minecraft version manifest".into());
+    }
+    *slot = Some((Instant::now(), fresh.clone()));
+    Ok(fresh)
+}
+
+async fn fetch_manifest() -> Result<VersionManifest, String> {
     let http = Client::builder()
         .user_agent("PerchClient/1.0")
         .connect_timeout(std::time::Duration::from_secs(5))
@@ -1114,6 +1169,14 @@ mod library_path_tests {
     }
 
     #[test]
+    fn reject_corrupt_and_wrong_version_metadata() {
+        let json = br#"{"id":"fabric-loader-0.19.3-26.3","mainClass":"KnotClient","libraries":[],"inheritsFrom":"26.3"}"#;
+        assert!(parse_fabric(json, "26.3").is_ok());
+        assert!(parse_fabric(json, "26.4").is_err());
+        assert!(parse_fabric(&json[..20], "26.3").is_err());
+    }
+
+    #[test]
     fn heap_starts_small_and_respects_the_configured_limit() {
         let args = GameLauncher::heap_args(8192);
         assert!(args.contains(&"-Xms512M".to_string()));
@@ -1165,7 +1228,7 @@ mod library_path_tests {
     }
 }
 
-fn java_major(version: &str) -> Option<u8> {
+pub(crate) fn java_major(version: &str) -> Option<u8> {
     let mut parts = version.split('.');
     let first = parts.next()?.parse::<u8>().ok()?;
     if first == 1 {
@@ -1234,6 +1297,9 @@ mod java_runtime_selection_tests {
             ("26.1.1", "perch-26.1.1.jar"),
             ("26.1.2", "blossom-client-mod.jar"),
             ("26.2", "perch-26.2.jar"),
+            ("26.3", "perch-26.3.jar"),
+            ("26.4", "perch-26.4.jar"),
+            ("26.4.1", "perch-26.4.1.jar"),
         ] {
             let mut profile = Instance {
                 version: version.into(),

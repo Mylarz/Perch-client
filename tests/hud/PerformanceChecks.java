@@ -18,6 +18,15 @@ public final class PerformanceChecks {
         assert policy.level()==0;
         policy.frame(now+=300_000_000);
         assert policy.level()==0;
+        FramePolicy limited = new FramePolicy(144);
+        for (int cap : new int[]{60,120,144}) {
+            limited.limits(cap == 60 ? 260 : cap, cap == 60 ? 60 : 0);
+            assert limited.target() == cap;
+            for (int i=0;i<30*cap;i++) limited.frame(now+=1_000_000_000L/cap);
+            assert limited.level()==0;
+        }
+        for (int i=1;i<=600;i++) limited.frame(now+=i%60==0 ? 65_000_000 : 6_944_444);
+        assert limited.level()==3;
         var samples = new long[1000];
         java.util.Arrays.fill(samples,10_000_000L);
         samples[0]=100_000_000L;
@@ -43,6 +52,23 @@ public final class PerformanceChecks {
                 else if (csv.startsWith("slot")) assert csv.contains("1,2,2.000,0.004");
                 else assert csv.contains("2,66.67,50.00,50.00") && csv.contains(",12,144,custom,default,Vulkan");
                 java.nio.file.Files.delete(path);
+            }
+        }
+        if (Boolean.getBoolean("perch.test.jfr")) {
+            BenchmarkRun trace = new BenchmarkRun(1);
+            trace.profile();
+            trace.frames[0] = 60_000_000;
+            trace.count = 1;
+            trace.save(root,0,60,"OpenGL");
+            try (var files = java.nio.file.Files.list(output)) {
+                var paths = files.toList();
+                assert paths.size() == 5;
+                for (var path : paths) {
+                    if (path.toString().endsWith(".jfr")) {
+                        try (var reader = new jdk.jfr.consumer.RecordingFile(path)) { assert reader.hasMoreEvents(); }
+                    }
+                    java.nio.file.Files.delete(path);
+                }
             }
         }
         java.nio.file.Files.delete(output);

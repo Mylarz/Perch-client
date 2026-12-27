@@ -6,6 +6,10 @@ import java.nio.file.*;
 import java.util.*;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -123,10 +127,44 @@ public final class Navigation {
         private final MapSurface surface = new MapSurface();
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         private final int scale;
-        private int centerX, centerZ, next;
+        private int centerX, centerZ;
+        private final Identifier key;
+        private DynamicTexture texture;
+        private long uploaded = -1;
+        private boolean fallback;
         private Object dimension;
 
-        MapTile(int scale) { this.scale = scale; }
+        MapTile(int scale) {
+            this.scale = scale;
+            key = Identifier.fromNamespaceAndPath("perch","surface_"+scale);
+        }
+
+        void close(Minecraft mc) {
+            if (texture != null) mc.getTextureManager().release(key);
+            texture = null;
+            uploaded = -1;
+        }
+
+        private void upload(Minecraft mc) {
+            if (fallback || uploaded == surface.revision()) return;
+            try {
+                NativeImage image = texture == null ? new NativeImage(SIDE,SIDE,false) : texture.getPixels();
+                for (int i=0;i<MapSurface.CELLS;i++) image.setPixel(i%SIDE,i/SIDE,surface.pixel(i));
+                if (texture == null) {
+                    texture = new DynamicTexture(()->"Perch map", image);
+                    mc.getTextureManager().register(key, texture);
+                } else texture.upload();
+                uploaded = surface.revision();
+            } catch (RuntimeException error) {
+                fallback = true;
+                close(mc);
+                com.blossom.client.BlossomClient.LOGGER.warn("Using rectangle map renderer",error);
+            }
+        }
+
+        void chunk(int x,int z) {
+            if (dimension!=null) surface.chunk(x,z,centerX,centerZ,scale);
+        }
 
         void sample(Minecraft mc) {
             int x = Math.floorDiv(mc.player.getBlockX(), scale);
@@ -140,9 +178,9 @@ public final class Navigation {
                 centerZ = z;
             }
             int budget = Math.min(HudLayout.eco() ? 8 : 16, 16 - 4 * Performance.pressure());
+            if (!surface.refreshing()) budget = Math.max(2,budget / 2);
             for (int i = 0; i < budget; i++) {
-                int k = next;
-                next = (next + 73) % MapSurface.CELLS;
+                int k = surface.next();
                 int a = (centerX + k % SIDE - SIDE / 2) * scale;
                 int b = (centerZ + k / SIDE - SIDE / 2) * scale;
                 if (!mc.level.hasChunkAt(pos.set(a, 0, b))) continue;
@@ -154,13 +192,16 @@ public final class Navigation {
                 pos.set(a, h, b);
                 surface.set(k, 0xff000000 | mc.level.getBlockState(pos).getMapColor(mc.level, pos).col);
             }
-            surface.prepare();
+            upload(mc);
+            if (fallback) surface.prepare();
         }
 
         void draw(GuiGraphicsExtractor g, int x, int y) {
             int background = HudLayout.background();
             if (background != 0) StudioPaint.card(g, x, y, 80, 80, background);
-            for (int i = 0; i < surface.count(); i++) {
+            if (texture != null) {
+                g.blit(RenderPipelines.GUI_TEXTURED,key,x+4,y+4,0f,0f,72,72,SIDE,SIDE,SIDE,SIDE,0xffffffff);
+            } else for (int i = 0; i < surface.count(); i++) {
                 g.fill(x + 4 + surface.left(i), y + 4 + surface.top(i),
                     x + 4 + surface.right(i), y + 4 + surface.bottom(i), surface.color(i));
             }

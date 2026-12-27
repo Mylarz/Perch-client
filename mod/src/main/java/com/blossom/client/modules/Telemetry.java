@@ -22,6 +22,7 @@ import java.util.Arrays;
 
 public final class Telemetry {
     private final LibraryHud library = new LibraryHud();
+    public void chunk(int x,int z) { library.chunk(x,z); }
     public void shutdown() { stopMusic(); library.close(); }
     public static void allowHotwire(Class<?> contract,Object api) { LibraryHud.allow(contract,api); }
     public static final SessionTools TOOLS = new SessionTools();
@@ -48,6 +49,7 @@ public final class Telemetry {
     private final HudValues values = new HudValues(HudLayout.COUNT);
     private final int[] armorPercent = new int[4];
     private final int[] drawable = new int[HudLayout.COUNT];
+    private final boolean[] failed = new boolean[HudLayout.COUNT];
     private int drawCount, libraryRevision = -1;
     private final int[] counts = new int[9];
     private final HudSamples samples = new HudSamples();
@@ -110,6 +112,7 @@ public final class Telemetry {
         counters = library.inventoryEnabled() || countFood || countBlocks || basicCounts || moreCounts || heldStock || freeSlots || HudLayout.enabled(PIN);
         biome = serverName = null;
         adaptive = HudLayout.enabled(21) || HudLayout.enabled(22) || HudLayout.enabled(34);
+        java.util.Arrays.fill(failed,false);
         revision = HudLayout.revision();
         Arrays.fill(lines, null);
         Arrays.fill(effects, null);
@@ -610,6 +613,7 @@ public final class Telemetry {
         for (int n = 0; n < drawCount; n++) {
             int i = drawable[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
+            if (failed[i] || x >= w || y >= h || x + HudLayout.width(i) <= 0 || y + HudLayout.height(i) <= 0) continue;
             long timer = Performance.startWidget();
             HudLayout.begin(g, i, x, y);
             try {
@@ -661,6 +665,9 @@ public final class Telemetry {
                         else if (lines[i] != null) HudLine.draw(g, client.font, lines[i], x, y, i);
                     }
                 }
+            } catch (RuntimeException error) {
+                failed[i] = true;
+                com.blossom.client.BlossomClient.LOGGER.warn("Skipping HUD slot {} until layout reload",i,error);
             } finally { HudLayout.end(g); Performance.endWidget(i, timer); }
         }
     }

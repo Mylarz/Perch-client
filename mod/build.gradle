@@ -18,23 +18,26 @@ repositories {
     maven { url "https://maven.fabricmc.net/" }
 }
 
+def minimumLoader = project.minecraft_version in ['26.4','26.4.1'] ? '0.20.0' : project.loader_version
 def guiVersion = project.minecraft_version == '26.2' ? '26.2' : '26.1'
-sourceSets.main.java.srcDir("src/${guiVersion}/java")
+if (project.minecraft_version in ["26.3","26.4","26.4.1"]) { apply from: "modern.gradle" }
+else { sourceSets.main.java.srcDir("src/${guiVersion}/java") }
 
 dependencies {
     compileOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0"
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc:fabric-loader:${minimumLoader}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
     // Provide the matching Fabric API on clean instances via Loom's nested JAR support.
     include "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 }
 
 processResources {
+    inputs.property "loader", minimumLoader
     inputs.property "version", project.version
     inputs.property "minecraft", project.minecraft_version
     filesMatching("fabric.mod.json") {
-        expand javaMajor: 25, version: project.version, minecraft: project.minecraft_version
+        expand javaMajor: 25, loader: minimumLoader, version: project.version, minecraft: project.minecraft_version
     }
 }
 

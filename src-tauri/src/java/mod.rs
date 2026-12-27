@@ -56,6 +56,12 @@ pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> tokio:
 }
 
 pub async fn detect_java() -> Vec<JavaInstall> {
+    scan_java(None).await
+}
+
+pub(crate) async fn scan_java(required: Option<u8>) -> Vec<JavaInstall> {
+    let matches =
+        |version: &str| required.is_some() && crate::launcher::java_major(version) == required;
     let mut installs = Vec::new();
 
     // Check PATH. A broken or malicious java shim must not hang the launcher.
@@ -73,11 +79,15 @@ pub async fn detect_java() -> Vec<JavaInstall> {
                 );
                 if let Some(version) = parse_java_version(&text) {
                     if let Ok(path) = which_java(candidate).await {
+                        let found = matches(&version);
                         installs.push(JavaInstall {
                             path,
                             version,
                             vendor: "System".to_string(),
                         });
+                        if found {
+                            return installs;
+                        }
                     }
                 }
             }
@@ -97,7 +107,11 @@ pub async fn detect_java() -> Vec<JavaInstall> {
             if let Ok(mut entries) = tokio::fs::read_dir(location).await {
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let java_exe = entry.path().join("bin").join("java.exe");
-                    if java_exe.is_file() {
+                    if java_exe.is_file()
+                        && !installs
+                            .iter()
+                            .any(|j| j.path.eq_ignore_ascii_case(&java_exe.to_string_lossy()))
+                    {
                         let mut probe_command = background_command(&java_exe);
                         probe_command.kill_on_drop(true).arg("-version");
                         if let Ok(Ok(output)) =
@@ -110,11 +124,15 @@ pub async fn detect_java() -> Vec<JavaInstall> {
                                     String::from_utf8_lossy(&output.stdout)
                                 );
                                 if let Some(version) = parse_java_version(&text) {
+                                    let found = matches(&version);
                                     installs.push(JavaInstall {
                                         path: java_exe.to_string_lossy().to_string(),
                                         version,
                                         vendor: "Installed".to_string(),
                                     });
+                                    if found {
+                                        return installs;
+                                    }
                                 }
                             }
                         }

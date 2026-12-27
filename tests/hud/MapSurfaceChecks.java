@@ -28,6 +28,35 @@ public final class MapSurfaceChecks {
     }
 
     public static void main(String[] args) {
+        MapSurface queued = new MapSurface();
+        queued.clear();
+        boolean[] seen = new boolean[CELLS];
+        for (int i=0;i<CELLS;i++) {
+            int k = queued.next();
+            assert !seen[k];
+            seen[k] = true;
+            queued.set(k, 1);
+        }
+        for (int n=0;n<100;n++) queued.chunk(-1,0,0,0,2);
+        int affected=0;
+        while (queued.refreshing()) {
+            int k=queued.next();
+            assert k%SIDE>=4 && k%SIDE<12 && k/SIDE>=12 && k/SIDE<20;
+            affected++;
+        }
+        assert affected==64;
+        long revision = queued.revision();
+        queued.set(0, 1);
+        assert queued.revision() == revision && !queued.refreshing();
+        queued.shift(-2,1);
+        int uncovered=0;
+        while (queued.refreshing()) {
+            int k=queued.next();
+            assert queued.pixel(k)==0;
+            queued.set(k,1);
+            uncovered++;
+        }
+        assert uncovered==CELLS-(SIDE-2)*(SIDE-1);
         if (!MapSurfaceChecks.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
         MapSurface surface = new MapSurface();
         int[] reference = new int[CELLS];

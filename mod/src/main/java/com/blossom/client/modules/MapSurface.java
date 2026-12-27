@@ -14,15 +14,61 @@ final class MapSurface {
     private final byte[] right = new byte[CELLS], bottom = new byte[CELLS];
     private int count;
     private boolean dirty;
+    private long revision;
+    private final int[] pending = new int[CELLS];
+    private final boolean[] queued = new boolean[CELLS];
+    private int size, cursor;
+
+    void queue(int index) {
+        if (queued[index]) return;
+        queued[index] = true;
+        pending[size++] = index;
+    }
+
+    void chunk(int chunkX,int chunkZ,int centerX,int centerZ,int scale) {
+        // Convert the inclusive block range to map indices, also west and north of zero.
+        int x0 = Math.floorDiv(chunkX*16-1,scale)+1-centerX+SIDE/2;
+        int x1 = Math.floorDiv(chunkX*16+15,scale)-centerX+SIDE/2;
+        int z0 = Math.floorDiv(chunkZ*16-1,scale)+1-centerZ+SIDE/2;
+        int z1 = Math.floorDiv(chunkZ*16+15,scale)-centerZ+SIDE/2;
+        for (int z=Math.max(0,z0);z<=Math.min(SIDE-1,z1);z++)
+            for (int x=Math.max(0,x0);x<=Math.min(SIDE-1,x1);x++) queue(z*SIDE+x);
+    }
+
+    long revision() { return revision; }
+    int pixel(int index) { return cells[index]; }
+    boolean refreshing() { return size != 0; }
+
+    int next() {
+        if (size != 0) {
+            int k = pending[--size];
+            queued[k] = false;
+            return k;
+        }
+        cursor = (cursor + 73) % CELLS;
+        return cursor;
+    }
+
+    private void prioritizeUnknown() {
+        size = 0;
+        Arrays.fill(queued,false);
+        for (int i=0; i<CELLS; i++) {
+            int k = (i * 73) % CELLS;
+            if (cells[k] == 0) queue(k);
+        }
+    }
 
     void set(int index, int color) {
         if (cells[index] == color) return;
         cells[index] = color;
+        revision++;
         dirty = true;
     }
 
     void clear() {
         Arrays.fill(cells, 0);
+        revision++;
+        prioritizeUnknown();
         count = 0;
         dirty = false;
     }
@@ -43,6 +89,8 @@ final class MapSurface {
         int[] old = cells;
         cells = scratch;
         scratch = old;
+        prioritizeUnknown();
+        revision++;
         dirty = true;
     }
 

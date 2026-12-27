@@ -20,6 +20,7 @@ final class LibraryHud {
     private final int[] accel = new int[30], trailX = new int[20], trailY = new int[20];
     private final int[] bars = new int[4];
     private final boolean[] previous = new boolean[HudLayout.COUNT];
+    private final boolean[] failed = new boolean[HudLayout.COUNT];
     private int[] active = new int[0];
     private final LocalFeeds feeds=new LocalFeeds();
     private PlayHistory history;
@@ -73,6 +74,7 @@ final class LibraryHud {
 
     void configure(Minecraft mc,long now) {
         releasePictures(mc,false);
+        Arrays.fill(failed,false);
         var ids = new int[HudLayout.COUNT-HudCatalog.FIRST];
         int n = 0;
         watchBoard = watchHistory = track = needsTicks = false;
@@ -106,8 +108,8 @@ final class LibraryHud {
         if (!watchHistory && history != null) history.pause();
         if (on(71) && keyboard==null) keyboard=KeyOverlay.full();
         if (on(72)) custom=new KeyOverlay(HudPersonal.layout());
-        if (!on(99)) near=null;
-        if (!on(100)) far=null;
+        if (!on(99) && near!=null) { near.close(mc); near=null; }
+        if (!on(100) && far!=null) { far.close(mc); far=null; }
         if (on(168)) friends=HudPersonal.friends();
         if (on(235)) shaders=HudPersonal.shaders();
         if (on(218)) text = HudPersonal.message();
@@ -130,6 +132,8 @@ final class LibraryHud {
         if (history!=null) history.pause();
         Navigation.clear();
         local.reset();
+        if (near!=null) near.close(mc);
+        if (far!=null) far.close(mc);
         near=far=null;
         HudSignals.reset();
         joined = sampleStart = hit = sprint = flash = invTime = lastSecond = 0;
@@ -145,6 +149,11 @@ final class LibraryHud {
         Arrays.fill(trailX,0);
         Arrays.fill(trailY,0);
     }
+    void chunk(int x,int z) {
+        if (near!=null) near.chunk(x,z);
+        if (far!=null) far.chunk(x,z);
+    }
+
     void tick(Minecraft mc, long now, boolean visible) {
         if (joined == 0) joined = now;
         if (on(86) || on(98) || on(99) || on(100) || GameGui.screen(mc)!=null) Navigation.update(mc,now);
@@ -259,12 +268,19 @@ final class LibraryHud {
         for(int id:active) {
             var slot=HudCatalog.slot(id);
             if (!second && !fast(id)) continue;
-            String value;
-            if (HudCatalog.entry(slot).source()!=HudCatalog.BUILT_IN) {
-                value=HudSources.read(id);
-                if (value==null) value=HudCatalog.entry(slot).source()==HudCatalog.FEED ? feeds.line(id) : sidebar.line(id);
-            } else value=read(mc,id,now);
-            lines[slot]=value==null || value.length()<=80 ? value : value.substring(0,80);
+            if (failed[slot]) continue;
+            try {
+                String value;
+                if (HudCatalog.entry(slot).source()!=HudCatalog.BUILT_IN) {
+                    value=HudSources.read(id);
+                    if (value==null) value=HudCatalog.entry(slot).source()==HudCatalog.FEED ? feeds.line(id) : sidebar.line(id);
+                } else value=read(mc,id,now);
+                lines[slot]=value==null || value.length()<=80 ? value : value.substring(0,80);
+            } catch (RuntimeException error) {
+                lines[slot]=null;
+                failed[slot]=true;
+                BlossomClient.LOGGER.warn("Skipping HUD data source {} until layout reload",id,error);
+            }
         }
     }
     private static boolean fast(int id) {
@@ -401,18 +417,22 @@ final class LibraryHud {
             case 165 -> mc.getConnection()==null ? null : mc.getConnection().serverBrand();
             case 166 -> "Connected  "+duration((now-joined)/1000000000L);
             case 170 -> {
-                String teammate=null;
-                double best=Double.MAX_VALUE;
-                if(p.getTeam()!=null) for(var other:level.players()) {
-                    if(other==p || other.getTeam()!=p.getTeam() || other.isInvisibleTo(p) || !p.hasLineOfSight(other)) continue;
+                var team=p.getTeam();
+                if (team==null) yield null;
+                net.minecraft.world.entity.player.Player nearest=null;
+                double best=Double.MAX_VALUE, dirX=0, dirZ=0;
+                for (var other:level.players()) {
+                    if (other==p || other.getTeam()!=team) continue;
                     double dx=other.getX()-x,dz=other.getZ()-z;
-                    double dist=Math.hypot(dx,dz);
-                    if(dist<best) {
-                        best=dist;
-                        teammate=other.getName().getString()+"  "+Math.round(dist)+"m "+SessionTools.heading(Math.toDegrees(Math.atan2(-dx,dz)));
-                    }
+                    double squared=dx*dx+dz*dz;
+                    if (squared>=best || other.isInvisibleTo(p) || !p.hasLineOfSight(other)) continue;
+                    best=squared;
+                    nearest=other;
+                    dirX=dx;
+                    dirZ=dz;
                 }
-                yield teammate;
+                yield nearest==null ? null : nearest.getName().getString()+"  "+Math.round(Math.sqrt(best))+"m "+
+                    SessionTools.heading(Math.toDegrees(Math.atan2(-dirX,dirZ)));
             }
             case 178 -> age>=8 && server!=null ? "Server time stalled  "+age+"s" : null;
             case 168 -> HudPersonal.online(mc,friends);

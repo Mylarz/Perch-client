@@ -14,7 +14,19 @@ let message = '';
 let selected = '';
 try { selected = localStorage.getItem('perch.profile') || ''; } catch { /* session only */ }
 
-export function endSession(render = true) {
+let session: { key:string; time:number; settings:ReturnType<typeof readPerformance> } | undefined;
+
+export function endSession(render = true, success?: boolean) {
+  if (session && success!==undefined) {
+    const {key,time,settings} = session;
+    try {
+      const early = !success && Date.now()-time < 120000;
+      const count = Number(localStorage.getItem(key)) || 0;
+      localStorage.setItem(key, String(early ? count+1 : 0));
+      if (success) localStorage.setItem(key+'.good',JSON.stringify(settings));
+    } catch { /* Storage is optional. */ }
+  }
+  session=undefined;
   generation++;
   phase = 'idle';
   message = '';
@@ -202,6 +214,17 @@ export async function renderHomePage() {
       instance_id: selected, account_uuid: account,
       close_launcher: appConfig?.settings.close_on_launch ?? false
     };
+    if (opts.performance && current) {
+      const key = 'perch.exits.' + current.id + '.' + current.version;
+      try {
+        if (Number(localStorage.getItem(key)) >= 2 &&
+            confirm('Two early crashes. Try conservative graphics and disable profiling for this launch? Installed mods stay active. This writes Minecraft video settings.')) {
+          opts.performance = {preset:'maximum',target:0,jfr:false,backend:
+            ['26.2','26.3','26.4','26.4.1'].includes(current.version) ? 'opengl' : 'default'};
+        }
+      } catch { /* Storage is optional. */ }
+      session = {key,time:Date.now(),settings:opts.performance};
+    }
     const attempt = ++generation;
     phase = 'starting';
     message = '';
@@ -213,10 +236,12 @@ export async function renderHomePage() {
     try {
       await invoke('cmd_launch_game', { opts });
       if (attempt !== generation) return;
+      if (session) session.time=Date.now();
       phase = 'running';
     } catch (error) {
       if (attempt !== generation) return;
       phase = 'idle';
+      session = undefined;
       message = 'Launch failed. ' + String(error);
     }
     renderHomePage();

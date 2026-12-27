@@ -1909,3 +1909,8 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
 #tab-performance .benchmark-files label { margin-top: 12px; grid-template-columns: 90px minmax(0,1fr); padding: 10px 0 0; }
 #tab-performance .benchmark-files input { width: 100%; height: auto; }
 .benchmark-files input::file-selector-button { background: #ffffff10; color: inherit; border: 1px solid #ffffff25; border-radius: 7px; padding: 8px; margin-right: 10px; cursor: pointer; }
+
+.perch-hidden *, .perch-hidden *::before, .perch-hidden *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0s !important;
+}

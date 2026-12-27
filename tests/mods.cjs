@@ -45,7 +45,12 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  assert.equal((await ctx.resolvePlan(b,'root',root)).size,2)
  await ctx.applyPlan(b,'root',root)
  assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r1.jar','cache/lib1.jar'])
- await ctx.applyPlan(profiles[1],'root',build('r2',['lib']))
+ await ctx.applyPlan(profiles[1],'root',{...build('r2',['lib']),date_published:'2026-01-01'})
+ assert.equal(storage.get(ctx.rollbackKey(b,'root')),'r1')
+ catalog.root=[{...build('r3'),date_published:'2026-02-01'}]
+ assert.equal((await ctx.availableUpdates(profiles[1])).get('root').id,'r3')
+ assert.equal((await ctx.availableUpdates({...profiles[1],disabled_mods:['cache/r2.jar']})).size,0)
+ assert.equal(storage.get(ctx.rollbackKey(a,'root')),undefined)
  assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r2.jar','cache/lib1.jar'])
  await assert.rejects(ctx.resolvePlan(b,'root',build('bad',['missing'])),/No compatible/)
  root.dependencies[1].version_id='different'
@@ -57,6 +62,7 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await assert.rejects(ctx.saveModVersions(disabled,new Map([['root',build('r1')]])),/Profile changed/)
  profiles[1]=disabled
  await ctx.saveModVersions(disabled,new Map([['root',build('r1')]]))
+ assert.equal(storage.get(ctx.rollbackKey(b,'root')),'r2')
  assert.deepEqual(Array.from(profiles[1].disabled_mods),['cache/r1.jar'])
  assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r1.jar','cache/lib1.jar'])
  const hotwire='6CCeZxnF'
@@ -168,3 +174,16 @@ assert.throws(()=>bench.parseRun('frame_ms\n0\n'))
 assert.throws(()=>bench.parseRun('frame_ms\nNaN\n'))
 assert.throws(()=>bench.parseRun('slot,draws\n0,1\n'))
 console.log('Frame imports, invalid CSV rejection and median checks passed')
+const pmHeader='"Application",ProcessID,SwapChainAddress,MsBetweenPresents,MsGPUActive,Dropped\n'
+const capture=bench.parseRun(pmHeader+'"java,w",5,0xa,0,NA,0\n"java,w",5,0xa,10,5,0\n"java,w",5,0xa,10,NA,1\n"java,w",5,0xa,10,4,0\nother,9,0x1,40,9,0')
+assert.equal(capture.fps,100)
+assert.equal(capture.gpu,4)
+assert.equal(capture.dropped,1)
+assert.throws(()=>bench.parseRun(pmHeader+'game,1,x,10,1,0\ngame,1,y,15,2,0'))
+assert.throws(()=>bench.regressions(capture,sample))
+assert.throws(()=>bench.medianRun([sample,capture]))
+assert.equal(bench.parseRun('ProcessID,SwapChainAddress,FrameTime,GPUTime\n1,x,8,NA').gpu,undefined)
+const before={...sample,heap:500,startup:4000,stalls:0}
+assert.equal(bench.regressions(before,{...before,heap:601,startup:4501,stalls:2,low:1,p99:11,fps:85}).length,6)
+assert.equal(bench.regressions(before,before).length,0)
+console.log('PresentMon parsing, mixed source rejection and regression checks passed')

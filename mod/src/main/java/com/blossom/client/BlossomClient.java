@@ -47,6 +47,10 @@ public class BlossomClient implements ClientModInitializer {
         config = BlossomConfig.load();
         HudLayout.load(config);
         Telemetry telemetry = new Telemetry();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level,chunk) -> {
+            Performance.chunkLoaded();
+            telemetry.chunk(chunk.getPos().getMinBlockX() >> 4,chunk.getPos().getMinBlockZ() >> 4);
+        });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> telemetry.shutdown());
 
         kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(

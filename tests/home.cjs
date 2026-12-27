@@ -53,6 +53,28 @@ vm.runInContext(stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').repla
  assert.equal(target,'other')
  assert.equal(node('span').textContent,'1/2 enabled')
  visible=true
+ const store = new Map()
+ ctx.preferences.confirmPlay="false"
+ ctx.localStorage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)}
+ const fabric=appConfig.instances[1]
+ fabric.loader='Fabric'
+ let settings,requests=0
+ ctx.invoke=async(cmd,{opts})=>{settings=opts.performance}
+ ctx.confirm=()=>{requests++;return true}
+ for(let i=0;i<2;i++) {
+   await ctx.renderHomePage()
+   await b.onclick()
+   ctx.endSession(false,false)
+ }
+ assert.equal(requests,0)
+ await ctx.renderHomePage()
+ await b.onclick()
+ assert.equal(requests,1)
+ assert.equal(settings.preset,'maximum')
+ assert.equal(settings.jfr,false)
+ ctx.endSession(false,true)
+ assert.equal(JSON.parse(store.get('perch.exits.2.26.1.2.good')).preset,'maximum')
+ assert.equal(store.get('perch.exits.2.26.1.2'),'0')
  appConfig.accounts=[];await ctx.renderHomePage();assert.equal(b.textContent,'Sign in')
  appConfig.instances=[];await ctx.renderHomePage();assert.equal(b.textContent,'Create profile')
  console.log('Launch handler checks passed')

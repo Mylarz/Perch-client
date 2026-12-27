@@ -1,17 +1,17 @@
 # Perch Client
 
-Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2 and 26.2 with Java 25. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project. [Project contact](https://perchclient.github.io/contact/).
+Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 with Java 25. The 26.4 builds require Fabric Loader 0.20.0 or later. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project. [Project contact](https://perchclient.github.io/contact/).
 
 ## Microsoft sign-in
 
-Open the account menu and select Generate Login Code. Enter the code on the Microsoft page opened by Perch. Only use codes you generated yourself. Perch uses its own public application ID. No manual app setup or client secret is needed by players.
+Open the account menu and select Generate Login Code. Perch tries to copy the short sign-in code before opening Microsoft in your browser. Press Ctrl+V there. If clipboard access fails, use Copy code or select the code manually. Only use codes you generated yourself. Perch uses its own public application ID. No manual app setup or client secret is needed by players.
 
 The production-release workflow requires PERCH_MS_CLIENT_ID for the approved app. Changing the ID requires signing in again. Microsoft device-code issuance and Minecraft service access are separate checks.
 
 ## Play and customize
 
 1. Sign in with an account that has Minecraft Java Edition access.
-2. Select Create profile or open Profiles. Choose Fabric and Minecraft 1.21.6 through 1.21.11, 26.1, 26.1.1, 26.1.2 or 26.2 to use the bundled HUD. Other versions do not receive the Perch mod. Forge is unsupported.
+2. Select Create profile or open Profiles. Choose Fabric and Minecraft 1.21.6 through 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4 or 26.4.1 to use the bundled HUD. Other versions do not receive the Perch mod. Forge is unsupported.
 3. Press Play. In a world, press Right Shift or your configured menu binding.
 4. Open More HUD widgets to turn on additional displays. Open Edit positions to drag them. Tab cycles through elements, arrows move the selected one, R resets its position and Esc saves. Use S for scale, G for grid snapping and H to hide the toolbar when placing widgets along the bottom edge.
 5. In Mods, select a profile before installing a JAR. Browse installs the newest compatible stable release and required dependencies. Replacements and performance bundles ask for confirmation. Use Profiles > Edit > Mod versions to select a different listed build, then Save Changes. Local JARs without a Modrinth record stay unmanaged. Check update works for Modrinth installs recorded on this device. Perch applies mod changes on the next launch.
@@ -38,13 +38,19 @@ Perch looks for the Java major requested by the game in your configured executab
 
 ## In-game performance
 
-Open Mods > Performance for a Fabric profile. The recommended selection includes Sodium, Lithium, FerriteCore, ImmediatelyFast and Entity Culling. Review and install checks stable builds and dependencies before asking for confirmation. The other options include More Culling, Better Block Entities, Dynamic FPS, Krypton, Noisium, ModernFix and experimental C2ME. Availability varies by version. Deselect unavailable items. Test world generation changes on a copy. Restart after changing mods.
+Open Mods > Performance for a Fabric profile. The recommended selection includes Sodium, Lithium, FerriteCore, ImmediatelyFast and Entity Culling. Review and install checks stable builds and dependencies before asking for confirmation. The other options include More Culling, Better Block Entities, Dynamic FPS, Krypton, Noisium, ModernFix, experimental C2ME, BadOptimizations, Sodium Extra, FastQuit, Exordium, Particle Core and spark. Availability varies by version. Deselect unavailable items. Test world generation changes on a copy. Restart after changing mods.
 
-Frame settings apply to the selected profile on the next launch. Custom leaves the current video settings alone. Maximum FPS, Competitive, Balanced and Quality write the displayed Minecraft video settings each launch. Switching back to Custom stops applying them but does not restore old values. The hardware suggestion uses system RAM and logical processors. Choose a preset manually where several profiles share a game directory.
+Frame settings apply to the selected profile on the next launch. Custom leaves the current video settings alone. Maximum FPS, Competitive, Balanced, Quality, Survival, Exploration, Megabase, Creative, Shaders, Laptop and Low-end write Minecraft video settings each launch. Shaders adjusts video settings only. Switching back to Custom stops applying them but does not restore old values. The hardware suggestion uses system RAM and logical processors. Choose a preset manually where several profiles share a game directory.
 
-The adaptive target is optional and independent of the FPS cap. Match it to a sustainable frame rate. A half-second window of missed deadlines reduces ambient particles, distant capes and map sampling in stages. Later stages substitute a skin portrait for the HUD player model. The pressure level also affects graph preparation, ping bar batching and inventory snapshots. Five healthy windows restore one stage. Combat particles, world simulation and player visibility are outside this controller. Presets separately change Minecraft's own particle and entity distance settings.
+The optional adaptive target respects the Minecraft frame limit and monitor refresh rate with VSync. It also reacts to repeated long frames across consecutive sampling windows. Match it to a sustainable frame rate. A half-second window of missed deadlines reduces ambient particles, distant capes and map sampling in stages. Later stages substitute a skin portrait for the HUD player model. The pressure level also affects graph preparation, ping bar batching and inventory snapshots. Five healthy windows restore one stage. Combat particles, world simulation and player visibility are outside this controller. Presets separately change Minecraft's own particle and entity distance settings.
 
-Minecraft 26.2 exposes a graphics API preference. Minecraft tries the preferred backend first. If Vulkan fails to start with a particular driver or mod, select OpenGL in the launcher and save. Leave Game default selected for the game's own choice.
+Minecraft 26.2 through 26.4.1 expose a graphics API preference. Minecraft tries the preferred backend first. If Vulkan fails to start with a particular driver or mod, select OpenGL in the launcher and save. Leave Game default selected for the game's own choice.
+
+### Recovery and updates
+
+After two unsuccessful game exits within the first two minutes of play on the same profile and game version, Perch offers conservative graphics with profiling off. This leaves installed mods active. It writes Minecraft video options. Last successful settings loads the launcher settings from the previous clean exit into the form for review. Save to apply. Custom does not restore an older options.txt file.
+
+Installed > Check all updates reviews stable releases for enabled managed mods. Review changes before installing. Roll back retrieves a previous managed version if the project still offers it for your loader and game. It checks dependencies again. This operates per project and does not restore worlds or a whole modpack.
 
 ### Record a benchmark
 
@@ -52,7 +58,13 @@ Press F8 in a focused world. Allow 15 seconds for warmup, then repeat a fixed 60
 
 Each run writes four CSV files under perch-benchmarks in the game directory. The summary records average FPS, 1% and 0.1% lows, P50, P99, maximum frame time, peak sampled heap, JVM collection time and requested and active graphics APIs. The frames file preserves individual intervals in nanoseconds. The heap file samples used Java memory roughly four times per second. The widgets file reports elapsed CPU time around HUD draw submissions by slot, including some instrumentation overhead. It does not measure GPU execution. The buffer holds up to 240,000 frames per run.
 
+Optional CSV + local JFR starts Java Flight Recorder during warmup. Keep traces private as they include process details. Only compare matching capture modes. The summary includes P95, frames over 50 ms, effective target, peak adaptation level, loaded chunk events and JVM uptime at client startup. First chunk time measures elapsed time to the first observed load during recording. It is not generation time. The heap CSV includes process CPU nanoseconds and the sum of last collection readings for supported heap pools. A value of -1 indicates unavailable data. Pool readings come from different collector cycles.
+
 Open Compare benchmark runs in Mods > Performance. Select one to three summary CSVs per side or external single-column frame intervals with header frame_ms or frame_ns. Pick one file per run. Use the same recorder across clients, match all settings and choose the same scene. The launcher calculates per-metric medians locally. A negative FPS cost means the candidate was faster. Repeat with F8 separately for widget diagnostics.
+
+For PresentMon CSVs, filter to the game process. Perch reads MsBetweenPresents or FrameTime, separates processes and swap chains, and rejects ambiguous captures. GPU time and dropped frames appear when supplied. These intervals do not measure display or input latency.
+
+Run `node scripts/compare-runs.mjs base1.csv base2.csv base3.csv -- test1.csv test2.csv test3.csv` with Node 24 to compare matched groups. Exit 1 flags over 3% average FPS loss, over 5% loss in 1% lows, over 5% P99 growth, over 100 MiB additional peak heap, over 500 ms additional startup time or two additional frames above 50 ms. Exit 2 indicates invalid input. Keep scene, resolution, recorder, duration, game version and hardware fixed. These thresholds guide review and do not establish statistical significance.
 
 Use Right Shift, More HUD widgets, More to switch on the 1% low and frame time displays. The sample window holds up to 1,024 HUD frame intervals. The 1% low value is the reciprocal of the mean of the slowest 1% of those intervals. P99 shows the 99th percentile interval in milliseconds. Samples start after 100 intervals and refresh once per second. Menus reset the window. The optional graph shows the most recent 64 frames and highlights intervals longer than 16.7 ms.
 
@@ -68,7 +80,7 @@ For comparisons use the same world, camera path, render distance, simulation dis
 
 ## Sodium companion
 
-In Mods → Performance, select Sodium, review the files and restart Minecraft. The Perch builds for all ten HUD targets include a separate Fabric JAR named perch-sodium.jar. Its code activates only when Fabric loads Sodium. Disabling or removing Sodium under Installed also stops the companion at the next launch. Local Sodium JARs work through the same Fabric check.
+In Mods → Performance, select Sodium, review the files and restart Minecraft. The Perch builds for all thirteen HUD targets include a separate Fabric JAR named perch-sodium.jar. Its code activates only when Fabric loads Sodium. Disabling or removing Sodium under Installed also stops the companion at the next launch. Local Sodium JARs work through the same Fabric check.
 
 After sustained frames of 20 ms or longer, inventory and equipment snapshots and the frame graph refresh at 10 Hz instead of 20 Hz. The graph shows the slowest sample in each group of four. Raw frame samples, 1% lows, input, world rendering and Sodium settings stay unchanged. Normal detail returns after recovery.
 

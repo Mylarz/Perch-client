@@ -434,6 +434,16 @@ pub struct DeviceCodeInfo {
     pub interval: u64,
 }
 
+// The launcher attempts to copy the public user code before the browser takes focus.
+#[tauri::command]
+pub async fn cmd_open_device_login(url: String) -> Result<(), String> {
+    if !AUTH_ACTIVE.load(Ordering::SeqCst) || *auth_cancel_sender().borrow() {
+        return Err("Sign-in is no longer active".into());
+    }
+    validate_verification_uri(&url).map_err(|e| e.to_string())?;
+    open::that(url).map_err(|_| "Open the Microsoft sign-in page manually.".to_owned())
+}
+
 #[tauri::command]
 pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
     let id = registration(BUILD_ID).map_err(|e| e.to_string())?;
@@ -475,7 +485,6 @@ pub async fn cmd_start_auth(app: AppHandle) -> Result<DeviceCodeInfo, String> {
         return Err("Authentication cancelled".to_string());
     }
 
-    let _ = open::that(&code.verification_uri);
     let info = DeviceCodeInfo {
         user_code: code.user_code.clone(),
         verification_url: code.verification_uri.clone(),
