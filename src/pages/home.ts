@@ -1,5 +1,5 @@
 import { preferences } from '../preferences';
-import { hasHud, hudRequirement } from '../hud';
+import { readPerformance, hasHud, hudRequirement } from '../hud';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, navigateTo } from '../main';
 import { editFromHome } from './instances';
@@ -198,6 +198,7 @@ export async function renderHomePage() {
     if (!account) return document.getElementById('account-badge')?.click();
     if (preferences.confirmPlay === 'true' && !confirm('Launch ' + current?.name + ' (' + current?.version + ')?')) return;
     const opts: LaunchOptions = {
+      performance: current && hasHud(current.loader, current.version) ? readPerformance(selected, current.version) : undefined,
       instance_id: selected, account_uuid: account,
       close_launcher: appConfig?.settings.close_on_launch ?? false
     };

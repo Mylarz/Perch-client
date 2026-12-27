@@ -98,6 +98,25 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await assert.rejects(ctx.installPlan(stale,replacement,false),/Mod state changed/)
  assert.equal(JSON.stringify(profiles),before)
  console.log('Version-only conflicts and mod state changes during install passed')
+ const bbe='ONZm0H7Y'
+ catalog[bbe]=[build('static',['AANobbMI','P7dR8mSH'])]
+ catalog[bbe][0].dependencies[0].version_id='pinned'
+ catalog[sodium]=[build('latest'),build('pinned')]
+ const pinned=await ctx.performancePlan(b,[sodium,bbe])
+ assert.equal(pinned.get(sodium).id,'pinned')
+ assert.equal(pinned.size,2)
+ await assert.rejects(ctx.performancePlan({...b,custom_mods:['bbe-fabric-1.jar']},[bbe]),/Local Better Block/)
+ catalog[sodium]=[build('latest')]
+ await assert.rejects(ctx.performancePlan(b,[sodium,bbe]),/different Sodium/)
+ storage.set('perch.performance.a',JSON.stringify({target:144,preset:'quality',backend:'vulkan'}))
+ assert.equal(ctx.readPerformance('a','26.2').backend,'vulkan')
+ assert.equal(ctx.readPerformance('a','1.21.11').backend,'default')
+ assert.equal(ctx.readPerformance('b','26.2').target,0)
+ storage.set('perch.performance.a','malformed')
+ assert.equal(ctx.readPerformance('a','26.2').preset,'custom')
+ assert.equal(ctx.suggestedPreset(8192,8),'maximum')
+ assert.equal(ctx.suggestedPreset(16384,12),'balanced')
+ console.log('Pinned Sodium, nested API, graphics isolation and recommendation checks passed')
  const originalInvoke=ctx.invoke
  const batch=new Map(Array.from({length:7},(_,i)=>['id'+i,build('file'+i)]))
  const turn=()=>new Promise(resolve=>setImmediate(resolve))
@@ -136,3 +155,16 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  await assert.rejects(installFile(a,f('old')),/Profile changed/)
  console.log('Profile routing, concurrent changes, retry, metadata and stale version checks passed')
 })()
+
+const bench=vm.createContext({})
+vm.runInContext(ts(fs.readFileSync('src/benchmarks.ts','utf8').replace(/^export /gm,'')),bench)
+const sample=bench.parseRun('frame_ns\n'+('10000000\n'.repeat(999))+'100000000\n')
+assert.equal(sample.tail,10)
+assert.equal(sample.p99,10)
+assert.equal(sample.low.toFixed(2),'52.63')
+const summary=bench.parseRun('frames,avg_fps,low_1,low_0_1,p50_ms,p99_ms\n1000,99.11,52.63,10,10,10')
+assert.equal(bench.medianRun([sample,summary,bench.parseRun('frame_ms\n100\n')]).fps,sample.fps)
+assert.throws(()=>bench.parseRun('frame_ms\n0\n'))
+assert.throws(()=>bench.parseRun('frame_ms\nNaN\n'))
+assert.throws(()=>bench.parseRun('slot,draws\n0,1\n'))
+console.log('Frame imports, invalid CSV rejection and median checks passed')

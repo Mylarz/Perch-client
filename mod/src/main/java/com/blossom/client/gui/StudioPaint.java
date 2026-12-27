@@ -30,7 +30,10 @@ public final class StudioPaint {
 
     public static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int color, boolean outline) {
         int u = (outline ? 384 : 0) + (h <= 34 ? 4 : 132);
-        if (h <= 34) {
+        if (w == h && h <= 34) {
+            // The complete atlas tile already has the desired aspect ratio.
+            draw(g, x, y, w, h, u, 4, 96, 96, color);
+        } else if (h <= 34) {
             row(g, x, y, w, h, u, 4, 96, Math.min(w / 2, Math.round(h * 44f / 96)), 44, color);
         } else {
             int r = Math.min(12, Math.min(w,h) / 2);

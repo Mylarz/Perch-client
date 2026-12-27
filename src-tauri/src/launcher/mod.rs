@@ -3,6 +3,7 @@
 
 mod arguments;
 mod managed_mods;
+mod performance;
 
 use anyhow::{anyhow, bail, Result};
 use reqwest::Client;
@@ -145,6 +146,8 @@ pub struct LaunchOptions {
     pub instance_id: String,
     pub account_uuid: String,
     pub close_launcher: bool,
+    #[serde(default)]
+    pub performance: Option<performance::Performance>,
 }
 
 // ─── Game Launcher ────────────────────────────────────────────────────────────
@@ -407,7 +410,14 @@ impl GameLauncher {
         {
             jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
         }
-        let game_args = Self::build_game_args(&version_profile, &replacements, &features)?;
+        let mut game_args = Self::build_game_args(&version_profile, &replacements, &features)?;
+        if let Some(tuning) = opts
+            .performance
+            .as_ref()
+            .filter(|_| bundled_jar(&instance).is_some())
+        {
+            tuning.apply(&instance.version, &mut jvm_args, &mut game_args)?;
+        }
 
         // ── 10. Ensure natives directory exists (LWJGL 3 extracts here if needed)
         tokio::fs::create_dir_all(&natives_dir).await?;

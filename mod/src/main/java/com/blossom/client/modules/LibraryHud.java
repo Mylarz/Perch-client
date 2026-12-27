@@ -475,10 +475,11 @@ final class LibraryHud {
             (id==71?keyboard:custom).draw(g,mc,x,y,HudLayout.WIDTH[slot]);
         } else if (id==163 || id==198 || id==219 || id==240) {
             pictures.get(id).draw(g,x,y,HudLayout.WIDTH[slot],HudLayout.HEIGHT[slot]);
-        } else if (id==216) {
+        } else if (id==216 && Performance.pressure()<2) {
             net.minecraft.client.gui.screens.inventory.InventoryScreen.extractEntityInInventoryFollowsMouse(
                 g,x,y,x+44,y+74,32,.0625f,x+22,y+34,mc.player);
-        } else if (id==239) {
+        } else if (id==239 || id==216) {
+            if (id==216) { x+=10; y+=25; }
             var skin=mc.player.getSkin().body().texturePath();
             var pipe=net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED;
             g.blit(pipe,skin,x,y,8f,8f,24,24,8,8,64,64,0xffffffff);

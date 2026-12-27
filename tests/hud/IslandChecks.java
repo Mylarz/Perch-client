@@ -35,6 +35,13 @@ public final class IslandChecks {
         samples.ping(-1);
         assert samples.count() == 0 && !samples.slow();
         samples.clear();
+        for(int i=0; i<30; i++) samples.ping(195);
+        assert samples.runs()==1 && samples.end(0)==30;
+        samples.ping(200);
+        assert samples.runs()==2 && samples.height(0)==-13 && samples.height(1)==13;
+        assert samples.end(0)==1 && samples.end(1)==30;
+        samples.ping(-1);
+        assert samples.runs()==0;
         samples.fps(123);
         assert samples.min == 123 && samples.max == 123 && samples.average == 123;
         System.out.println("Island and HUD samples passed");

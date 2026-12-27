@@ -82,6 +82,7 @@ export interface VersionManifest {
 }
 
 export interface LaunchOptions {
+  performance?: ReturnType<typeof import('./hud').readPerformance>;
   instance_id: string;
   account_uuid: string;
   close_launcher: boolean;

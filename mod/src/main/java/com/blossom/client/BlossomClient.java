@@ -35,6 +35,7 @@ public class BlossomClient implements ClientModInitializer {
     public static CapeManager    capeManager;
 
     public static KeyMapping kbMenu;
+    private static KeyMapping benchmark;
     public static KeyMapping kbFreeCamera;
     public static KeyMapping kbFullbright;
     public static KeyMapping kbComboReset;
@@ -57,8 +58,11 @@ public class BlossomClient implements ClientModInitializer {
         kbComboReset = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.comboreset", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R,  KeyMapping.Category.MISC));
 
+        benchmark = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "Perch benchmark", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8, KeyMapping.Category.MISC));
         // Apply instance bindings after Minecraft has restored options.txt.
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            Performance.configure(client);
             BlossomConfig.Keybinds keys = config.keybinds;
             if (keys == null) return;
             bind(kbMenu, keys.menu);
@@ -78,6 +82,7 @@ public class BlossomClient implements ClientModInitializer {
         capeManager   = new CapeManager();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            Performance.tick(client, benchmark.consumeClick());
             if (kbMenu.consumeClick() && client.player != null && GameGui.screen(client) == null) {
                 GameGui.open(client, new BlossomMenuScreen());
             }
@@ -195,15 +200,17 @@ public class BlossomClient implements ClientModInitializer {
                         HudWidget widget = visible[i];
                         int slot = widget.slot();
                         int x = HudLayout.left(slot, w), y = HudLayout.top(slot, h);
+                        long timer = Performance.startWidget();
                         HudLayout.begin(ctx, slot, x, y);
                         try { widget.render(ctx, x, y); }
-                        finally { HudLayout.end(ctx); }
+                        finally { HudLayout.end(ctx); Performance.endWidget(slot, timer); }
                     }
                     telemetry.render(ctx, client, w, h, now);
                     if (showKeys) {
+                        long keysTimer = Performance.startWidget();
                         HudLayout.begin(ctx, 4, HudLayout.left(4, w), HudLayout.top(4, h));
                         try { keystrokesHud.render(ctx, client, w, h, now); }
-                        finally { HudLayout.end(ctx); }
+                        finally { HudLayout.end(ctx); Performance.endWidget(4, keysTimer); }
                     }
                 } finally {
                     if (scale != 1) ctx.pose().popMatrix();

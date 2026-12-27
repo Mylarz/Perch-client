@@ -38,7 +38,21 @@ Perch looks for the Java major requested by the game in your configured executab
 
 ## In-game performance
 
-Open Mods, choose a Fabric profile and select Performance. Sodium, Lithium and FerriteCore are preselected for a fresh profile. ImmediatelyFast and Entity Culling are optional. Review selection checks stable releases for the selected Minecraft version and loader, then lists required files before installation. Perch downloads from Modrinth after confirmation. Sodium and other Modrinth downloads remain optional. Disable a mod under Installed and restart to compare. For a profile with shaders or a custom renderer, check compatibility before changing renderers.
+Open Mods > Performance for a Fabric profile. The recommended selection includes Sodium, Lithium, FerriteCore, ImmediatelyFast and Entity Culling. Review and install checks stable builds and dependencies before asking for confirmation. The other options include More Culling, Better Block Entities, Dynamic FPS, Krypton, Noisium, ModernFix and experimental C2ME. Availability varies by version. Deselect unavailable items. Test world generation changes on a copy. Restart after changing mods.
+
+Frame settings apply to the selected profile on the next launch. Custom leaves the current video settings alone. Maximum FPS, Competitive, Balanced and Quality write the displayed Minecraft video settings each launch. Switching back to Custom stops applying them but does not restore old values. The hardware suggestion uses system RAM and logical processors. Choose a preset manually where several profiles share a game directory.
+
+The adaptive target is optional and independent of the FPS cap. Match it to a sustainable frame rate. A half-second window of missed deadlines reduces ambient particles, distant capes and map sampling in stages. Later stages substitute a skin portrait for the HUD player model. The pressure level also affects graph preparation, ping bar batching and inventory snapshots. Five healthy windows restore one stage. Combat particles, world simulation and player visibility are outside this controller. Presets separately change Minecraft's own particle and entity distance settings.
+
+Minecraft 26.2 exposes a graphics API preference. Minecraft tries the preferred backend first. If Vulkan fails to start with a particular driver or mod, select OpenGL in the launcher and save. Leave Game default selected for the game's own choice.
+
+### Record a benchmark
+
+Press F8 in a focused world. Allow 15 seconds for warmup, then repeat a fixed 60-second route. Press F8 again to cancel. A menu, pause, disconnect, world change or loss of focus interrupts the run. Rebind Perch benchmark in Controls if needed.
+
+Each run writes four CSV files under perch-benchmarks in the game directory. The summary records average FPS, 1% and 0.1% lows, P50, P99, maximum frame time, peak sampled heap, JVM collection time and requested and active graphics APIs. The frames file preserves individual intervals in nanoseconds. The heap file samples used Java memory roughly four times per second. The widgets file reports elapsed CPU time around HUD draw submissions by slot, including some instrumentation overhead. It does not measure GPU execution. The buffer holds up to 240,000 frames per run.
+
+Open Compare benchmark runs in Mods > Performance. Select one to three summary CSVs per side or external single-column frame intervals with header frame_ms or frame_ns. Pick one file per run. Use the same recorder across clients, match all settings and choose the same scene. The launcher calculates per-metric medians locally. A negative FPS cost means the candidate was faster. Repeat with F8 separately for widget diagnostics.
 
 Use Right Shift, More HUD widgets, More to switch on the 1% low and frame time displays. The sample window holds up to 1,024 HUD frame intervals. The 1% low value is the reciprocal of the mean of the slowest 1% of those intervals. P99 shows the 99th percentile interval in milliseconds. Samples start after 100 intervals and refresh once per second. Menus reset the window. The optional graph shows the most recent 64 frames and highlights intervals longer than 16.7 ms.
 

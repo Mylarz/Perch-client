@@ -15,6 +15,7 @@ public abstract class GameRendererMixin {
     private void onRender(CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
         if (client == null) return;
+        com.blossom.client.modules.Performance.frame(client);
 
         if (BlossomClient.freeCamera != null && BlossomClient.freeCamera.isEnabled())
             BlossomClient.freeCamera.updateMovement(client);

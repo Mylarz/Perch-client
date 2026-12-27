@@ -5,6 +5,8 @@ import net.minecraft.client.gui.screens.Screen;
 
 public final class GameGui {
     private GameGui() {}
+    public static String backend() { return com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().backendName(); }
+    public static void notice(Minecraft client, net.minecraft.network.chat.Component text) { client.gui.hud.setOverlayMessage(text, false); }
 
     public static Screen screen(Minecraft client) {
         return client.gui.screen();

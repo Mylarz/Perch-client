@@ -1897,3 +1897,15 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
     scale:.976; transition-duration:65ms;
   }
 }
+
+.perch-tuning { padding: 18px 20px; border: 1px solid #ffffff20; border-radius: 16px; background: #ffffff04; }
+.perch-tuning h2 { font-size: 17px; margin: 0 0 14px; }
+.tuning-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: 12px; }
+#tab-performance .tuning-fields label { display: flex; flex-direction: column; align-items: stretch; gap: 7px; border: none; padding: 0; font-size: 13px; }
+.tuning-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+#tab-performance .perch-tuning p { margin: 14px 0 0; font-size: 13px; }
+#tab-performance .benchmark-files { margin-top: 14px; }
+.benchmark-files summary { font-weight: 600; cursor: pointer; }
+#tab-performance .benchmark-files label { margin-top: 12px; grid-template-columns: 90px minmax(0,1fr); padding: 10px 0 0; }
+#tab-performance .benchmark-files input { width: 100%; height: auto; }
+.benchmark-files input::file-selector-button { background: #ffffff10; color: inherit; border: 1px solid #ffffff25; border-radius: 7px; padding: 8px; margin-right: 10px; cursor: pointer; }

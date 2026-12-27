@@ -601,6 +601,7 @@ public final class Telemetry {
     public void render(GuiGraphicsExtractor g, Minecraft client, int w, int h, long now) {
         if (lastWorld != client.level || lastPlayer != client.player || drawCount == 0 || revision != HudLayout.revision()) return;
         long period = adaptive ? sodium.period(now) : 50_000_000L;
+        period = Math.max(period, 50_000_000L + Performance.pressure() * 25_000_000L);
         if (HudLayout.eco()) period = Math.max(period, 100_000_000L);
         if (HudLayout.enabled(33) || HudLayout.enabled(34)) {
             if (GameGui.screen(client) != null) frames.reset();
@@ -609,6 +610,7 @@ public final class Telemetry {
         for (int n = 0; n < drawCount; n++) {
             int i = drawable[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
+            long timer = Performance.startWidget();
             HudLayout.begin(g, i, x, y);
             try {
                 switch (i) {
@@ -618,7 +620,15 @@ public final class Telemetry {
                         if (color != 0) StudioPaint.card(g, x, y, 132, 34, color);
                         HudLine.measure(client.font, lines[i], i);
                         HudLine.paint(g, client.font, lines[i], i, x + 5, y + 3, HudLayout.ink(), color == 0);
-                        for (int age = 0; age < samples.count(); age++) {
+                        if (Performance.pressure() > 0) {
+                            int right = x + 125;
+                            for (int r = 0; r < samples.runs(); r++) {
+                                int bar = samples.height(r);
+                                int left = x + 126 - 4 * samples.end(r);
+                                g.fill(left, y + 32 - Math.abs(bar), right, y + 32, bar < 0 ? 0xFFFF9575 : HudLayout.ink());
+                                right = left - 1;
+                            }
+                        } else for (int age = 0; age < samples.count(); age++) {
                             int ping = samples.recent(age);
                             int left = x + 122 - age * 4;
                             int bar = Math.clamp(ping / 15, 1, 18);
@@ -651,7 +661,7 @@ public final class Telemetry {
                         else if (lines[i] != null) HudLine.draw(g, client.font, lines[i], x, y, i);
                     }
                 }
-            } finally { HudLayout.end(g); }
+            } finally { HudLayout.end(g); Performance.endWidget(i, timer); }
         }
     }
 }

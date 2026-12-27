@@ -35,6 +35,7 @@ def legacySources = tasks.register('legacySources', Sync) {
                        .replace('.identifier()', '.location()')
         }
         if (oldInput) {
+            line = line.replace('SubmitNodeCollector', 'MultiBufferSource').replace('AvatarRenderState', 'PlayerRenderState').replace('submit(Lcom/mojang/blaze3d/vertex/PoseStack;', 'render(Lcom/mojang/blaze3d/vertex/PoseStack;')
             if (line.startsWith('import net.minecraft.client.input.') ||
                 line.startsWith('import net.minecraft.core.ClientAsset;')) return null
             line = line.replace('KeyMapping.Category.MISC', 'KeyMapping.CATEGORY_MISC')

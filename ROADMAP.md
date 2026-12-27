@@ -4,6 +4,10 @@ Open work for the 1.0.5 development branch. Remove an item once its scope is com
 
 ## Release checks
 
+- [ ] Verify F8 timing and CSVs against an independent recorder on Windows. Capture three matched runs in each of seven scenes for Vanilla, Fabric with Sodium, three Perch configurations, Lunar, Badlion and Fabulously Optimized.
+- [ ] Test Vulkan fallback on 26.2 with supported drivers, shaders and resource packs. Verify adaptive capes, ambient particles, HUD model quality and recovery on every Fabric target.
+- [ ] Profile name tags and armor stands in crowded scenes before adding renderer changes. Track retained heap across repeated world switches and investigate sustained growth.
+
 - [ ] Measure frame times in the same world with the map moving, hidden and stationary. Compare dense HUD edits with Sodium on and off.
 - [ ] Test simultaneous mod downloads on Windows. Interrupt one transfer, retry with a warm cache and verify the profile stays unchanged until every file passes verification.
 

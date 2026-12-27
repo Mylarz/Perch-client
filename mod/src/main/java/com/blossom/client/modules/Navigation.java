@@ -139,7 +139,7 @@ public final class Navigation {
                 centerX = x;
                 centerZ = z;
             }
-            int budget = HudLayout.eco() ? 8 : 16;
+            int budget = Math.min(HudLayout.eco() ? 8 : 16, 16 - 4 * Performance.pressure());
             for (int i = 0; i < budget; i++) {
                 int k = next;
                 next = (next + 73) % MapSurface.CELLS;

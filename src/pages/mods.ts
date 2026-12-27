@@ -1,4 +1,5 @@
-import { hasHud, hudRequirement } from '../hud';
+import { compareRuns } from '../benchmarks';
+import { presets, targets, backends, suggestedPreset, readPerformance, hasHud, hudRequirement } from '../hud';
 // Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
@@ -553,6 +554,8 @@ async function resolvePlan(inst: Instance, project: string, root: Build, plan: P
       if (!child) throw new Error('A required dependency has no project ID.');
       const pin = dep.version_id;
       if (child === HOTWIRE) continue;
+      // The matching HUD jar already includes Fabric API. Explicit version pins still matter.
+      if (child === 'P7dR8mSH' && !pin && hasHud(inst.loader, inst.version)) continue;
       if (plan.has(child)) {
         if (pin && plan.get(child)?.id !== pin) throw new Error('Conflicting versions for ' + child);
         continue;
@@ -824,32 +827,108 @@ const performanceMods = [
   { id: 'AANobbMI', name: 'Sodium', purpose: 'Chunk rendering', recommended: true },
   { id: 'gvQqBUqZ', name: 'Lithium', purpose: 'Game logic and integrated server ticks', recommended: true },
   { id: 'uXXizFIs', name: 'FerriteCore', purpose: 'Memory use', recommended: true },
-  { id: '5ZwdcRci', name: 'ImmediatelyFast', purpose: 'HUD and immediate rendering', recommended: false },
-  { id: 'NNAgCjsB', name: 'Entity Culling', purpose: 'Skip hidden entities and block entities', recommended: false },
+  { id: '5ZwdcRci', name: 'ImmediatelyFast', purpose: 'HUD and immediate rendering', recommended: true },
+  { id: 'NNAgCjsB', name: 'Entity Culling', purpose: 'Skip hidden entities and block entities', recommended: true },
+  { id: '51shyZVL', name: 'More Culling', purpose: 'Skip hidden faces and foliage', recommended: false },
+  { id: 'ONZm0H7Y', name: 'Better Block Entities', purpose: 'Batch static chests and other block entities with Sodium', recommended: false },
+  { id: 'LQ3K71Q1', name: 'Dynamic FPS', purpose: 'Reduce background power use', recommended: false },
+  { id: 'fQEb0iXm', name: 'Krypton', purpose: 'Networking', recommended: false },
+  { id: 'KuNKN7d2', name: 'Noisium', purpose: 'World generation on older releases', recommended: false },
+  { id: 'nmDcB62a', name: 'ModernFix', purpose: 'Memory and loading on compatible releases', recommended: false },
+  { id: 'VSNURh3q', name: 'C2ME', purpose: 'Experimental parallel chunk processing. Test on a world copy.', recommended: false },
 ];
 
 async function performancePlan(inst: Instance, projects: string[]): Promise<Plan> {
   if (inst.loader !== 'Fabric') throw new Error('Choose a Fabric profile.');
   const selected = performanceMods.filter(mod => projects.includes(mod.id));
   if (!selected.length) throw new Error('Select at least one mod.');
-  const roots = await Promise.all(selected.map(async mod => {
-    const versions = await compatible(inst, mod.id);
-    const build = versions.find(v => v.version_type === 'release');
-    if (!build) throw new Error('No stable ' + mod.name + ' build for ' + inst.version + '. Deselect it to continue.');
-    return [mod.id, build] as const;
-  }));
+  const releases = new Map<string,Build[]>();
+  // Bound metadata requests even when every optional project is selected.
+  for (let i=0; i<selected.length; i+=4) {
+    await Promise.all(selected.slice(i,i+4).map(async mod => {
+      const builds = (await compatible(inst, mod.id)).filter(v => v.version_type === 'release');
+      if (!builds.length) throw new Error('No stable ' + mod.name + ' build for ' + inst.version + '. Deselect it to continue.');
+      releases.set(mod.id, builds);
+    }));
+  }
   const plan: Plan = new Map();
-  for (const [id, root] of roots) {
+  // BBE sometimes requires an exact Sodium build. Resolve that constraint before adding Sodium.
+  const bbe = releases.get('ONZm0H7Y')?.[0];
+  const sodiumPin = bbe?.dependencies.find(d => d.dependency_type === 'required' && d.project_id === 'AANobbMI')?.version_id;
+  for (const {id} of selected) {
+    const versions = releases.get(id)!;
+    const required = id === 'AANobbMI' ? sodiumPin : undefined;
+    const root = required ? versions.find(v => v.id === required) : versions[0];
+    if (!root) throw new Error('Better Block Entities needs a different Sodium release. Deselect it to continue.');
     await resolvePlan(inst, id, root, plan);
   }
   for (const path of inst.custom_mods) {
     if (receipt(path) || inst.disabled_mods?.includes(path)) continue;
     const name = (path.split(/[\\/]/).pop() || '').toLowerCase().replace(/[-_ ]/g, '');
     const match = performanceMods.find(mod => plan.has(mod.id) &&
-      name.startsWith(mod.name.toLowerCase().replace(/ /g, '')));
+      (name.startsWith(mod.name.toLowerCase().replace(/ /g, '')) ||
+       (mod.id === 'ONZm0H7Y' && /^bbe(fabric|[0-9])/.test(name))));
     if (match) throw new Error('Local ' + match.name + ' JAR detected. Deselect it or remove the local copy first.');
   }
   return plan;
+}
+
+function renderTuning(panel: HTMLElement, inst: Instance) {
+  const saved = readPerformance(inst.id, inst.version);
+  const card = document.createElement('section');
+  card.className = 'perch-tuning';
+  card.innerHTML = '<h2>Frame settings</h2><div class="tuning-fields"></div><p role="status"></p><div class="tuning-actions"></div>';
+  const fields = card.querySelector('.tuning-fields')!;
+  const info = card.querySelector('p')!;
+  function picker(title: string, values: readonly (string|number)[], names: string[], current: string|number) {
+    const label = document.createElement('label');
+    const select = document.createElement('select');
+    select.className = 'select-field';
+    values.forEach((v,i) => select.add(new Option(names[i], String(v), false, v === current)));
+    label.append(title,select);
+    fields.append(label);
+    return select;
+  }
+  const preset = picker('Graphics',presets,['Custom','Maximum FPS','Competitive','Balanced','Quality'],saved.preset);
+  const target = picker('Adaptive target',targets,targets.map(v => v ? v + ' FPS' : 'Off · no target'),saved.target);
+  const backend = inst.version === '26.2'
+    ? picker('Graphics API',backends,['Game default','OpenGL','Vulkan'],saved.backend) : undefined;
+  const descriptions: Record<string,string> = {
+    custom:'Keep current Minecraft video settings.',
+    maximum:'6 chunks · 5 simulation · 50% entity distance · minimal particles · shadows and clouds off · no blend.',
+    competitive:'8 chunks · 5 simulation · 75% entity distance · minimal particles · shadows and clouds off · no blend.',
+    balanced:'12 chunks · 8 simulation · 100% entity distance · fewer particles · shadows on · fast clouds · blend 2.',
+    quality:'20 chunks · 12 simulation · 125% entity distance · all particles · shadows on · fancy clouds · blend 5.'
+  };
+  function describe() {
+    info.textContent = descriptions[preset.value] +
+      (preset.value === 'custom' ? '' : ' This overwrites these video settings at every launch. Custom stops applying changes.') +
+      (backend?.value === 'vulkan' ? ' Requires compatible drivers and mods. Select OpenGL here if startup fails.' : '');
+  }
+  card.onchange = describe;
+  describe();
+  const suggest = action('Suggest from hardware', async () => {
+    try {
+      const ram = await invoke<number>('cmd_get_system_ram');
+      preset.value = suggestedPreset(ram, navigator.hardwareConcurrency || 4);
+      describe();
+      info.textContent += ' Based on RAM and CPU threads. Save to apply.';
+    } catch { showToast('Hardware details unavailable.', 'error'); }
+  });
+  const save = action('Save frame settings', () => {
+    try {
+      localStorage.setItem('perch.performance.' + inst.id, JSON.stringify({
+        preset:preset.value, target:Number(target.value), backend:backend?.value ?? 'default'
+      }));
+      showToast('Saved for the next launch of ' + inst.name, 'success');
+    } catch { showToast('Unable to save frame settings.', 'error'); }
+  });
+  save.classList.add('download');
+  card.querySelector('.tuning-actions')!.append(suggest,save);
+  const help = document.createElement('p');
+  help.textContent = 'The target adjusts effects and HUD refresh without limiting FPS. Press F8 in a world for a 15s warmup and 60s test. Results go to perch-benchmarks in the game folder.';
+  card.append(help);
+  panel.append(card);
 }
 
 function renderPerformance(inst: Instance) {
@@ -858,6 +937,8 @@ function renderPerformance(inst: Instance) {
     panel.textContent = 'Select a Fabric profile to use performance mods.';
     return;
   }
+  if (hasHud(inst.loader, inst.version)) renderTuning(panel,inst);
+  compareRuns(panel);
   const header = document.createElement('p');
   header.textContent = 'Choose optional Modrinth mods for ' + inst.name + ' · Fabric ' + inst.version +
     '. Review the compatible releases before installing. Changes apply on the next launch.';
@@ -884,8 +965,8 @@ function renderPerformance(inst: Instance) {
   });
   const result = document.createElement('p');
   result.setAttribute('role', 'status');
-  const review = action('Review selection', async () => {
-    review.disabled = true;
+  const review = action('Review and install', async () => {
+    review.disabled = recommended.disabled = true;
     checks.forEach(c => c.disabled = true);
     result.textContent = 'Checking stable releases and dependencies…';
     try {
@@ -901,10 +982,16 @@ function renderPerformance(inst: Instance) {
     } catch (e) {
       result.textContent = String(e);
     } finally {
-      review.disabled = false;
+      review.disabled = recommended.disabled = false;
       checks.forEach(c => c.disabled = false);
     }
   });
   review.classList.add('download');
-  panel.append(review, result);
+  const recommended = action('Select recommended', () => {
+    checks.forEach((box,i) => { box.checked = performanceMods[i].recommended && !projects.has(box.value); });
+  });
+  const actions = document.createElement('div');
+  actions.className = 'tuning-actions';
+  actions.append(review,recommended);
+  panel.append(actions, result);
 }
