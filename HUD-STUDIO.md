@@ -36,8 +36,8 @@ Shield status checks the hands and cooldown. Armor alert shows the weakest worn 
 Run from the repository root with JDK 21 or newer.
 
 ```sh
-javac -d build/hud-tests mod/src/main/java/com/blossom/client/modules/IslandEvents.java mod/src/main/java/com/blossom/client/modules/HudSamples.java tests/hud/IslandChecks.java
-java -ea -cp build/hud-tests com.blossom.client.modules.IslandChecks
+javac -d build/hud-tests mod/src/main/java/com/perch/client/modules/IslandEvents.java mod/src/main/java/com/perch/client/modules/HudSamples.java tests/hud/IslandChecks.java
+java -ea -cp build/hud-tests com.perch.client.modules.IslandChecks
 ```
 
 ## Plus widgets
@@ -71,10 +71,10 @@ Open Right Shift → More HUD widgets → Library. Choose a category, then press
 
 ### Regression checks
 
-Run `node tests/channels.mjs` from the repository root. Compile HudCatalog.java and tests/hud/CatalogChecks.java together and run com.blossom.client.CatalogChecks with assertions enabled. LibraryChecks.java exercises sidebar labels, clock boundaries, feed expiry and registration on an isolated client classpath. Verify both legacy and modern game launches before releasing. Benchmark maps, keyboard, images, player model and integrations separately, including reconnects, changes in screen size and disabled switches.
+Run `node tests/channels.mjs` from the repository root. Compile HudCatalog.java and tests/hud/CatalogChecks.java together and run com.perch.client.CatalogChecks with assertions enabled. LibraryChecks.java exercises sidebar labels, clock boundaries, feed expiry and registration on an isolated client classpath. Verify both legacy and modern game launches before releasing. Benchmark maps, keyboard, images, player model and integrations separately, including reconnects, changes in screen size and disabled switches.
 
 ### Repeatable HUD measurements
 
 Compile the HUD checks against the compiled client classes. Run each in a fresh JVM with assertions enabled. StudioChecks covers editing and layout bounds. MapSurfaceChecks compares cached rectangles against individual cells through movement and terrain changes.
 
-For a local comparison, run com.blossom.client.gui.StudioBenchmark on the same JDK and hardware before and after a change. It warms up for 2,000 edits, measures five sets of 2,000 moves with an undo and redo every eighth move, then alternates window widths with all widgets enabled. It measures editor thread allocation and layout time. Measure game frame times separately.
+For a local comparison, run com.perch.client.gui.StudioBenchmark on the same JDK and hardware before and after a change. It warms up for 2,000 edits, measures five sets of 2,000 moves with an undo and redo every eighth move, then alternates window widths with all widgets enabled. It measures editor thread allocation and layout time. Measure game frame times separately.

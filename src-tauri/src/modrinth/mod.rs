@@ -7,13 +7,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
 const API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str =
-    "PerchClient/1.1.0 (https://github.com/Mylarz/blossom-client-releases/issues)";
+const USER_AGENT: &str = "PerchClient/1.1.0 (https://github.com/Mylarz)";
 
 // ─── API types ────────────────────────────────────────────────────────────────
 
@@ -566,7 +565,7 @@ fn normalize_sha1(value: &str) -> Result<String, String> {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 fn mod_cache_dir(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app.path().app_data_dir()?.join("mod-cache"))
+    Ok(crate::config::storage_dir(app)?.join("mod-cache"))
 }
 
 #[cfg(test)]

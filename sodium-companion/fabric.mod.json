@@ -15,7 +15,6 @@
     "sodium": "*"
   },
   "contact": {
-    "homepage": "https://github.com/Mylarz/blossom-client-releases",
-    "issues": "https://github.com/Mylarz/blossom-client-releases/issues"
+    "homepage": "https://github.com/Mylarz"
   }
 }

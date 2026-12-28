@@ -17,7 +17,7 @@ All work ships together as 1.1.0-rc.1. Use START-HERE.txt and the local test che
 - [ ] Test warm-cache launches with a valid existing account during a network outage. Confirm missing files and expired credentials require connectivity.
 - [ ] Verify the Replay Mod discovery and folder shortcut with a compatible installation. Native recording controls, background chunk scheduling, full German translation and complete manual-JAR dependency detection remain open.
 
-- [ ] Verify archive recovery, backups, duplicate-with-worlds and disk-full behavior in the packaged Windows app. Restore a disposable save and compare its files. Check migration from prior Blossom and Perch installations.
+- [ ] Verify archive recovery, backups, duplicate-with-worlds and disk-full behavior in the packaged Windows app. Restore a disposable save and compare its files. Check migration from prior Perch installations.
 - [ ] Check the multiplayer mask with imported layouts and LAN mode changes. Verify F5, remapping, detached view, world changes and brightness restoration with the actual game. Review additional restrictions for each server.
 - [ ] Keep the website offline. Before public distribution, review third-party licenses and establish a private support route without publishing personal details.
 

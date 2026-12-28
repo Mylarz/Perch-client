@@ -651,7 +651,7 @@ input, textarea, [contenteditable] { user-select: text; }
 
 .mod-icon img { width: 100%; height: 100%; object-fit: cover; }
 
-/* .mod-info used in blossom mod cards */
+/* .mod-info used in Perch mod cards */
 .mod-info { flex: 1; min-width: 0; }
 /* .mod-meta used in browse cards */
 .mod-meta { flex: 1; min-width: 0; }
@@ -1944,3 +1944,8 @@ dialog.perch-commands{margin:auto;padding:20px;border:1px solid #49515d;border-r
 .shot-editor select{background:#242534;color:#fff;padding:6px;border-radius:6px}
 .shot-editor input{vertical-align:middle;max-width:30%}
 #publisher .command-open[aria-pressed=true]{color:#ffdc81}
+
+/* Keep the original launcher layout until extra controls are enabled.
+   A paused queue must always expose its resume action. */
+:root:not([data-pref-extras=true]) :is(.launcher-extra, #perch-recovery,
+  #publisher .command-open:not([aria-pressed=true])) { display:none !important; }

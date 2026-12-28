@@ -1,6 +1,6 @@
-package com.blossom.client.gui;
+package com.perch.client.gui;
 import java.util.Properties;
-import static com.blossom.client.HudLayout.*;
+import static com.perch.client.HudLayout.*;
 import java.lang.management.ManagementFactory;
 
 public final class StudioBenchmark {

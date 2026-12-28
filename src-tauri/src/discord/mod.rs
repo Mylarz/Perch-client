@@ -231,7 +231,7 @@ fn build_activity(mc_version: &str, start_ts: u64, nonce: &str) -> String {
                 "details": "Perch Client",
                 "timestamps": { "start": start_ts },
                 "assets": {
-                    "large_image": "blossom_logo",
+                    "large_image": "perch_logo",
                     "large_text": "Perch Client — a high-performance Minecraft launcher"
                 },
                 "type": 0

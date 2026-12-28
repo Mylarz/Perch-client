@@ -72,9 +72,10 @@ function build(minecraft, api, companion, refresh = false) {
   const listing = spawnSync(jdk().jar, ['tf', builtJar], { encoding: 'utf8' });
   if (listing.status !== 0) throw new Error('Unable to inspect the mod with the JDK jar tool');
   const entries = listing.stdout.split(/\r?\n/);
-  for (const required of ['LICENSE_' + archiveName, 'fabric.mod.json', 'com/blossom/client/BlossomClient.class',
-    'assets/perch/textures/gui/studio.png', 'assets/perch/textures/gui/studio.png.mcmeta', 'LICENSE-Inter.txt',
-    'com/blossom/client/gui/BlossomMenuScreen.class', 'com/blossom/client/gui/HotwirePanel.class']) {
+  for (const required of ['LICENSE_' + archiveName, 'fabric.mod.json', 'com/perch/client/PerchClient.class',
+    'perch.mixins.json', 'assets/perch-client/icon.png', 'assets/perch-client/lang/en_us.json',
+    'assets/perch-client/lang/de_de.json', 'assets/perch/textures/gui/studio.png', 'assets/perch/textures/gui/studio.png.mcmeta', 'LICENSE-Inter.txt',
+    'com/perch/client/gui/PerchMenuScreen.class', 'com/perch/client/gui/HotwirePanel.class']) {
     if (!entries.includes(required)) throw new Error('Missing mod entry: ' + required);
   }
   if (entries.some(entry => /^(net\/minecraft|assets\/minecraft|data\/minecraft)\//.test(entry) ||
@@ -96,6 +97,10 @@ function build(minecraft, api, companion, refresh = false) {
     if (license.status !== 0 || !fs.readFileSync(path.join(temp,'LICENSE-fabric-api'),'utf8').includes('Apache License'))
       throw Error('Missing Fabric API license for ' + minecraft);
     const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'fabric.mod.json'), 'utf8'));
+    if (manifest.id !== 'perch-client' || !manifest.entrypoints?.client?.includes('com.perch.client.PerchClient') ||
+        !manifest.mixins?.includes('perch.mixins.json') || !entries.includes(manifest.icon)) {
+      throw Error('Perch identity or resources missing for ' + minecraft);
+    }
     if (manifest.depends.minecraft !== minecraft ||
         manifest.depends.java !== (minecraft.startsWith('1.21.') ? '>=21' : '>=25') ||
         !manifest.jars?.some(({ file }) => file === 'META-INF/jars/fabric-api-' + api + '.jar' && entries.includes(file))) {
@@ -107,7 +112,7 @@ function build(minecraft, api, companion, refresh = false) {
 
   const resourceDir = path.join(root, 'src-tauri', 'resources');
   const filename = minecraft === readProperty('minecraft_version')
-    ? 'blossom-client-mod.jar' : `perch-${minecraft}.jar`;
+    ? 'perch-client-mod.jar' : `perch-${minecraft}.jar`;
   const resourceJar = path.join(resourceDir, filename);
   fs.mkdirSync(resourceDir, { recursive: true });
   fs.copyFileSync(builtJar, resourceJar);

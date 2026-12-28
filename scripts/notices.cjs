@@ -94,7 +94,7 @@ if (require.main === module) {
   const metadata = JSON.parse(execFileSync('cargo',['metadata','--format-version','1','--filter-platform',target,
     '--manifest-path','src-tauri/Cargo.toml'],{cwd:root,encoding:'utf8',maxBuffer:128*1024*1024}));
   const preface = [
-    'Perch Client | PerchClient project | https://github.com/Mylarz/blossom-client-releases/issues',
+    'Perch Client | PerchClient project | https://github.com/Mylarz',
     'Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.',
     'The MIT grant below covers the Perch Fabric mod and its Sodium companion only.',
     read(path.join(root,'mod/LICENSE')),

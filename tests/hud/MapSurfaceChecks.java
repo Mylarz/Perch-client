@@ -1,8 +1,8 @@
-package com.blossom.client.modules;
+package com.perch.client.modules;
 
 import java.util.Arrays;
 import java.util.Random;
-import static com.blossom.client.modules.MapSurface.*;
+import static com.perch.client.modules.MapSurface.*;
 
 public final class MapSurfaceChecks {
     private static void verify(MapSurface surface, int[] expected) {

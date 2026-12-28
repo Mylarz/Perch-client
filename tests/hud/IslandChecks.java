@@ -1,4 +1,4 @@
-package com.blossom.client.modules;
+package com.perch.client.modules;
 
 public final class IslandChecks {
     public static void main(String[] args) {

@@ -23,7 +23,12 @@ const page = read('index.html')
     ${home}
     renderHomePage().then(() => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect()
-      const valid = rect('.play-bottom').bottom <= innerHeight+1 &&
+      const recovery = document.getElementById('perch-recovery')
+      const original = getComputedStyle(recovery).display === 'none'
+      document.documentElement.dataset.prefExtras = 'true'
+      const expanded = getComputedStyle(recovery).display !== 'none'
+      delete document.documentElement.dataset.prefExtras
+      const valid = original && expanded && rect('.play-bottom').bottom <= innerHeight+1 &&
         rect('.top-tabs').right <= rect('.topbar-right').left &&
         rect('.play-controls').right <= rect('.play-rail').left+1 &&
         rect('#btn-launch').width > innerWidth * .6 &&

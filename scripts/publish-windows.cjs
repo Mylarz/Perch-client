@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
-const repo = 'Mylarz/blossom-client-releases';
+const releaseId = 1224898299;
 const target = 'x86_64-pc-windows-msvc';
 const config = require('../src-tauri/tauri.conf.json');
 const version = config.version;
@@ -90,7 +90,7 @@ function buildLocal() {
     if (jar === 'resources/THIRD-PARTY-NOTICES.txt') continue;
     const classes = run(jdk().jar,['tf',path.join('src-tauri',jar)],true).split(/\r?\n/);
     for (const screen of ['HudEditorScreen','PerchPanel','WidgetScreen']) {
-      if (!classes.includes('com/blossom/client/gui/' + screen + '.class')) throw Error('Missing ' + screen + ' in ' + jar);
+      if (!classes.includes('com/perch/client/gui/' + screen + '.class')) throw Error('Missing ' + screen + ' in ' + jar);
     }
   }
   const output=path.join(root,'releases');
@@ -111,8 +111,10 @@ function buildLocal() {
 }
 
 function publish() {
-  const api = route => JSON.parse(run('gh', ['api', '--hostname', 'github.com', 'repos/' + repo + route], true));
+  const api = route => JSON.parse(run('gh', ['api', '--hostname', 'github.com', 'repositories/' + releaseId + route], true));
   const remote = api('');
+  const repo = remote.full_name;
+  if (remote.id !== releaseId || remote.owner.login !== 'Mylarz') throw Error('Release repository mismatch');
   if (remote.private || !remote.permissions?.push) throw Error('Sign in to GitHub CLI with write access to ' + repo);
   const releases = api('/releases?per_page=100');
   checkRelease(releases);
@@ -121,7 +123,7 @@ function publish() {
   const {out,bytes,checksum,signed}=buildLocal();
   const gh = (...args) => run('gh',['release',...args,'--repo','github.com/'+repo]);
   gh('create',tag,'--draft','--prerelease','--title','Perch Client '+tag,'--notes',
-    'PerchClient project · https://github.com/Mylarz/blossom-client-releases/issues · Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Windows x64. ' + (signed?'Signed':'Unsigned') + ' local build from ' + revision.slice(0,12) + '. Check the SHA-256 before installation.',
+    'PerchClient project · https://github.com/'+repo+'/issues · Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Windows x64. ' + (signed?'Signed':'Unsigned') + ' local build from ' + revision.slice(0,12) + '. Check the SHA-256 before installation.',
     out,out+'.sha256');
   const draft = api('/releases?per_page=100').find(r => r.tag_name === tag && r.draft);
   if (!draft) throw Error('Draft unavailable for verification.');
@@ -132,7 +134,7 @@ function publish() {
   if (latest.tag_name !== tag || !latest.prerelease || latest.draft) throw Error('Check candidate publication status.');
   checkAsset(latest.assets,name+'.sha256',checksum);
   checkAsset(latest.assets,name,bytes);
-  console.log('Published', tag, 'https://github.com/Mylarz/blossom-client-releases/releases');
+  console.log('Published', tag, 'https://github.com/'+repo+'/releases');
 }
 
 module.exports = { checkAsset,checkRelease,tag,buildLocal };

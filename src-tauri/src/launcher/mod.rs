@@ -196,8 +196,35 @@ async fn sync_builtin(game: &Path, bundle: Option<&Path>) -> Result<()> {
     }
     tokio::fs::create_dir_all(&dir).await?;
     anyhow::ensure!(tools::directory(&dir), "Expected a regular mods folder");
-    let file = dir.join("blossom-client-mod.jar");
+    let file = dir.join("perch-client-mod.jar");
     let receipt = game.join(".perch-bundled.sha256");
+    // Older launchers used a different filename. Require both the exact
+    // legacy name and our matching receipt before taking ownership.
+    if !file.try_exists()? && (bundle.is_some() || receipt.try_exists()?) {
+        use sha2::{Digest, Sha256};
+        const PREVIOUS_JAR_SHA256: &str =
+            "54517dc8c2d32c2fa6eb156134355594ecb9141a29914d8f6a2d1d7b710fdfa9";
+        let mut entries = tokio::fs::read_dir(&dir).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !name.ends_with("-client-mod.jar")
+                || hex::encode(Sha256::digest(name.as_bytes())) != PREVIOUS_JAR_SHA256
+            {
+                continue;
+            }
+            let old = entry.path();
+            anyhow::ensure!(
+                tools::regular(&receipt)
+                    && receipt.metadata()?.len() == 64
+                    && tools::regular(&old)
+                    && managed_mods::digest(&old).await?
+                        == tokio::fs::read_to_string(&receipt).await?,
+                "Conflicting or modified legacy HUD mod. Back it up outside mods before launching."
+            );
+            tokio::fs::rename(old, &file).await?;
+            break;
+        }
+    }
     let desired = match bundle {
         Some(path) => Some(managed_mods::digest(path).await?),
         None => None,
@@ -209,7 +236,7 @@ async fn sync_builtin(game: &Path, bundle: Option<&Path>) -> Result<()> {
             let owned = tools::regular(&receipt)
                 && tokio::fs::metadata(&receipt).await?.len() == 64
                 && tokio::fs::read_to_string(&receipt).await? == current;
-            anyhow::ensure!(owned,"Unrecognized blossom-client-mod.jar. Back it up outside mods before launching. Your file was kept.");
+            anyhow::ensure!(owned,"Unrecognized perch-client-mod.jar. Back it up outside mods before launching. Your file was kept.");
             if bundle.is_none() {
                 tokio::fs::remove_file(file).await?;
                 tokio::fs::remove_file(receipt).await?;
@@ -246,7 +273,7 @@ async fn sync_builtin(game: &Path, bundle: Option<&Path>) -> Result<()> {
 #[tokio::test]
 async fn bundle_preserves_unknown_and_changed_files() {
     let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-    let file = root.join("mods/blossom-client-mod.jar");
+    let file = root.join("mods/perch-client-mod.jar");
     let src = root.join("source");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&src, b"bundle").unwrap();
@@ -303,7 +330,7 @@ fn bundled_jar(instance: &Instance) -> Option<&'static str> {
         "1.21.11" => Some("perch-1.21.11.jar"),
         "26.1" => Some("perch-26.1.jar"),
         "26.1.1" => Some("perch-26.1.1.jar"),
-        "26.1.2" => Some("blossom-client-mod.jar"),
+        "26.1.2" => Some("perch-client-mod.jar"),
         "26.2" => Some("perch-26.2.jar"),
         "26.3" => Some("perch-26.3.jar"),
         "26.4" => Some("perch-26.4.jar"),
@@ -395,7 +422,7 @@ impl GameLauncher {
             }
         };
 
-        let data_dir = app.path().app_data_dir()?;
+        let data_dir = crate::config::storage_dir(app)?;
         timings.mark("account");
         let game_dir = if let Some(dir) = &instance.game_dir {
             PathBuf::from(dir)
@@ -443,7 +470,7 @@ impl GameLauncher {
             .unwrap_or_default();
         if let Some(resource) = bundled_jar(&instance) {
             let _ = app.emit("launch_status", "Installing Perch mods...");
-            Self::inject_blossom_mods(
+            Self::inject_perch_mods(
                 app,
                 &game_dir,
                 &instance.mods,
@@ -474,7 +501,7 @@ impl GameLauncher {
         let mut full_classpath = classpath;
         full_classpath.push(client_jar.to_string_lossy().to_string());
 
-        // NOTE: Do NOT add blossom-client-mod.jar to the classpath here.
+        // NOTE: Do NOT add perch-client-mod.jar to the classpath here.
         // It is a Fabric mod and must be loaded exclusively through Fabric's mods/
         // folder. Adding it to -cp causes Fabric's KnotClassLoader to delegate class
         // loading to the parent (system) classloader, which makes the entrypoint class
@@ -922,7 +949,7 @@ impl GameLauncher {
         assets::download_assets(app, assets_dir, &index).await
     }
 
-    async fn inject_blossom_mods(
+    async fn inject_perch_mods(
         app: &AppHandle,
         game_dir: &Path,
         mods_config: &ModConfig,
@@ -933,21 +960,21 @@ impl GameLauncher {
         let mods_dir = game_dir.join("mods");
         tokio::fs::create_dir_all(&mods_dir).await?;
 
-        let blossom_jar = app.path().resource_dir()?.join("resources").join(resource);
-        if Self::blossom_jar_valid(&blossom_jar) {
-            sync_builtin(game_dir, Some(&blossom_jar)).await?;
+        let perch_jar = app.path().resource_dir()?.join("resources").join(resource);
+        if Self::perch_jar_valid(&perch_jar) {
+            sync_builtin(game_dir, Some(&perch_jar)).await?;
         } else {
             bail!("Perch mod JAR is missing or invalid. Reinstall Perch Client.");
         }
 
         // Write mod config JSON so the Fabric mod knows which modules to enable
-        let mod_config_path = game_dir.join("config").join("blossom.json");
+        let mod_config_path = game_dir.join("config").join("perch.json");
         if let Some(parent) = mod_config_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
 
         #[derive(Serialize)]
-        struct InstanceBlossomConfig<'a> {
+        struct InstancePerchConfig<'a> {
             keybinds: &'a KeybindConfig,
             #[serde(rename = "freeCamera")]
             free_camera: bool,
@@ -966,7 +993,7 @@ impl GameLauncher {
             cape_url: &'a str,
         }
 
-        let instance_config = InstanceBlossomConfig {
+        let instance_config = InstancePerchConfig {
             keybinds,
             free_camera: mods_config.free_camera,
             cps_counter: mods_config.cps_counter,
@@ -984,7 +1011,7 @@ impl GameLauncher {
         Ok(())
     }
 
-    fn blossom_jar_valid(path: &Path) -> bool {
+    fn perch_jar_valid(path: &Path) -> bool {
         // A real ZIP/JAR starts with the PK magic bytes (0x50 0x4B) and must
         // be at least 1 KB — placeholder files are always < 1 KB.
         let Ok(mut f) = std::fs::File::open(path) else {
@@ -1030,9 +1057,7 @@ impl GameLauncher {
         // Reuse the verified download for this major when switching profiles.
         #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
         {
-            let cached = app
-                .path()
-                .app_data_dir()?
+            let cached = crate::config::storage_dir(app)?
                 .join("java")
                 .join(format!("jdk-{required_version}"))
                 .join("bin")
@@ -1256,9 +1281,7 @@ pub async fn cmd_create_instance(
     };
     let mut created = None;
     if copy_from.is_some() || import_key.is_some() {
-        let roots = app
-            .path()
-            .app_data_dir()
+        let roots = crate::config::storage_dir(&app)
             .map_err(|e| e.to_string())?
             .join("instances");
         let dest = roots.join(id);
@@ -1380,9 +1403,7 @@ pub async fn cmd_update_instance(
                 "Use a new profile for a different version with a custom game folder.".into(),
             );
         }
-        let root = app
-            .path()
-            .app_data_dir()
+        let root = crate::config::storage_dir(&app)
             .map_err(|e| e.to_string())?
             .join("instances")
             .join(&existing.id);
@@ -1620,7 +1641,7 @@ mod java_runtime_selection_tests {
             ("1.21.11", "perch-1.21.11.jar"),
             ("26.1", "perch-26.1.jar"),
             ("26.1.1", "perch-26.1.1.jar"),
-            ("26.1.2", "blossom-client-mod.jar"),
+            ("26.1.2", "perch-client-mod.jar"),
             ("26.2", "perch-26.2.jar"),
             ("26.3", "perch-26.3.jar"),
             ("26.4", "perch-26.4.jar"),

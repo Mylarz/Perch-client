@@ -79,7 +79,9 @@ export async function renderInstancesPage() {
   `;
 
   const grid = document.getElementById('instance-grid')!;
-  container.querySelector('.page-header')?.append(importButton(refreshProfiles),discover(container));
+  const imports = [importButton(refreshProfiles), discover(container)];
+  for (const control of imports) control.classList.add('launcher-extra');
+  container.querySelector('.page-header')?.append(...imports);
   const archived=appConfig?.archived??[];
   if(archived.length){
     const history=document.createElement('details');
@@ -116,13 +118,14 @@ export async function renderInstancesPage() {
   filter.type='search';filter.className='input-field';
   filter.placeholder='Find a profile, version or loader';
   filter.setAttribute('aria-label',filter.placeholder);
-  const bar=document.createElement('div');bar.className='profile-filter';bar.append(filter);
+  const bar=document.createElement('div');bar.className='profile-filter launcher-extra';bar.append(filter);
   const matches=document.createElement('span');matches.setAttribute('role','status');bar.append(matches);
   grid.before(bar);
   if(instances.length>1){
     const compare=document.createElement('details');
     const heading=document.createElement('summary');heading.textContent='Compare profiles';
     const table=document.createElement('table');
+    compare.className='launcher-extra';
     compare.append(heading);
     const selects=[0,1].map(n=>{
       const select=document.createElement('select');select.className='input-field';
@@ -150,7 +153,7 @@ export async function renderInstancesPage() {
   };
   for (const {p,card} of cards){
     const star=document.createElement('button');
-    star.className='btn btn-secondary';
+    star.className='btn btn-secondary launcher-extra';
     const sync=()=>{star.textContent=pinned(p.id)?'Unpin':'Pin';star.setAttribute('aria-pressed',String(pinned(p.id)));};
     sync();
     star.onclick=()=>{
@@ -264,7 +267,7 @@ function renderInstanceCard(instance: Instance): HTMLElement {
       showToast('Copy failed: ' + error, 'error');
     } finally { duplicate.disabled = false; }
   };
-  const tools=document.createElement('button'); tools.className='btn btn-secondary'; tools.textContent=actionLabel('Tools');
+  const tools=document.createElement('button'); tools.className='btn btn-secondary launcher-extra'; tools.textContent=actionLabel('Tools');
   tools.onclick=()=>profileTools(instance,refreshProfiles);
   actions.append(edit, duplicate, tools, remove);
   body.append(stats, actions);

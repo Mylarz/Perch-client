@@ -10,7 +10,7 @@ def checks=suites.collect { suite ->
     tasks.register('verify'+suite.tokenize('.').last(),JavaExec){
         dependsOn hudChecks.classesTaskName
         classpath = hudChecks.runtimeClasspath
-        mainClass.set('com.blossom.client.'+suite)
+        mainClass.set('com.perch.client.'+suite)
         enableAssertions = true
     }
 }

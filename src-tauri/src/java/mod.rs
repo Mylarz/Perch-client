@@ -7,7 +7,6 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::AppHandle;
-use tauri::Manager;
 use tokio::io::AsyncWriteExt;
 
 const ADOPTIUM_API: &str = "https://api.adoptium.net/v3/assets/latest";
@@ -268,7 +267,7 @@ pub async fn download_java(app: &AppHandle, version: u8) -> Result<String> {
         )?;
         let package_url = validate_package_link(&package.link)?;
 
-        let java_root = app.path().app_data_dir()?.join("java");
+        let java_root = crate::config::storage_dir(app)?.join("java");
         tokio::fs::create_dir_all(&java_root).await?;
         let java_dir = java_root.join(format!("jdk-{}", version));
         let staging_dir = java_root.join(format!(".jdk-{}-{}.tmp", version, uuid::Uuid::new_v4()));

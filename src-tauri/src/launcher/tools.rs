@@ -78,7 +78,7 @@ fn diagnosis(text: &str) -> Vec<&'static str> {
     .collect()
 }
 
-pub(super) fn directory(path: &Path) -> bool {
+pub(crate) fn directory(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !linked(&m))
 }
 #[cfg(windows)]
@@ -91,7 +91,7 @@ fn linked(m: &fs::Metadata) -> bool {
     m.is_symlink()
 }
 
-pub(super) fn regular(path: &Path) -> bool {
+pub(crate) fn regular(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !linked(&m))
 }
 
@@ -683,7 +683,7 @@ async fn execute(
     action: String,
     name: String,
 ) -> Result<serde_json::Value> {
-    let data = app.path().app_data_dir()?;
+    let data = crate::config::storage_dir(&app)?;
     let instance = crate::config::read_metadata(&app)
         .await?
         .instances

@@ -1,0 +1,24 @@
+{
+  "required": false,
+  "package": "com.perch.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "GameRendererMixin",
+    "DistanceMixin",
+    "CameraPoseMixin",
+    "CameraInputMixin",
+    "ParticleBudgetMixin",
+    "CapeBudgetMixin",
+    "MouseMixin",
+    "AbstractClientPlayerEntityMixin",
+    "PlayerEntityRendererMixin",
+    "ClientPlayNetworkHandlerMixin",
+    "LocalDropMixin",
+    "MiningMixin",
+    "PlacementMixin",
+    "FoodAccess"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

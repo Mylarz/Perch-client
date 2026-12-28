@@ -21,7 +21,7 @@ pub use launcher::{GameLauncher, LaunchOptions};
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::from_default_env().add_directive("blossom_client=debug".parse().unwrap()),
+            EnvFilter::from_default_env().add_directive("perch_client=debug".parse().unwrap()),
         )
         .init();
 

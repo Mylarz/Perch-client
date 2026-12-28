@@ -4,7 +4,7 @@ use anyhow::{anyhow, ensure, Result};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
-const REPO: &str = "Mylarz/blossom-client-releases";
+const REPO: &str = "https://api.github.com/repositories/1224898299";
 const CURRENT: &str = concat!(env!("CARGO_PKG_VERSION"), "-rc.1");
 const MAX: u64 = 192 * 1024 * 1024;
 static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -35,6 +35,7 @@ fn version(text: &str) -> Option<Version> {
     nums.next().is_none().then_some(result)
 }
 struct Candidate {
+    asset_id: u64,
     label: String,
     name: String,
     size: u64,
@@ -68,6 +69,7 @@ fn candidate(r: &serde_json::Value) -> Option<Candidate> {
         return None;
     }
     Some(Candidate {
+        asset_id: file["id"].as_u64()?,
         label: label.into(),
         rank,
         name,
@@ -128,9 +130,7 @@ async fn check(app: AppHandle, rollback: bool, reveal: bool) -> Result<String> {
         .timeout(std::time::Duration::from_secs(180))
         .build()?;
     let mut response = client
-        .get(format!(
-            "https://api.github.com/repos/{REPO}/releases?per_page=20"
-        ))
+        .get(format!("{REPO}/releases?per_page=20"))
         .send()
         .await?
         .error_for_status()?;
@@ -178,11 +178,13 @@ async fn check(app: AppHandle, rollback: bool, reveal: bool) -> Result<String> {
                 hash.update(&buf[..n]);
             }
         } else {
-            let url = format!(
-                "https://github.com/{REPO}/releases/download/v{}/{}",
-                c.label, c.name
-            );
-            let mut res = client.get(url).send().await?.error_for_status()?;
+            let url = format!("{REPO}/releases/assets/{}", c.asset_id);
+            let mut res = client
+                .get(url)
+                .header("Accept", "application/octet-stream")
+                .send()
+                .await?
+                .error_for_status()?;
             let mut f = tokio::fs::File::create_new(&temp).await?;
             let mut total = 0;
             while let Some(chunk) = res.chunk().await? {
@@ -233,7 +235,7 @@ pub(crate) async fn cmd_signed_update(
 mod tests {
     use super::*;
     fn row(tag: &str) -> serde_json::Value {
-        serde_json::json!({"draft":false,"prerelease":tag.contains("-rc."),"tag_name":format!("v{tag}"),"assets":[{"state":"uploaded","size":50,"digest":format!("sha256:{}","a".repeat(64)),"name":format!("Perch-Setup-{tag}-x64.exe")}]})
+        serde_json::json!({"draft":false,"prerelease":tag.contains("-rc."),"tag_name":format!("v{tag}"),"assets":[{"id":42,"state":"uploaded","size":50,"digest":format!("sha256:{}","a".repeat(64)),"name":format!("Perch-Setup-{tag}-x64.exe")}]})
     }
     #[test]
     fn ordered_updates() {

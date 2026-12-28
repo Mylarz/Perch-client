@@ -54,7 +54,7 @@ export async function renderSettingsPage() {
         <p>Profiles, preferences, screenshots and benchmarks stay on this computer unless you share them. Microsoft, Xbox and Minecraft services handle sign-in and ownership checks. Your login code is copied to the system clipboard when allowed. Never share a login code.</p>
         <p>Game setup and mod browsing contact external download services including Mojang, Fabric and Modrinth. Remote images, Discord and optional integrations contact their respective providers when used.</p>
         <p>Removing a profile keeps its files on disk. Archive and restore profiles under Instances. Installed mods run on your computer. Only use trusted sources.</p>
-        <p>Public bugs only · github.com/Mylarz/blossom-client-releases/issues. Never post account data, raw logs, addresses, screenshots with identifying details or profiler traces there.</p>
+        <p>When reporting bugs, keep account data, logs, addresses, identifying screenshots and profiler traces private.</p>
         <p>Licenses · resources/THIRD-PARTY-NOTICES.txt inside your installation folder. Optional signed downloads contact GitHub. Installation is manual.</p>
       </details>
       <div class="settings-card">

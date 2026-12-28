@@ -1,4 +1,4 @@
-package com.blossom.client.modules;
+package com.perch.client.modules;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::path::Path;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
 const MOJANG_RESOURCES: &str = "https://resources.download.minecraft.net";
@@ -593,10 +593,7 @@ pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, S
     {
         return Err("Invalid asset index version".to_string());
     }
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?;
+    let data_dir = crate::config::storage_dir(&app).map_err(|error| error.to_string())?;
     let assets_dir = data_dir.join("assets");
     let index_file = assets_dir.join("indexes").join(format!("{}.json", version));
     Ok(index_file.exists())

@@ -16,6 +16,7 @@ const groups: [string, Field[]][] = [
     ['ram', 'Memory allocation', 'Starting RAM for new profiles, limited by detected system memory.', [['2048','2 GB'],['3072','3 GB'],['4096','4 GB'],['6144','6 GB'],['8192','8 GB']]],
   ]],
   ['Appearance', [
+    ['extras','Extra launcher controls','Show recovery launch, queue controls, profile tools and search fields. Ctrl+K always opens commands.',false],
     ['tone', 'Accent color', 'Applies to navigation, controls and the Play screen.', [['iris','Iris'],['mint','Mint'],['sky','Sky'],['amber','Amber'],['rose','Rose'],['silver','Silver']]],
     ['intro','Opening animation','Show the Perch logo when the launcher opens. Reduce motion overrides this.',true],
     ['motion','Reduce motion','Skip launcher animations and transitions.',false],
@@ -142,7 +143,7 @@ export function mountPreferences(root: HTMLElement) {
     if (confirm('Reset launcher preferences? Java, accounts, Discord, minimize behavior and existing profiles will stay unchanged.')) save(parsePreferences(null));
   };
   const search=document.createElement('input');
-  search.type='search';search.placeholder=de?'Einstellungen suchen':'Search settings';search.className='input-field';
+  search.type='search';search.placeholder=de?'Einstellungen suchen':'Search settings';search.className='input-field launcher-extra';
   search.setAttribute('aria-label',search.placeholder);
   menu.parentElement!.prepend(search);
   const filter=()=>{
@@ -175,6 +176,7 @@ const germanFields:Record<string,[string,string]>={
   version:['Minecraft-Version','Startversion für neue Profile. Bestehende Profile bleiben unverändert.'],
   loader:['Mod-Loader','Fabric enthält bei unterstützten Versionen die Perch-Module.'],
   ram:['Arbeitsspeicher','Vorgabe für neue Profile, begrenzt durch den verfügbaren Speicher.'],
+  extras:['Zusätzliche Bedienelemente','Wiederherstellungsstart, Warteschlange, Profilwerkzeuge und Suchfelder anzeigen. Strg+K öffnet die Befehle.'],
   tone:['Akzentfarbe','Für Navigation, Bedienelemente und Startseite.'],
   intro:['Startanimation','Beim Öffnen das Logo zeigen. Reduzierte Bewegung hat Vorrang.'],
   motion:['Bewegung reduzieren','Animationen und Übergänge im Launcher überspringen.'],

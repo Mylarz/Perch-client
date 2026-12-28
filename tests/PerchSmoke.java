@@ -1,20 +1,20 @@
-package com.blossom.client;
+package com.perch.client;
 
-import com.blossom.client.gui.BlossomMenuScreen;
-import com.blossom.client.gui.HudEditorScreen;
-import com.blossom.client.gui.WidgetScreen;
+import com.perch.client.gui.PerchMenuScreen;
+import com.perch.client.gui.HudEditorScreen;
+import com.perch.client.gui.WidgetScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import com.blossom.client.modules.CpsCounter;
-import com.blossom.client.modules.FpsTpsDisplay;
-import com.blossom.client.modules.Telemetry;
-import com.blossom.client.modules.HudWidget;
-import com.blossom.client.modules.ComboCounter;
-import com.blossom.client.modules.ReachDisplay;
+import com.perch.client.modules.CpsCounter;
+import com.perch.client.modules.FpsTpsDisplay;
+import com.perch.client.modules.Telemetry;
+import com.perch.client.modules.HudWidget;
+import com.perch.client.modules.ComboCounter;
+import com.perch.client.modules.ReachDisplay;
 import net.minecraft.client.gui.screens.Screen;
 
 // Loaded only by the isolated Loom test client.
@@ -52,13 +52,13 @@ public final class PerchSmoke implements ClientModInitializer {
         var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
         if (!loader.isModLoaded("perch_sodium")) throw new AssertionError("Missing companion JAR");
         boolean expectedSodium = "true".equals(System.getenv("PERCH_TEST_SODIUM"));
-        var bridge = new com.blossom.client.modules.SodiumBridge();
+        var bridge = new com.perch.client.modules.SodiumBridge();
         if (loader.isModLoaded("sodium") != expectedSodium || bridge.active() != expectedSodium)
             throw new AssertionError("Companion did not follow Sodium");
         for (int n = 0; n < 12; n++) bridge.period(1 + n * 25_000_000L);
         if (bridge.period(300_000_001L) != (expectedSodium ? 100_000_000L : 50_000_000L))
             throw new AssertionError("Incorrect refresh budget");
-        BlossomClient.LOGGER.info("PERCH_SODIUM_TEST_PASSED active={}", expectedSodium);
+        PerchClient.LOGGER.info("PERCH_SODIUM_TEST_PASSED active={}", expectedSodium);
         if (!HudLayout.LABEL[HudLayout.MUSIC].equals("Music") || HudLayout.WIDTH.length != HudLayout.COUNT ||
             HudLayout.HEIGHT[HudLayout.MUSIC] < 28 || HudLayout.LABEL.length != HudLayout.COUNT ||
             !HudLayout.LABEL[HudLayout.DATE].equals("Local date")) throw new AssertionError("HUD layout");
@@ -73,21 +73,21 @@ public final class PerchSmoke implements ClientModInitializer {
         if (expected != null && GameGui.screen(client) != expected)
             throw new AssertionError("Lost " + expected.getClass().getName() + " to " + GameGui.screen(client));
         switch (ticks) {
-            case 20 -> expected = new BlossomMenuScreen();
+            case 20 -> expected = new PerchMenuScreen();
             case 40 -> expected = new WidgetScreen();
             case 60 -> expected = WidgetScreen.tools();
             case 80 -> expected = WidgetScreen.plus();
             case 100 -> expected = new HudEditorScreen();
             case 120 -> {
                 expected.onClose();
-                if (!(GameGui.screen(client) instanceof BlossomMenuScreen))
+                if (!(GameGui.screen(client) instanceof PerchMenuScreen))
                     throw new AssertionError("Editor did not return to menu");
                 expected = new HudProbe();
             }
             case 140 -> {
                 if (((HudProbe) expected).draws < 2)
                     throw new AssertionError("Missing repeated HUD frames");
-                BlossomClient.LOGGER.info("PERCH_SCREEN_TEST_PASSED");
+                PerchClient.LOGGER.info("PERCH_SCREEN_TEST_PASSED");
                 client.stop();
                 return;
             }

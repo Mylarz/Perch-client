@@ -1,6 +1,6 @@
 # Perch Client
 
-Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 with Java 25. The 26.4 builds require Fabric Loader 0.20.0 or later. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project. [Public bug reports, no personal information](https://github.com/Mylarz/blossom-client-releases/issues).
+Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 with Java 25. The 26.4 builds require Fabric Loader 0.20.0 or later. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project.
 
 This development build uses Windows version 1.1.0 and prerelease tag v1.1.0-rc.1. The website stays offline. The launcher includes local privacy information in Settings. Public issue reports are visible to everyone. Never post credentials, raw logs or personal information.
 
@@ -11,6 +11,8 @@ For missing prerequisites, run Setup-Build-Tools.cmd first and review the WinGet
 ## Candidate controls
 
 Installed mods offers a compatibility copy when saved mod metadata indicates a conflict. The copy keeps compatible entries in profile order and disables conflicting entries and known dependents. It leaves the original profile and worlds untouched. Check manual JARs separately.
+
+The default layout matches the launcher before the 1.1.0 merge. Enable Settings → Appearance → Extra launcher controls for Recovery launch, queue controls, profile tools and search fields. Ctrl+K works in either layout. A paused queue always shows Resume.
 
 Recovery launch skips managed custom mods, custom Java flags and forced video presets for one launch. Manual mods in the game folder remain. Avoid opening a modded world with missing mods. The next normal launch resynchronizes the configured mods. Backups also run before replacing managed mod paths or changing loader versions. Check available disk space first.
 
@@ -68,7 +70,7 @@ Keep Hotwire separate. Never bundle its classes, core or installer. Updates and 
 
 ## Playing another release
 
-The profile editor lists stable Minecraft releases from 1.19 onward and labels the latest release from Mojang. Choose Vanilla or Fabric. Automatic Fabric selection requires a stable loader for the chosen game version. The installer includes a separate Perch JAR and matching Fabric API for each HUD target. Perch installs one matching JAR in the profile, always named blossom-client-mod.jar. Vanilla and unlisted versions use the launcher without the HUD. Earlier releases needing native library extraction are outside this port.
+The profile editor lists stable Minecraft releases from 1.19 onward and labels the latest release from Mojang. Choose Vanilla or Fabric. Automatic Fabric selection requires a stable loader for the chosen game version. The installer includes a separate Perch JAR and matching Fabric API for each HUD target. Perch installs one matching JAR in the profile, always named perch-client-mod.jar. Vanilla and unlisted versions use the launcher without the HUD. Earlier releases needing native library extraction are outside this port.
 
 Changing the game version or loader creates a separate profile by default. It keeps your controls and memory settings and starts with an empty game directory and mod list. If you reuse the existing profile, back up worlds first and check every mod for compatibility.
 

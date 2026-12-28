@@ -6,7 +6,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = "blossom-client-mod"
+rootProject.name = "perch-client-mod"
 
 // Minecraft 1.21.x still requires Loom remapping from Mojang names to intermediary.
 if (providers.gradleProperty('minecraft_version').orNull?.startsWith('1.21.')) {

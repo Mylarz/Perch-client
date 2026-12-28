@@ -153,7 +153,9 @@ jobs:
             throw "RELEASES_TOKEN is not configured in the protected environment."
           }
           if ($env:RELEASE_TAG -ne "v1.1.0-rc.1") { throw "Expected the RC 1 tag" }
-          gh release create $env:RELEASE_TAG --prerelease --latest=false --repo Mylarz/blossom-client-releases --title "Perch Client $env:RELEASE_TAG" --notes "Windows installer, SHA-256 checksum, and signed build provenance." $env:INSTALLER $env:CHECKSUM $env:ATTESTATION_BUNDLE
+          $repo = gh api repositories/1224898299 --jq .full_name
+          if ($LASTEXITCODE -ne 0 -or $repo -notmatch '^Mylarz/[A-Za-z0-9._-]+$') { throw "Invalid release repository" }
+          gh release create $env:RELEASE_TAG --prerelease --latest=false --repo "$repo" --title "Perch Client $env:RELEASE_TAG" --notes "Windows installer, SHA-256 checksum, and signed build provenance." $env:INSTALLER $env:CHECKSUM $env:ATTESTATION_BUNDLE
           if ($LASTEXITCODE -ne 0) {
             throw "Publishing the release failed with exit code $LASTEXITCODE."
           }

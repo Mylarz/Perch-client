@@ -1,4 +1,4 @@
-package com.blossom.client.modules;
+package com.perch.client.modules;
 
 public final class PerformanceChecks {
     public static void main(String[] args) throws Exception {

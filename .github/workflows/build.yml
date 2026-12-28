@@ -51,13 +51,13 @@ jobs:
             export PERCH_TEST_SODIUM=true
             python3 tests/fetch-sodium.py
           fi
-          cp tests/PerchSmoke.java mod/src/main/java/com/blossom/client/
-          sed -i 's/"com.blossom.client.BlossomClient"/"com.blossom.client.BlossomClient", "com.blossom.client.PerchSmoke"/' mod/src/main/resources/fabric.mod.json
+          cp tests/PerchSmoke.java mod/src/main/java/com/perch/client/
+          sed -i 's/"com.perch.client.PerchClient"/"com.perch.client.PerchClient", "com.perch.client.PerchSmoke"/' mod/src/main/resources/fabric.mod.json
           api=$(node scripts/build-mod.cjs --api "$MC")
           xvfb-run -a gradle -p mod verifyPerchHud runClient "-Pminecraft_version=$MC" "-Pfabric_version=$api" | tee smoke.log
           grep -q PERCH_SODIUM_TEST_PASSED smoke.log
           grep -q PERCH_SCREEN_TEST_PASSED smoke.log
-          if grep -Fq "Mixin apply for mod blossom-client failed" smoke.log; then exit 1; fi
+          if grep -Fq "Mixin apply for mod perch-client failed" smoke.log; then exit 1; fi
 
   play-layout:
     runs-on: ubuntu-latest
@@ -180,7 +180,7 @@ jobs:
 
       - name: Check frame statistics
         run: |
-          $modules = 'mod/src/main/java/com/blossom/client/modules'
+          $modules = 'mod/src/main/java/com/perch/client/modules'
           javac -d "$env:RUNNER_TEMP" tests/FrameSamplesTest.java tests/SessionToolsTest.java "$modules/SessionTools.java" "$modules/FrameSamples.java" "$modules/HudValues.java"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -ea -cp "$env:RUNNER_TEMP" FrameSamplesTest
@@ -189,9 +189,9 @@ jobs:
 
       - name: Check Windows media reader
         run: |
-          javac -encoding UTF-8 -d "$env:RUNNER_TEMP" tests/MusicSessionTest.java mod/src/main/java/com/blossom/client/modules/MusicSession.java
+          javac -encoding UTF-8 -d "$env:RUNNER_TEMP" tests/MusicSessionTest.java mod/src/main/java/com/perch/client/modules/MusicSession.java
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          java -ea -cp "$env:RUNNER_TEMP" com.blossom.client.modules.MusicSessionTest
+          java -ea -cp "$env:RUNNER_TEMP" com.perch.client.modules.MusicSessionTest
 
       - name: Verify installer hash calculation
         run: node tests/installer-hash.cjs

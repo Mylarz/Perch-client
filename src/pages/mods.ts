@@ -113,7 +113,7 @@ export async function renderModsPage() {
     renderModsPage();
   });
 
-  document.getElementById('btn-save-mods')?.addEventListener('click', saveBlossomMods);
+  document.getElementById('btn-save-mods')?.addEventListener('click', savePerchMods);
 
   const inst = getSelectedInstance();
   if (!inst) return;
@@ -154,7 +154,7 @@ function renderModulesTab(inst: Instance) {
   `;
   renderToggles(inst.mods);
   const find=document.createElement('input');
-  find.type='search';find.className='select-field';find.placeholder='Search module settings';
+  find.type='search';find.className='select-field launcher-extra';find.placeholder='Search module settings';
   find.setAttribute('aria-label',find.placeholder);
   const toggles=document.getElementById('mod-toggles')!;
   find.oninput=()=>toggles.querySelectorAll<HTMLElement>('.toggle-row').forEach(row=>{
@@ -271,7 +271,7 @@ function fmtKey(id: string) {
   return id.replace('key.keyboard.', '').replaceAll('.', ' ').toUpperCase();
 }
 
-async function saveBlossomMods() {
+async function savePerchMods() {
   const inst = getSelectedInstance();
   if (!inst) return;
 

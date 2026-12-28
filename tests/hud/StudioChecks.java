@@ -1,8 +1,8 @@
-package com.blossom.client.gui;
+package com.perch.client.gui;
 
-import com.blossom.client.HudLayout;
+import com.perch.client.HudLayout;
 import java.util.Properties;
-import static com.blossom.client.HudLayout.*;
+import static com.perch.client.HudLayout.*;
 
 /** Runs in a fresh JVM with the client classpath. Never reads or writes a player layout. */
 public final class StudioChecks {

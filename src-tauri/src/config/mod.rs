@@ -231,7 +231,7 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
             bail!("Custom mod paths must be absolute JAR file paths");
         }
         let name = path_ref.file_name().unwrap_or_default().to_string_lossy();
-        if name.eq_ignore_ascii_case("blossom-client-mod.jar") {
+        if name.eq_ignore_ascii_case("perch-client-mod.jar") {
             bail!("The bundled Perch mod name is reserved");
         }
         if !names.insert(name.to_ascii_lowercase()) {
@@ -416,8 +416,50 @@ pub async fn acquire_config_lock() -> OwnedMutexGuard<()> {
         .await
 }
 
+// Windows stores config and instances under the application ID. Keep upgrades
+// in place so absolute paths to worlds, Java and managed mods remain valid.
+// Only recognize the exact previous ID, never arbitrary sibling config files.
+#[cfg(windows)]
+fn existing_storage(current: PathBuf) -> Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    const PREVIOUS_ID_SHA256: &str =
+        "8ef1218822c98baabe84626cae5c9003b0dcdecd93f995beca71966e519266df";
+    if current.join("config.json").try_exists()? {
+        return Ok(current);
+    }
+    if let Some(parent) = current.parent().filter(|dir| dir.is_dir()) {
+        for entry in std::fs::read_dir(parent)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.starts_with("com.")
+                && name.ends_with(".client")
+                && hex::encode(Sha256::digest(name.as_bytes())) == PREVIOUS_ID_SHA256
+                && crate::launcher::tools::directory(&entry.path())
+                && crate::launcher::tools::regular(&entry.path().join("config.json"))
+            {
+                return Ok(entry.path());
+            }
+        }
+    }
+    Ok(current)
+}
+
+pub(crate) fn storage_dir(app: &AppHandle) -> Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        static ROOT: OnceLock<PathBuf> = OnceLock::new();
+        if let Some(root) = ROOT.get() {
+            return Ok(root.clone());
+        }
+        let root = existing_storage(app.path().app_data_dir()?)?;
+        Ok(ROOT.get_or_init(|| root).clone())
+    }
+    #[cfg(not(windows))]
+    Ok(app.path().app_data_dir()?)
+}
+
 fn config_path(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app.path().app_config_dir()?.join("config.json"))
+    Ok(storage_dir(app)?.join("config.json"))
 }
 
 #[cfg(windows)]
@@ -457,7 +499,7 @@ fn replace_config_file(temp: &Path, destination: &Path) -> Result<()> {
 }
 
 pub async fn ensure_config_dir(app: &AppHandle) -> Result<()> {
-    let dir = app.path().app_config_dir()?;
+    let dir = storage_dir(app)?;
     tokio::fs::create_dir_all(&dir).await?;
     Ok(())
 }

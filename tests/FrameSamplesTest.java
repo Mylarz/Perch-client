@@ -1,6 +1,6 @@
-import com.blossom.client.modules.FrameSamples;
+import com.perch.client.modules.FrameSamples;
 
-import com.blossom.client.modules.HudValues;
+import com.perch.client.modules.HudValues;
 
 public class FrameSamplesTest {
     public static void main(String[] args) {
