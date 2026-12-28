@@ -1,13 +1,18 @@
-// Run the HUD checks against the actual target's named development classes.
-sourceSets.test.java.srcDir('../tests/hud')
-configurations.testCompileOnly.extendsFrom(configurations.compileOnly)
+// These checks have main methods, not JUnit tests. Keep Gradle's test discovery
+// available for actual framework tests under src/test/java.
+def hudChecks = sourceSets.create('hudChecks') {
+    java.setSrcDirs(['../tests/hud'])
+    compileClasspath = sourceSets.main.output + configurations.testCompileClasspath + configurations.compileClasspath
+    runtimeClasspath = output + sourceSets.main.runtimeClasspath + configurations.testRuntimeClasspath + compileClasspath
+}
 def suites=['modules.PerformanceChecks','CatalogChecks','modules.IslandChecks','modules.MapSurfaceChecks','gui.StudioChecks','modules.LibraryChecks']
 def checks=suites.collect { suite ->
     tasks.register('verify'+suite.tokenize('.').last(),JavaExec){
-        dependsOn tasks.named('testClasses')
-        classpath=sourceSets.test.runtimeClasspath + configurations.testCompileClasspath
+        dependsOn hudChecks.classesTaskName
+        classpath = hudChecks.runtimeClasspath
         mainClass.set('com.blossom.client.'+suite)
         enableAssertions = true
     }
 }
 tasks.register('verifyPerchHud'){dependsOn checks}
+tasks.named('check') { dependsOn 'verifyPerchHud' }
