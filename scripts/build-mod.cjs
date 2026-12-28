@@ -49,11 +49,11 @@ const targets = {
   [readProperty('minecraft_version')]: readProperty('fabric_version'),
 };
 
-function build(minecraft, api, companion) {
+function build(minecraft, api, companion, refresh = false) {
   const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
   console.log(`Building Perch for Fabric ${minecraft}`);
 
-  const result = spawnSync(gradleCommand, ['build', ...(process.env.PERCH_VERIFY_HUD==='1'?['verifyPerchHud']:[]), '--rerun-tasks',
+  const result = spawnSync(gradleCommand, ['build', ...(process.env.PERCH_VERIFY_HUD==='1'?['verifyPerchHud']:[]), '--rerun-tasks', '--stacktrace', ...(refresh ? ['--refresh-dependencies', '--info'] : []),
     '-Pminecraft_version=' + minecraft, '-Pfabric_version=' + api], {
     cwd: modDir,
     stdio: 'inherit',
@@ -62,7 +62,7 @@ function build(minecraft, api, companion) {
 
   if (result.error) throw new Error(`Could not start Gradle: ${result.error.message}`);
   if (result.status !== 0) {
-    throw new Error(`Gradle build failed with exit status ${result.status ?? 'unknown'}`);
+    throw new Error(`Gradle build for Minecraft ${minecraft} failed with exit status ${result.status ?? 'unknown'}`);
   }
 
   const archiveName = readProperty('archives_base_name');
@@ -120,14 +120,20 @@ function build(minecraft, api, companion) {
 }
 
 try {
-  if (process.argv[2] === '--api') {
-    const mc = process.argv[3];
+  const [mode, mc, option, ...extra] = process.argv.slice(2);
+  if (mode === '--api' && !option && extra.length === 0) {
     if (!Object.hasOwn(targets, mc)) throw new Error('Unsupported Fabric target');
     console.log(targets[mc]);
   } else {
+    const single = mode === '--target' && Object.hasOwn(targets, mc) &&
+      (option === undefined || option === '--refresh-dependencies') && extra.length === 0;
+    if (mode !== undefined && !single) {
+      throw Error('Usage: node scripts/build-mod.cjs [--api <version> | --target <version> [--refresh-dependencies]]');
+    }
+    const selected = single ? [[mc, targets[mc]]] : Object.entries(targets);
     const companion = path.join(modDir, 'build', 'companion', 'perch-sodium.jar');
     buildCompanion(companion);
-    for (const [mc, api] of Object.entries(targets)) build(mc, api, companion);
+    for (const [version, api] of selected) build(version, api, companion, option === '--refresh-dependencies');
   }
 } catch (error) {
   console.error(error.message);
