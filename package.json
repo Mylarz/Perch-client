@@ -1,7 +1,7 @@
 {
   "name": "blossom-client",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,9 @@
     "build:ensure-jar": "node scripts/ensure-jar.cjs",
     "build:frontend": "tsc --noEmit && vite build",
     "build": "node scripts/notices.cjs && npm run build:mod && npm run build:ensure-jar && tsc --noEmit && vite build",
+    "build:windows:local": "node -e \"require('./scripts/publish-windows.cjs').buildLocal()\"",
+    "test:local": "node scripts/test-local.cjs",
+    "cleanup:generated": "node scripts/clean-generated.cjs",
     "publish:windows": "node scripts/publish-windows.cjs",
     "release": "npm run tauri -- build && node scripts/build-installer.cjs && node scripts/copy-release.cjs",
     "preview": "vite preview",

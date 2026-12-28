@@ -53,7 +53,7 @@ function build(minecraft, api, companion) {
   const gradleCommand = process.platform === 'win32' ? 'gradle.bat' : 'gradle';
   console.log(`Building Perch for Fabric ${minecraft}`);
 
-  const result = spawnSync(gradleCommand, ['build', '--rerun-tasks',
+  const result = spawnSync(gradleCommand, ['build', ...(process.env.PERCH_VERIFY_HUD==='1'?['verifyPerchHud']:[]), '--rerun-tasks',
     '-Pminecraft_version=' + minecraft, '-Pfabric_version=' + api], {
     cwd: modDir,
     stdio: 'inherit',

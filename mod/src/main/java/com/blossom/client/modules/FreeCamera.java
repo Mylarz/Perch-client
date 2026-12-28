@@ -13,22 +13,33 @@ public class FreeCamera {
     public float  cameraYaw   = 0f;
     public float  cameraPitch = 0f;
 
-    private static final float SPEED = 0.5f;
+    private long previous;
 
-    public FreeCamera(boolean enabled) { this.enabled = enabled; }
+    private Object world;
+    // Detached view requires a fresh deliberate activation in each private world.
+    public FreeCamera(boolean enabled) {}
+    private static boolean allowed(Minecraft client) {
+        var integrated=client.getSingleplayerServer();
+        return client.level!=null && client.player!=null && integrated!=null && !integrated.isPublished();
+    }
+    public void checkWorld(Minecraft client) {
+        if (enabled && (client.level!=world || !allowed(client))) { enabled=false; world=null; }
+    }
 
-    public boolean isEnabled() { return enabled; }
+    public boolean isEnabled() { if (enabled) checkWorld(Minecraft.getInstance()); return enabled; }
 
     public void toggle() {
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null) return;
+        if (!allowed(client)) { enabled=false; world=null; return; }
+        world=enabled ? null : client.level;
         enabled = !enabled;
         if (enabled) {
             Entity player = client.player;
+            previous=System.nanoTime();
             cameraPos   = player.getEyePosition();
             cameraYaw   = player.getYRot();
             cameraPitch = player.getXRot();
-            BlossomClient.LOGGER.info("[FreeCamera] Enabled at {}", cameraPos);
+            BlossomClient.LOGGER.info("[FreeCamera] Enabled");
         } else {
             BlossomClient.LOGGER.info("[FreeCamera] Disabled");
         }
@@ -37,19 +48,20 @@ public class FreeCamera {
     public void updateMovement(Minecraft client) {
         if (!enabled || client.player == null) return;
 
-        float yawRad = (float) Math.toRadians(cameraYaw);
-
-        float dx = 0, dy = 0, dz = 0;
-        float speed = SPEED * (client.options.keySprint.isDown() ? 3f : 1f);
-
-        if (client.options.keyUp.isDown())    { dz -= speed * (float)Math.cos(yawRad); dx -= speed * (float)Math.sin(yawRad); }
-        if (client.options.keyDown.isDown())  { dz += speed * (float)Math.cos(yawRad); dx += speed * (float)Math.sin(yawRad); }
-        if (client.options.keyLeft.isDown())  { dx -= speed * (float)Math.cos(yawRad); dz += speed * (float)Math.sin(yawRad); }
-        if (client.options.keyRight.isDown()) { dx += speed * (float)Math.cos(yawRad); dz -= speed * (float)Math.sin(yawRad); }
-        if (client.options.keyJump.isDown())  { dy += speed; }
-        if (client.options.keyShift.isDown()) { dy -= speed; }
-
-        cameraPos = cameraPos.add(dx, dy, dz);
+        long now=System.nanoTime();
+        double dt=Math.min(.05,Math.max(0,(now-previous)/1e9));
+        previous=now;
+        if(client.isPaused() || !client.isWindowActive() || com.blossom.client.GameGui.screen(client)!=null) return;
+        double yaw=Math.toRadians(cameraYaw);
+        var o=client.options;
+        int ahead=(o.keyUp.isDown()?1:0)-(o.keyDown.isDown()?1:0);
+        int right=(o.keyRight.isDown()?1:0)-(o.keyLeft.isDown()?1:0);
+        int up=(o.keyJump.isDown()?1:0)-(o.keyShift.isDown()?1:0);
+        int len=ahead*ahead+right*right+up*up;
+        if(len==0)return;
+        double step=dt*(o.keySprint.isDown()?30:10)/Math.sqrt(len);
+        cameraPos=cameraPos.add((-ahead*Math.sin(yaw)-right*Math.cos(yaw))*step,
+            up*step,(ahead*Math.cos(yaw)-right*Math.sin(yaw))*step);
     }
 
     public void updateLook(double deltaX, double deltaY, float sensitivity) {

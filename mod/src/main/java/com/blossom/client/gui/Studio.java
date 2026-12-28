@@ -79,6 +79,7 @@ final class Studio {
         minX = minY = Integer.MIN_VALUE;
         maxX = maxY = Integer.MAX_VALUE;
         for (int i = 0; i < COUNT; i++) if (chosen[i]) {
+            originalSize[i]=percent(i);
             sx[i] = left(i, w);
             sy[i] = top(i, h);
             minX = Math.max(minX, -sx[i]);
@@ -137,9 +138,27 @@ final class Studio {
         for (int a = 0; a < COUNT; a++) if (chosen[a]) move(a, sx[a] + dx, sy[a] + dy, w, h);
     }
 
+    private final int[] originalSize=new int[COUNT];
     void size(int i, int value, int w, int h) {
-        resize(i, value);
-        move(i, sx[i], sy[i], w, h);
+        for(int j=0;j<COUNT;j++)if(chosen[j]){
+            resize(j,value*originalSize[j]/Math.max(1,originalSize[i]));
+            move(j,sx[j],sy[j],w,h);
+        }
+    }
+
+    void distribute(boolean horizontal,int w,int h){
+        if(fixed() || count()<3)return;
+        start();capture(w,h);
+        var order=new java.util.ArrayList<Integer>();
+        for(int i=0;i<COUNT;i++)if(chosen[i])order.add(i);
+        int[] positions=horizontal?sx:sy;
+        order.sort(java.util.Comparator.comparingInt(i->positions[i]));
+        int first=positions[order.get(0)],last=positions[order.get(order.size()-1)];
+        for(int n=1;n<order.size()-1;n++){
+            int i=order.get(n),v=first+Math.round((last-first)*n/(float)(order.size()-1));
+            move(i,horizontal?v:sx[i],horizontal?sy[i]:v,w,h);
+        }
+        commit();
     }
 
     void preset(int... widgets) {

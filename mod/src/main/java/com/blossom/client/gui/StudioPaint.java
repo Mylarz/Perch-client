@@ -12,7 +12,7 @@ public final class StudioPaint {
 
     private static void draw(GuiGraphicsExtractor g, int x, int y, int w, int h,
                              int u, int v, int sw, int sh, int color) {
-        if (w <= 0 || h <= 0) return;
+        if ((color>>>24)==0 || w <= 0 || h <= 0) return;
         g.blit(RenderPipelines.GUI_TEXTURED, SHEET, x, y, (float) u, (float) v,
             w, h, sw, sh, 1024, 1792, color);
     }

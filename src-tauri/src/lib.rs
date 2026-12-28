@@ -98,10 +98,16 @@ pub fn run() {
             auth::cmd_refresh_account,
             // Launcher commands
             launcher::cmd_launch_game,
+            launcher::tools::cmd_profile_tools,
+            launcher::discovery::cmd_local_games,
+            launcher::updates::cmd_signed_update,
+            assets::cmd_local_limits,
+            assets::cmd_pause_queue,
             launcher::cmd_get_versions,
             launcher::cmd_get_instances,
             launcher::cmd_create_instance,
             launcher::cmd_delete_instance,
+            launcher::cmd_restore_instance,
             launcher::cmd_update_instance,
             // Config commands
             config::cmd_get_config,

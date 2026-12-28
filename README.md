@@ -1,6 +1,44 @@
 # Perch Client
 
-Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 with Java 25. The 26.4 builds require Fabric Loader 0.20.0 or later. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project. [Project contact](https://perchclient.github.io/contact/).
+Perch is an independent Windows launcher for Minecraft Java Edition. The bundled HUD targets Fabric 1.21.6 through 1.21.11 with Java 21 and Fabric 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 with Java 25. The 26.4 builds require Fabric Loader 0.20.0 or later. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Published by the PerchClient project. [Public bug reports, no personal information](https://github.com/Mylarz/blossom-client-releases/issues).
+
+This development build uses Windows version 1.1.0 and prerelease tag v1.1.0-rc.1. The website stays offline. The launcher includes local privacy information in Settings. Public issue reports are visible to everyone. Never post credentials, raw logs or personal information.
+
+## Building the complete candidate
+
+For missing prerequisites, run Setup-Build-Tools.cmd first and review the WinGet results. Use Build-Perch.cmd in a fresh extracted folder on Windows x64. See START-HERE.txt. No earlier patch, account token, custom website or GitHub Actions run is required. The unpacked application keeps user data in the standard Windows profile. The release installer and unpacked application use the same local game data.
+
+## Candidate controls
+
+Installed mods offers a compatibility copy when saved mod metadata indicates a conflict. The copy keeps compatible entries in profile order and disables conflicting entries and known dependents. It leaves the original profile and worlds untouched. Check manual JARs separately.
+
+Recovery launch skips managed custom mods, custom Java flags and forced video presets for one launch. Manual mods in the game folder remain. Avoid opening a modded world with missing mods. The next normal launch resynchronizes the configured mods. Backups also run before replacing managed mod paths or changing loader versions. Check available disk space first.
+
+Pause queue holds new Minecraft library and asset work until resumed. Active transfers finish. Profile tools list the last 30 sessions, show local screenshots and copy cropped and brightness-adjusted versions to the clipboard. The original PNG stays untouched. The waypoint panel now has four groups of eight slots. Nearest searches the selected group. Economy mode skips the HUD entrance transition.
+
+## Performance controls
+
+In Mods, choose a frame target and optionally enable adaptive render distance. Sustained pressure reduces effective view distance in two-chunk steps, down to six chunks or your lower setting. Recovery proceeds in single chunks. Simulation distance stays unchanged. F8 resets and suspends the cap to keep runs comparable.
+
+Run F8 three times from the same view at matching settings. Analyze F8 history previews a sustainable target from average FPS, one-percent lows and P99. Save to apply it. After a successful session, Perch checks for regressions against three matching samples from the previous recorded release when available, otherwise the preceding comparable runs. The heap trend warning is a signal to investigate memory pressure. It does not establish a leak.
+
+HUD Studio > Layouts > Share layout copies or loads a compressed Perch code. Use Undo to reverse the edit. The waypoint panel accepts clipboard names and selects the nearest point in your dimension. Local mod warnings use newly saved managed receipts. The Replay Mod shortcut searches compatible listings. Recording requires a separate compatible mod. Tools opens the profile recording folder.
+
+After two early crashes, retry a known successful preset with profiling and adaptive distance disabled or try conservative settings. Pack and mod files stay in place. A preset writes game settings. Reusing verified cached files during an outage still requires a valid signed-in session, local Java, complete game files and a previous online run with this build. Missing content, expired credentials and network-dependent mods still require connectivity.
+
+Signed updates are opt-in. The launcher checks GitHub at most once daily on startup when enabled. Manual checks in Settings also offer a previous release. Downloads require a build with a pinned Windows signing certificate, a matching SHA-256 release digest, a valid Windows signature and matching installer identity. Installation always requires opening the verified setup yourself. Older unsigned installers and versions without matching product metadata are ineligible. Keep a separate backup before upgrading. The source patch undo script only reverses local code changes.
+
+### Other controls
+
+Press Ctrl+K for page search, English or German navigation, recent notifications and local server shortcuts. Select an address to copy it. Pins appear first, followed by recently copied addresses. Perch stores these addresses locally until removed. Notifications last for the current session.
+
+Profiles scans standard Windows Minecraft and Prism folders on request. Close the source game and check the version before opening imported worlds. Only saves move into the new copy. Accounts, mods, options and Java arguments stay behind. Tools also restores a Perch backup to a separate profile. Older backup folders remain on the same drive.
+
+Mods accepts Fabric mods-only .mrpack files with 1 to 24 managed Modrinth projects. Check the requested loader version. Overrides, bundled files and incomplete dependencies require manual review. Troubleshooting splits managed mods into groups for manual retesting. Keep independent backups. Perch refuses to replace an unrecognized bundled JAR. Move the conflicting file aside after inspecting it.
+
+In HUD Studio, use X or V to distribute three or more selected widgets. L cycles supported widget layers, T changes refresh rate on supported labels and I shows timing information. Waypoints now use separate storage for each world or server. Older shared waypoint files stay untouched.
+
+Use the same scene, view and settings for renderer comparisons. GPU busy and CPU wait hints are estimates. Check frame caps and VSync before attributing a slowdown to hardware. Use F8 to collect local measurements.
 
 ## Microsoft sign-in
 
@@ -18,7 +56,7 @@ The production-release workflow requires PERCH_MS_CLIENT_ID for the approved app
 
 Perch downloads listed Fabric builds of approved Modrinth client mods directly from the Modrinth CDN. The launcher checks the catalog again before each download and verifies size, SHA-512 and SHA-1. This check covers catalog availability only. It grants no redistribution rights.
 
-Duplicate copies settings and mod references into a new profile with its own directory. Worlds stay in the original directory. Perch preserves manual JARs. If a previous launcher copied a JAR with the original name into mods, move that copy to a backup outside mods before enabling its managed replacement. Disabled copies go to perch-disabled. Check local mods for duplicate dependencies before adding a Modrinth package.
+Duplicate copies settings and mod references into a new profile with its own directory. For launcher-managed folders, choose whether to include a separate copy of all worlds. The original stays in place. Perch preserves manual JARs. If a previous launcher copied a JAR with the original name into mods, move that copy to a backup outside mods before enabling its managed replacement. Disabled copies go to perch-disabled. Check local mods for duplicate dependencies before adding a Modrinth package.
 
 ## Hotwire (optional)
 
@@ -46,6 +84,14 @@ The optional adaptive target respects the Minecraft frame limit and monitor refr
 
 Minecraft 26.2 through 26.4.1 expose a graphics API preference. Minecraft tries the preferred backend first. If Vulkan fails to start with a particular driver or mod, select OpenGL in the launcher and save. Leave Game default selected for the game's own choice.
 
+### Profile tools and adaptive settings
+
+Select Tools on a launcher-managed profile. Check local files looks for missing or incomplete files. It does not grant offline access. Repair game files uses the network to check libraries, the client JAR and assets. Interrupted hash-verified downloads retain eligible partial files for retry. The final file must pass verification. Storage figures are estimates. The scan does not delete assets. Launch timings and short log hints stay local.
+
+Close the game before disabling or restoring ZIP resource packs and shader packs. Open recent screenshots from the same panel. Export settings transfers the profile name, game version, loader choice, memory, built-in switches, bindings and performance preferences. Import and previous-settings restore create a copy without worlds, mod files, account data, custom paths or JVM arguments. Keep separate backups of saves. Previous settings reflect snapshots taken when configuration loads.
+
+In Mods > Installed, Check dependencies queries Modrinth for enabled managed versions. It lists declared requirements and conflicts. Check manual files separately. The optional Windows battery setting requests a 60 FPS ceiling at launch when unplugged at 25% or below. Adaptive quality tracks repeated spikes and backs off ineffective reductions. HUD Studio supports a separate layout for a server, alert preferences, frame targets and widget tint opacity.
+
 ### Recovery and updates
 
 After two unsuccessful game exits within the first two minutes of play on the same profile and game version, Perch offers conservative graphics with profiling off. This leaves installed mods active. It writes Minecraft video options. Last successful settings loads the launcher settings from the previous clean exit into the form for review. Save to apply. Custom does not restore an older options.txt file.
@@ -58,13 +104,15 @@ Press F8 in a focused world. Allow 15 seconds for warmup, then repeat a fixed 60
 
 Each run writes four CSV files under perch-benchmarks in the game directory. The summary records average FPS, 1% and 0.1% lows, P50, P99, maximum frame time, peak sampled heap, JVM collection time and requested and active graphics APIs. The frames file preserves individual intervals in nanoseconds. The heap file samples used Java memory roughly four times per second. The widgets file reports elapsed CPU time around HUD draw submissions by slot, including some instrumentation overhead. It does not measure GPU execution. The buffer holds up to 240,000 frames per run.
 
-Optional CSV + local JFR starts Java Flight Recorder during warmup. Keep traces private as they include process details. Only compare matching capture modes. The summary includes P95, frames over 50 ms, effective target, peak adaptation level, loaded chunk events and JVM uptime at client startup. First chunk time measures elapsed time to the first observed load during recording. It is not generation time. The heap CSV includes process CPU nanoseconds and the sum of last collection readings for supported heap pools. A value of -1 indicates unavailable data. Pool readings come from different collector cycles.
+Optional CSV + local JFR starts Java Flight Recorder during warmup. Keep traces private. Export checks the event types against an allowlist and rejects unrelated events from simultaneous recordings. Stack traces and thread names remain sensitive. Only compare matching capture modes. The summary includes P95, frames over 50 ms, effective target, peak adaptation level, loaded chunk events and JVM uptime at client startup. First chunk time measures elapsed time to the first observed load during recording. It is not generation time. The heap CSV includes process CPU nanoseconds and the sum of last collection readings for supported heap pools. A value of -1 indicates unavailable data. Pool readings come from different collector cycles.
 
 Open Compare benchmark runs in Mods > Performance. Select one to three summary CSVs per side or external single-column frame intervals with header frame_ms or frame_ns. Pick one file per run. Use the same recorder across clients, match all settings and choose the same scene. The launcher calculates per-metric medians locally. A negative FPS cost means the candidate was faster. Repeat with F8 separately for widget diagnostics.
 
+Local history groups summaries by game version, graphics description, target, preset and capture mode. Use the same scene and resolution for all runs. After three runs per API the launcher compares medians. A recommendation needs a P99 improvement over 5%, average FPS within 3% or better and 1% lows within 2% or better. Preview and save changes manually. The launcher does not restart the game or run a route for you.
+
 For PresentMon CSVs, filter to the game process. Perch reads MsBetweenPresents or FrameTime, separates processes and swap chains, and rejects ambiguous captures. GPU time and dropped frames appear when supplied. These intervals do not measure display or input latency.
 
-Run `node scripts/compare-runs.mjs base1.csv base2.csv base3.csv -- test1.csv test2.csv test3.csv` with Node 24 to compare matched groups. Exit 1 flags over 3% average FPS loss, over 5% loss in 1% lows, over 5% P99 growth, over 100 MiB additional peak heap, over 500 ms additional startup time or two additional frames above 50 ms. Exit 2 indicates invalid input. Keep scene, resolution, recorder, duration, game version and hardware fixed. These thresholds guide review and do not establish statistical significance.
+Run `node scripts/compare-runs.mjs base1.csv base2.csv base3.csv -- test1.csv test2.csv test3.csv` with Node 24 to compare matched groups. Exit 1 flags over 3% average FPS loss, over 5% loss in 1% lows, over 5% P99 growth, over 100 MiB additional peak heap, over 500 ms additional startup time or two additional frames above 50 ms per minute. Exit 2 indicates invalid input. Keep scene, resolution, recorder, duration, game version and hardware fixed. These thresholds guide review and do not establish statistical significance.
 
 Use Right Shift, More HUD widgets, More to switch on the 1% low and frame time displays. The sample window holds up to 1,024 HUD frame intervals. The 1% low value is the reciprocal of the mean of the slowest 1% of those intervals. P99 shows the 99th percentile interval in milliseconds. Samples start after 100 intervals and refresh once per second. Menus reset the window. The optional graph shows the most recent 64 frames and highlights intervals longer than 16.7 ms.
 
@@ -107,6 +155,7 @@ Use Node 24, Java 25, Gradle 9.5.1, Rust stable and the Windows Tauri toolchain.
 npm ci
 npm run build:frontend
 node tests/home.cjs
+node tests/profile-tools.cjs
 node tests/mods.cjs
 npm run build:mod
 cargo test --locked --manifest-path src-tauri/Cargo.toml
@@ -115,13 +164,21 @@ npm run tauri -- build --target x86_64-pc-windows-msvc
 
 Set PERCH_MS_CLIENT_ID at build time to the public application ID for Perch. The production workflow requires this variable on the production-release environment. The existing development fallback is unsuitable for distribution. Keep credentials and release tokens out of the repo.
 
-## Publish from Windows without Actions
+## Local Windows release candidate
 
-Use a clean checkout of the intended release branch on Windows x64. Install the development tools above, Git and GitHub CLI. Sign in with gh auth login using an account with write access to Mylarz/blossom-client-releases. Verify the Perch application ID before distribution. The local build uses the public Perch ID in the authentication module unless PERCH_MS_CLIENT_ID is set.
+From a Windows x64 checkout with the tools above, run `npm run build:windows:local`. This replaces installed npm dependencies using the lockfile, runs tests, builds the custom installer and writes a setup executable and SHA-256 file under a fresh releases/candidate-* directory. It needs network access for dependencies. It does not publish. If PERCH_SIGN_THUMBPRINT is set, the outer installer is signed using a certificate in the Windows store and SignTool on PATH, timestamped and verified. Without it the installer remains unsigned. Verify any certificate identity before sharing a signed installer.
 
-Run `npm run publish:windows` from the repository root. This command publishes publicly. It installs locked dependencies, tests the launcher, builds the custom installer, checks for the editor in every bundled JAR and verifies the uploaded installer and checksum against GitHub’s SHA-256 digests before publishing the draft. It uses no Actions runner. Local releases are unsigned and do not have Actions provenance.
+The separate `publish:windows` command uploads a public prerelease. It requires a clean checkout, the GitHub CLI and release repository write access. It refuses duplicate tags and stable versions at or above the numeric build version. It checks uploaded digests and keeps the existing stable release marked latest. Do not use it to test the build.
 
-The website reads the latest published stable release from Mylarz/blossom-client-releases. Use a new numeric version in src-tauri/tauri.conf.json for each release. If verification fails, inspect the draft. The command never overwrites an existing release. The site falls back to the bundled 1.0.4 beta if the latest release is missing, invalid or unreachable.
+## Profile recovery
+
+Archive retains up to 64 profiles in the configuration, including their original directory IDs and mod references. Restore from Archived profiles. Profiles removed by older builds without an archive entry are outside this feature. Use Pin, search and Compare profiles to inspect active profiles. Tools offers a clean profile for testing without custom mods or JVM arguments. The support report contains a fixed set of fields. Review it before copying.
+
+Managed in-place version and loader changes first back up saves into perch-backups inside the original profile. Close all game windows, including other launchers using those saves. No saves means nothing to copy. Backups share the original drive. Keep an independent backup elsewhere. For manual recovery, use Tools to open the backup and saves folders. Copy the desired world directory containing level.dat into saves under a new name. Use the original game version to open the restored world. Never open your only copy on an older game version.
+
+## Multiplayer limits
+
+Perch restricts its detached camera, extra brightness, maps, reach and selected combat indicators outside private integrated worlds, including LAN hosting. Restrictions apply independently of saved layouts and do not control third-party mods. Check each server’s rules. F5 stays available for perspective. Assign a different private-world key for the camera. Delete clears a launcher binding. Brightness now uses the vanilla slider maximum and restores the previous value when leaving gameplay.
 
 ## Test status
 

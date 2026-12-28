@@ -3,8 +3,21 @@ package com.blossom.client;
 import java.util.HashSet;
 
 public final class CatalogChecks {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        HudLayout.change(2,5,6);
+        assert HudLayout.option(2,5)==6;
+        HudLayout.change(2,5,7);
+        assert HudLayout.option(2,5)==0;
+        var sample=new java.util.Properties();
+        sample.setProperty("fps.x","37");
+        assert LayoutCode.decode(LayoutCode.encode(sample)).equals(sample);
+        sample.setProperty("large","a".repeat(140000));
+        try{ LayoutCode.decode(LayoutCode.encode(sample));throw new AssertionError(); }
+        catch(java.io.IOException expected){}
         if (!CatalogChecks.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
+        for(int id:new int[]{38,40,41,46,47,59,61,62,99,100}) assert HudCatalog.restricted(HudCatalog.slot(id));
+        assert HudCatalog.restricted(3) && HudCatalog.restricted(70);
+        assert !HudCatalog.restricted(0) && !HudCatalog.restricted(HudCatalog.slot(53));
         String[] before = new String[80];
         before[0] = "fps";
         before[79] = "date";

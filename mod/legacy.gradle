@@ -28,6 +28,7 @@ def legacySources = tasks.register('legacySources', Sync) {
     into layout.buildDirectory.dir("generated/sources/mc${mc}")
     filteringCharset = 'UTF-8'
     filter { String line ->
+        line=line.replace('method="alignWithEntity"', 'method="setup"')
         if (mc != '1.21.11') {
             line = line.replace('Identifier', 'ResourceLocation')
                        .replace('entity.animal.equine.AbstractHorse', 'entity.animal.horse.AbstractHorse')
@@ -108,3 +109,5 @@ jar {
         rename { "${it}_${project.base.archivesName.get()}" }
     }
 }
+
+apply from: 'verify.gradle'

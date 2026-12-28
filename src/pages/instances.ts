@@ -1,6 +1,8 @@
+import {open as chooseDirectory} from '@tauri-apps/plugin-dialog';
+import { profileTools, importButton } from "../profileTools";
 import { modVersionEditor, saveModVersions } from './mods';
 import { preferences } from '../preferences';
-import { readPerformance, hasHud, hudRequirement } from '../hud';
+import { actionLabel, readPerformance, hasHud, hudRequirement } from '../hud';
 // Instances Page — Create, edit, delete game instances
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, reloadConfig } from '../main';
@@ -26,6 +28,39 @@ function releaseOptions(manifest: VersionManifest | null, current?: string): str
   return [...ids];
 }
 
+function pinned(id:string){
+  try{return localStorage.getItem('perch.favorite.'+id)==='1';}catch{return false;}
+}
+
+function comparison(p:Instance){
+  const perf=readPerformance(p.id,p.version);
+  return [p.version,p.loader,p.memory_mb+' MiB',p.custom_mods.length+' installed, '+(p.disabled_mods?.length??0)+' disabled',
+    Object.entries(p.mods).filter(([,on])=>on).map(([k])=>k.replaceAll('_',' ')).join(', ')||'None',
+    perf.preset,perf.backend,perf.target?String(perf.target):'Off'];
+}
+
+type LocalGame={key:string,label:string,version:string|null,fabric:boolean};
+function discover(container:HTMLElement){
+  const area=document.createElement('details'),label=document.createElement('summary');
+  label.textContent='Copy worlds from Minecraft or Prism';area.append(label);
+  const items=document.createElement('div');area.append(items);
+  area.ontoggle=async()=>{
+    if(!area.open)return;
+    items.textContent='Looking for local saves…';
+    try{
+      const games=await invoke<LocalGame[]>('cmd_local_games');
+      items.textContent=games.length?'Close the source game first. Only saves are copied. Verify the game version before opening worlds.':'No default installations with saves found.';
+      for(const game of games){
+        const button=document.createElement('button');button.className='btn btn-secondary';
+        button.textContent=game.label+' · '+(game.version??'Choose version');
+        button.onclick=()=>prepareEditor(null,container,undefined,game);
+        items.append(button);
+      }
+    }catch{items.textContent='Unable to list local installations.';}
+  };
+  return area;
+}
+
 export async function renderInstancesPage() {
   const container = document.getElementById('page-instances')!;
 
@@ -38,15 +73,102 @@ export async function renderInstancesPage() {
     <div class="instance-grid" id="instance-grid">
       <button type="button" class="btn-new-instance" id="btn-new-instance">
         <span class="plus-icon">+</span>
-        <span>New Instance</span>
+        <span>${actionLabel('New Instance')}</span>
       </button>
     </div>
   `;
 
   const grid = document.getElementById('instance-grid')!;
-  for (const instance of instances) {
-    grid.insertBefore(renderInstanceCard(instance), grid.lastElementChild);
+  container.querySelector('.page-header')?.append(importButton(refreshProfiles),discover(container));
+  const archived=appConfig?.archived??[];
+  if(archived.length){
+    const history=document.createElement('details');
+    const summary=document.createElement('summary');
+    summary.textContent='Archived profiles ('+archived.length+') · Files remain on disk';
+    history.append(summary);
+    const swap=document.createElement('select');
+    swap.className='input-field';
+    if(instances.length>=64){
+      swap.setAttribute('aria-label','Profile to archive in exchange');
+      swap.add(new Option('Choose an active profile to swap',''));
+      for(const p of instances)swap.add(new Option(p.name+' · '+p.version,p.id));
+      history.append(swap);
+    }
+    for(const item of archived){
+      const restore=document.createElement('button');
+      restore.className='btn btn-secondary';
+      restore.textContent='Restore '+item.name+' · '+item.version;
+      restore.onclick=async()=>{
+        restore.disabled=true;
+        try{
+          if(instances.length>=64 && !swap.value)throw Error('Choose a profile to swap first.');
+          if(swap.value && !confirm('Archive '+swap.selectedOptions[0].text+' and restore '+item.name+'? Worlds stay in place.'))return;
+          await invoke('cmd_restore_instance',{id:item.id,swapId:swap.value||null});
+          await refreshProfiles();
+          showToast('Profile restored','info');
+        }catch(e){showToast(String(e),'error');}finally{restore.disabled=false;}
+      };
+      history.append(restore);
+    }
+    grid.before(history);
   }
+  const filter=document.createElement('input');
+  filter.type='search';filter.className='input-field';
+  filter.placeholder='Find a profile, version or loader';
+  filter.setAttribute('aria-label',filter.placeholder);
+  const bar=document.createElement('div');bar.className='profile-filter';bar.append(filter);
+  const matches=document.createElement('span');matches.setAttribute('role','status');bar.append(matches);
+  grid.before(bar);
+  if(instances.length>1){
+    const compare=document.createElement('details');
+    const heading=document.createElement('summary');heading.textContent='Compare profiles';
+    const table=document.createElement('table');
+    compare.append(heading);
+    const selects=[0,1].map(n=>{
+      const select=document.createElement('select');select.className='input-field';
+      select.setAttribute('aria-label','Profile '+(n+1));
+      instances.forEach((v,i)=>select.add(new Option(v.name+' · '+v.version,String(i))));
+      select.selectedIndex=n;compare.append(select);return select;
+    });
+    function update(){
+      const [a,b]=selects.map(s=>comparison(instances[s.selectedIndex]));
+      table.replaceChildren();
+      ['Minecraft','Loader','Memory','Mods','Modules','Preset','Renderer','Adaptive FPS'].forEach((label,i)=>{
+        const row=table.insertRow();
+        for(const value of [label,a[i],b[i]])row.insertCell().textContent=value;
+        if(a[i]!==b[i])row.className='diff';
+      });
+    }
+    selects.forEach(s=>s.onchange=update);
+    compare.ontoggle=()=>{if(compare.open)update();};
+    compare.append(table);grid.before(compare);
+  }
+  const cards=instances.map(p=>({p,card:renderInstanceCard(p)}));
+  const order=()=>{
+    cards.sort((a,b)=>Number(pinned(b.p.id))-Number(pinned(a.p.id)));
+    for (const {card} of cards)grid.insertBefore(card,grid.lastElementChild);
+  };
+  for (const {p,card} of cards){
+    const star=document.createElement('button');
+    star.className='btn btn-secondary';
+    const sync=()=>{star.textContent=pinned(p.id)?'Unpin':'Pin';star.setAttribute('aria-pressed',String(pinned(p.id)));};
+    sync();
+    star.onclick=()=>{
+      try{localStorage.setItem('perch.favorite.'+p.id,pinned(p.id)?'0':'1');sync();order();star.focus();}
+      catch{showToast('Unable to save favorite','error');}
+    };
+    card.querySelector('.instance-actions')!.append(star);
+  }
+  order();
+  filter.oninput=()=>{
+    let count=0;
+    for(const {p,card} of cards){
+      const show=[p.name,p.loader,p.version].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase());
+      card.style.display=show?'':'none';
+      if(show)count++;
+    }
+    matches.textContent=count+' of '+cards.length;
+  };
 
   document.getElementById('btn-new-instance')?.addEventListener('click', () => prepareEditor(null, container));
 
@@ -58,15 +180,15 @@ export async function renderInstancesPage() {
 
     document.getElementById(`inst-delete-${instance.id}`)?.addEventListener('click', async event => {
       event.stopPropagation();
-      if (!confirm(`Delete instance "${instance.name}"?`)) return;
+      if (!confirm(`Archive "${instance.name}"? Worlds and files stay on disk. Restore it from Archived profiles.`)) return;
 
       try {
         await invoke('cmd_delete_instance', { id: instance.id });
         await reloadConfig();
         renderInstancesPage();
-        showToast('Instance deleted', 'info');
+        showToast('Profile archived', 'info');
       } catch (error) {
-        showToast('Delete failed: ' + error, 'error');
+        showToast('Archive failed: ' + error, 'error');
       }
     });
   }
@@ -103,38 +225,48 @@ function renderInstanceCard(instance: Instance): HTMLElement {
   const stats = document.createElement('div');
   stats.className = 'instance-stat';
   stats.textContent = `${instance.memory_mb} MB RAM · ${modules}`;
+  try{
+    const minutes=Math.floor((Number(localStorage.getItem('perch.playtime.'+instance.id))||0)/60000);
+    if(minutes) stats.textContent+=' · '+Math.floor(minutes/60)+'h '+minutes%60+'m';
+  }catch{}
 
   const actions = document.createElement('div');
   actions.className = 'instance-actions';
   const edit = document.createElement('button');
   edit.className = 'btn btn-secondary';
   edit.id = `inst-edit-${instance.id}`;
-  edit.textContent = 'Edit';
+  edit.textContent = actionLabel('Edit');
   const remove = document.createElement('button');
   remove.className = 'btn btn-danger';
   remove.id = `inst-delete-${instance.id}`;
-  remove.textContent = 'Delete';
+  remove.textContent = actionLabel('Archive');
   const duplicate = document.createElement('button');
   duplicate.className = 'btn btn-secondary';
-  duplicate.textContent = 'Duplicate';
-  duplicate.title = 'Copy settings and mod references into a new profile without copying worlds';
+  duplicate.textContent = actionLabel('Duplicate');
+  duplicate.title = 'Copy settings and mod references. Optionally include worlds.';
   duplicate.onclick = async () => {
     duplicate.disabled = true;
     try {
       const copy = { ...instance, id: crypto.randomUUID(), game_dir: null,
         name: instance.name.slice(0, 50).trimEnd() + ' (copy)' };
-      await invoke('cmd_create_instance', {instance: copy});
+      const worlds=!instance.game_dir && confirm('Copy all saved worlds too? This needs additional disk space. Cancel copies only settings and mod references.');
+      if(worlds){
+        showToast('Copying worlds. Leave Minecraft closed.', 'info');
+      }
+      await invoke('cmd_create_instance', {instance: copy,copyFrom:worlds?instance.id:null});
       try {
         localStorage.setItem('perch.performance.'+copy.id,JSON.stringify(readPerformance(instance.id,instance.version)));
       } catch { showToast('Graphics preferences were not copied.', 'info'); }
       await reloadConfig();
       await renderInstancesPage();
-      showToast('Profile copied. Worlds stay in the original profile.', 'success');
+      showToast(worlds?'Profile and available worlds copied.':'Profile copied. Worlds stay in the original profile.', 'success');
     } catch (error) {
       showToast('Copy failed: ' + error, 'error');
     } finally { duplicate.disabled = false; }
   };
-  actions.append(edit, duplicate, remove);
+  const tools=document.createElement('button'); tools.className='btn btn-secondary'; tools.textContent=actionLabel('Tools');
+  tools.onclick=()=>profileTools(instance,refreshProfiles);
+  actions.append(edit, duplicate, tools, remove);
   body.append(stats, actions);
   card.append(head, body);
   return card;
@@ -155,14 +287,14 @@ async function loadOptions() {
   ]);
 }
 
-async function prepareEditor(profile: Instance | null, page: HTMLElement, onSaved?: (id: string) => void) {
+async function prepareEditor(profile: Instance | null, page: HTMLElement, onSaved?: (id: string) => void, source?:LocalGame) {
   const request = ++editorRequest;
   const origin = page.firstElementChild;
   loading ??= loadOptions().finally(() => { loading = undefined; });
   await loading;
   if (request !== editorRequest || page.firstElementChild !== origin ||
       !page.classList.contains('active') || document.querySelector('.modal-overlay')) return;
-  openInstanceModal(profile, onSaved);
+  openInstanceModal(profile, onSaved,source);
 }
 
 export function editFromHome(profile: Instance | null, onSaved: (id: string) => void) {
@@ -182,7 +314,7 @@ async function mergeProfileEdits(original: Instance, edited: Instance) {
   return { instance, expected: latest };
 }
 
-function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => void) {
+function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => void, source?:LocalGame) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
@@ -191,13 +323,13 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       <div class="modal-subtitle">Configure your instance settings</div>
 
       <div class="form-group">
-        <label class="form-label" for="inst-name">Instance Name</label>
+        <label class="form-label" for="inst-name">${actionLabel('Instance Name')}</label>
         <input class="input-field" id="inst-name" type="text" placeholder="My Instance" />
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div class="form-group">
-          <label class="form-label" for="inst-version">Minecraft Version</label>
+          <label class="form-label" for="inst-version">${actionLabel('Minecraft Version')}</label>
           <select class="select-field input-field" id="inst-version"></select>
         </div>
         <div class="form-group">
@@ -215,6 +347,12 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
           <span id="inst-ram-total" style="font-weight:400;opacity:0.55;font-size:11px"></span>
         </label>
         <input class="input-field" id="inst-ram" type="number" min="512" step="256" />
+        <label><input id="auto-memory" type="checkbox" /> ${actionLabel('Size RAM at launch from enabled mods and system RAM')}</label>
+        <div id="custom-location" hidden>
+          <button type="button" class="btn btn-secondary" id="choose-folder">${actionLabel('Choose game folder')}</button>
+          <button type="button" class="btn btn-secondary" id="default-folder">${actionLabel('Use default')}</button>
+          <p id="folder-status" style="overflow-wrap:anywhere"></p>
+        </div>
       </div>
 
       <div class="form-group">
@@ -224,26 +362,27 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-secondary" id="btn-inst-cancel">Cancel</button>
+        <button class="btn btn-secondary" id="btn-inst-cancel">${actionLabel('Cancel')}</button>
         <button class="btn btn-primary" id="btn-inst-save"></button>
       </div>
     </div>
   `;
 
   const title = overlay.querySelector('#instance-modal-title')!;
-  title.textContent = existing ? 'Edit Instance' : 'New Instance';
+  title.textContent = actionLabel(existing ? 'Edit Instance' : 'New Instance');
 
   const nameInput = overlay.querySelector('#inst-name') as HTMLInputElement;
-  nameInput.value = existing?.name ?? '';
+  nameInput.value = existing?.name ?? source?.label.slice(0,40) ?? '';
+  if(source)title.textContent='Copy saves from '+source.label;
 
   const versionSelect = overlay.querySelector('#inst-version') as HTMLSelectElement;
-  for (const id of releaseOptions(versions, existing?.version ?? preferences.version)) {
+  for (const id of releaseOptions(versions, existing?.version ?? source?.version ?? preferences.version)) {
     const label = id === versions?.latest.release ? id + ' (latest release)' : id;
-    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? preferences.version)));
+    versionSelect.add(new Option(label, id, false, id === (existing?.version ?? source?.version ?? preferences.version)));
   }
 
   const loaderSelect = overlay.querySelector('#inst-loader') as HTMLSelectElement;
-  loaderSelect.value = existing?.loader ?? preferences.loader;
+  loaderSelect.value = existing?.loader ?? (source ? source.fabric?'Fabric':'Vanilla' : preferences.loader);
 
   const hint = document.createElement('small');
   hint.style.color = 'var(--text-muted)';
@@ -264,11 +403,11 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
     separate.hidden = !targetChanged();
     const reuse = targetChanged() && !fresh.checked;
     saveButton.textContent = !existing || (targetChanged() && fresh.checked)
-      ? 'Create Instance' : 'Save Changes';
+      ? actionLabel('Create Instance') : actionLabel('Save Changes');
     hint.textContent = hasHud(loaderSelect.value, versionSelect.value)
       ? 'Includes Perch modules and Fabric API.'
       : 'Launcher only. ' + hudRequirement;
-    if (reuse) hint.textContent += ' Back up worlds and check mods before switching.';
+    if (reuse) hint.textContent += ' Managed worlds will be backed up first. Check mods before switching.';
   };
   fresh.addEventListener('change', updateHint);
   loaderSelect.after(hint);
@@ -276,7 +415,25 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   versionSelect.addEventListener('change', updateHint);
   updateHint();
 
+  let customRoot:string|null=null;
+  const location=overlay.querySelector<HTMLElement>('#custom-location')!;
+  location.hidden=!!existing||!!source;
+  const folderStatus=location.querySelector<HTMLElement>('#folder-status')!;
+  location.querySelector<HTMLButtonElement>('#choose-folder')!.onclick=async()=>{
+    try{
+      const path=await chooseDirectory({directory:true,multiple:false,title:'Choose a parent folder for a new Perch game directory'});
+      if(typeof path==='string'){
+        customRoot=path;
+        folderStatus.textContent='New subfolder in '+path+'. Automatic backups and managed profile tools require the default location.';
+      }
+    }catch(e){showToast(String(e),'error');}
+  };
+  location.querySelector<HTMLButtonElement>('#default-folder')!.onclick=()=>{customRoot=null;folderStatus.textContent='Default location';};
+  const autoMemory=overlay.querySelector<HTMLInputElement>('#auto-memory')!;
+  try{autoMemory.checked=!!existing && localStorage.getItem('perch.autoMemory.'+existing.id)==='true';}catch{}
   const ramInput = overlay.querySelector('#inst-ram') as HTMLInputElement;
+  ramInput.disabled=autoMemory.checked;
+  autoMemory.onchange=()=>{ramInput.disabled=autoMemory.checked;};
   ramInput.max = String(systemRamMb);
   ramInput.value = String(Math.min(existing?.memory_mb ?? Number(preferences.ram), systemRamMb));
   const ramTotal = overlay.querySelector('#inst-ram-total')!;
@@ -314,6 +471,8 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
     }
 
     const fork = targetChanged() && fresh.checked;
+    if(existing && !fork && targetChanged() &&
+       !confirm('Change the existing profile? Opening a world in an older version risks permanent data loss. Perch will copy managed worlds to Backups first. Close all game windows before continuing.')) return;
     const instance: Instance = {
       id: fork ? crypto.randomUUID() : existing?.id ?? crypto.randomUUID(),
       name: fork && name === existing?.name
@@ -334,7 +493,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
       },
       keybinds: existing?.keybinds ?? {
         menu: 'key.keyboard.right.shift',
-        free_camera: 'key.keyboard.f5',
+        free_camera: 'key.keyboard.unknown',
         fullbright: 'key.keyboard.f6',
         combo_counter_reset: 'key.keyboard.r',
       },
@@ -356,9 +515,10 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
         } else await invoke('cmd_update_instance', merged);
         showToast('Instance updated', 'success');
       } else {
-        await invoke('cmd_create_instance', { instance });
+        await invoke('cmd_create_instance', { instance,importKey:source?.key??null,customRoot });
         showToast('Instance created', 'success');
       }
+      try{localStorage.setItem('perch.autoMemory.'+instance.id,String(autoMemory.checked));}catch{showToast('Unable to store automatic RAM preference.','error');}
       await reloadConfig();
       close();
       if (onSaved) onSaved(instance.id);
@@ -369,3 +529,5 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
     }
   });
 }
+
+async function refreshProfiles(){await reloadConfig(); await renderInstancesPage();}

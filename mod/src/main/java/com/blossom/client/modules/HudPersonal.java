@@ -24,6 +24,13 @@ final class HudPersonal {
         for(var name:friends)if(mc.getConnection().getPlayerInfo(name)!=null)n++;
         return "Friends here  "+n+" / "+friends.length;
     }
+    static boolean usingShaders(){
+        if(!FabricLoader.getInstance().isModLoaded("iris"))return false;
+        try{
+            Class<?> type=Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+            return Boolean.TRUE.equals(type.getMethod("isShaderPackInUse").invoke(type.getMethod("getInstance").invoke(null)));
+        }catch(ReflectiveOperationException | LinkageError | RuntimeException ignored){return false;}
+    }
     static String shaders() {
         if (!FabricLoader.getInstance().isModLoaded("iris")) return null;
         try {

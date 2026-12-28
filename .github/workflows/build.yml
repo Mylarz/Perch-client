@@ -54,7 +54,7 @@ jobs:
           cp tests/PerchSmoke.java mod/src/main/java/com/blossom/client/
           sed -i 's/"com.blossom.client.BlossomClient"/"com.blossom.client.BlossomClient", "com.blossom.client.PerchSmoke"/' mod/src/main/resources/fabric.mod.json
           api=$(node scripts/build-mod.cjs --api "$MC")
-          xvfb-run -a gradle -p mod runClient "-Pminecraft_version=$MC" "-Pfabric_version=$api" | tee smoke.log
+          xvfb-run -a gradle -p mod verifyPerchHud runClient "-Pminecraft_version=$MC" "-Pfabric_version=$api" | tee smoke.log
           grep -q PERCH_SODIUM_TEST_PASSED smoke.log
           grep -q PERCH_SCREEN_TEST_PASSED smoke.log
           if grep -Fq "Mixin apply for mod blossom-client failed" smoke.log; then exit 1; fi
@@ -163,11 +163,17 @@ jobs:
       - name: Launcher state tests
         run: |
           node tests/home.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($check in @("tests/profile-tools.cjs","tests/build-tools.cjs","tests/notices.cjs","tests/channels.mjs","tests/publish-windows.cjs")) {
+            node $check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           node tests/device-login.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/profiles.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/mods.cjs
+          node tests/pack.cjs
 
       - name: Build frontend
         run: npm run build:frontend

@@ -1,5 +1,7 @@
+import { historyReport } from '../benchmarks';
+import { showToast } from '../utils/toast';
 import { preferences } from '../preferences';
-import { readPerformance, hasHud, hudRequirement } from '../hud';
+import { modWarnings, presets, targets, backends, readPerformance, hasHud, hudRequirement } from '../hud';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, navigateTo } from '../main';
 import { editFromHome } from './instances';
@@ -14,9 +16,49 @@ let message = '';
 let selected = '';
 try { selected = localStorage.getItem('perch.profile') || ''; } catch { /* session only */ }
 
+let playTime: {id:string,start:number}|undefined;
 let session: { key:string; time:number; settings:ReturnType<typeof readPerformance> } | undefined;
 
+function readRecovery(key:string,version:string):ReturnType<typeof readPerformance>|undefined{
+  try {
+    const saved=JSON.parse(localStorage.getItem(key+'.good')||'null');
+    if(!saved || !presets.includes(saved.preset) || !targets.includes(saved.target) ||
+      !backends.includes(saved.backend))return;
+    return {preset:saved.preset,target:saved.target,backend:['26.2','26.3','26.4','26.4.1'].includes(version)?saved.backend:'default',
+      distance:false,jfr:false,battery:false};
+  }catch{return;}
+}
+
+async function reviewRun(id:string){
+  try{
+    const rows=await invoke<[string,string][]>('cmd_profile_tools',{id,action:'runs',name:''});
+    const report=historyReport(rows);
+    if(!report.flags.length)return;
+    const k='perch.reviewed.'+id;
+    if(localStorage.getItem(k)===report.runs[0].file)return;
+    localStorage.setItem(k,report.runs[0].file);
+    showToast('F8 regression vs three matching runs: '+report.flags.join(', ')+'. Review frame settings.','info');
+  }catch{ /* Unmanaged profiles have no local report. */ }
+}
+
 export function endSession(render = true, success?: boolean) {
+  if(playTime && success!==undefined){
+    if(!success && typeof showToast==='function'){
+      const id=playTime.id;
+      void invoke<string[]>('cmd_profile_tools',{id,action:'diagnose',name:String(Math.floor(playTime.start/1000))})
+        .then(hints=>{if(hints?.length)showToast('Possible cause from the latest log: '+hints.slice(0,2).join(' '),'error');})
+        .catch(()=>{ /* Custom folders require manual log review. */ });
+    }
+    if(success && session && typeof historyReport==="function")void reviewRun(playTime.id);
+    const key='perch.playtime.'+playTime.id;
+    try{
+      const duration=Math.max(0,Date.now()-playTime.start);
+      localStorage.setItem(key,String((Number(localStorage.getItem(key))||0)+duration));
+      const rows=JSON.parse(localStorage.getItem(key+'.history')||'[]');
+      localStorage.setItem(key+'.history',JSON.stringify([[Date.now(),duration,success],...(Array.isArray(rows)?rows:[])].slice(0,30)));
+    }catch{}
+  }
+  playTime=undefined;
   if (session && success!==undefined) {
     const {key,time,settings} = session;
     try {
@@ -72,6 +114,7 @@ export async function renderHomePage() {
         </div>
         <div class="play-controls">
           <button id="btn-launch"></button>
+          <button id="perch-recovery" type="button" class="recovery-action">Recovery launch</button>
           <div class="play-pickers">
             <label class="profile-picker">Profile<select id="perch-profiles" aria-label="Switch profile"></select></label>
             <label class="play-as">Account<select id="select-account" aria-label="Play as"></select></label>
@@ -107,6 +150,8 @@ export async function renderHomePage() {
   const picker = root.querySelector<HTMLSelectElement>('#perch-profiles')!;
   const userSelect = root.querySelector<HTMLSelectElement>('#select-account')!;
   const button = root.querySelector<HTMLButtonElement>('#btn-launch')!;
+  const recovery=root.querySelector<HTMLButtonElement>('#perch-recovery')!;
+  recovery.onclick=()=>launch(true);
   const edit = root.querySelector<HTMLButtonElement>('#perch-edit')!;
   const state = root.querySelector<HTMLElement>('#perch-state')!;
   const progress = root.querySelector<HTMLElement>('#progress-section')!;
@@ -120,7 +165,9 @@ export async function renderHomePage() {
   if (root.classList.contains('active')) selectModsProfile(selected);
   root.querySelector('h1')!.textContent = current?.version ?? 'Welcome';
   root.querySelector('#loader-name')!.textContent = current?.loader ?? 'Minecraft';
-  root.querySelector('#ram-size')!.textContent = current ? current.memory_mb + ' MB' : 'Java Edition';
+  let automatic=false;
+  try{automatic=!!current && localStorage.getItem('perch.autoMemory.'+current.id)==='true';}catch{}
+  root.querySelector('#ram-size')!.textContent = automatic?'Auto RAM':current ? current.memory_mb + ' MB' : 'Java Edition';
   picker.title = current?.name ?? 'Create your first profile';
   const performance = root.querySelector<HTMLButtonElement>('#open-performance')!;
   const rail = root.querySelector<HTMLButtonElement>('#rail-action')!;
@@ -194,9 +241,14 @@ export async function renderHomePage() {
     userSelect.disabled = busy || users.length < 2;
     state.textContent = message;
     state.hidden = !message;
+    recovery.hidden = busy || !current || !!current.game_dir || !user;
     button.classList.toggle('play', !busy && !!current && !!user && !message);
     button.textContent = phase === 'starting' ? 'Starting…' : phase === 'running'
       ? 'Running' : !current ? 'Create profile' : !user ? 'Sign in' : message ? 'Retry' : 'Play';
+    if(document.documentElement?.lang==='de'){
+      button.textContent=phase==='starting'?'Startet…':phase==='running'?'Läuft':!current?'Profil erstellen':!user?'Anmelden':message?'Erneut versuchen':'Spielen';
+      root.querySelector('#play-caption')!.textContent=phase==='starting'?'Spiel startet':phase==='running'?'Im Spiel':!current?'Perch Client':!user?'Zum Spielen anmelden':message?'Start fehlgeschlagen':'Spielbereit';
+    }
     progress.classList.toggle('visible', phase === 'starting');
   }
   update();
@@ -204,22 +256,31 @@ export async function renderHomePage() {
   edit.onclick = async () => {
     await editFromHome(current ?? null, choose);
   };
-  button.onclick = async () => {
+  button.onclick = () => launch(false);
+  async function launch(safe:boolean) {
     if (phase !== 'idle') return;
     if (!selected) return editFromHome(null, choose);
     if (!account) return document.getElementById('account-badge')?.click();
+    if(safe && !confirm('Launch once without managed custom mods or extra Java flags? Manual JARs remain. Do not open a modded world with missing mods.'))return;
+    const warnings=safe?[]:modWarnings(current!);
+    if(warnings.length && !confirm('Mod compatibility warnings from local metadata. Review Installed mods before continuing.\n'+warnings.slice(0,6).join('\n')+'\nLaunch anyway?'))return;
     if (preferences.confirmPlay === 'true' && !confirm('Launch ' + current?.name + ' (' + current?.version + ')?')) return;
     const opts: LaunchOptions = {
       performance: current && hasHud(current.loader, current.version) ? readPerformance(selected, current.version) : undefined,
-      instance_id: selected, account_uuid: account,
+      auto_memory:automatic,recovery:safe,instance_id: selected, account_uuid: account,
       close_launcher: appConfig?.settings.close_on_launch ?? false
     };
+    if(safe)opts.performance=undefined;
     if (opts.performance && current) {
       const key = 'perch.exits.' + current.id + '.' + current.version;
       try {
-        if (Number(localStorage.getItem(key)) >= 2 &&
+        const last=readRecovery(key,current.version);
+        if(Number(localStorage.getItem(key))>=2 && last &&
+           confirm('Two early crashes. Retry the last successful graphics settings with diagnostics and adaptive distance off?')){
+          opts.performance=last;
+        }else if (Number(localStorage.getItem(key)) >= 2 &&
             confirm('Two early crashes. Try conservative graphics and disable profiling for this launch? Installed mods stay active. This writes Minecraft video settings.')) {
-          opts.performance = {preset:'maximum',target:0,jfr:false,backend:
+          opts.performance = {preset:'maximum',target:0,jfr:false,battery:false,distance:false,backend:
             ['26.2','26.3','26.4','26.4.1'].includes(current.version) ? 'opengl' : 'default'};
         }
       } catch { /* Storage is optional. */ }
@@ -237,6 +298,7 @@ export async function renderHomePage() {
       await invoke('cmd_launch_game', { opts });
       if (attempt !== generation) return;
       if (session) session.time=Date.now();
+      playTime={id:opts.instance_id,start:Date.now()};
       phase = 'running';
     } catch (error) {
       if (attempt !== generation) return;

@@ -51,12 +51,15 @@ public class BlossomClient implements ClientModInitializer {
             Performance.chunkLoaded();
             telemetry.chunk(chunk.getPos().getMinBlockX() >> 4,chunk.getPos().getMinBlockZ() >> 4);
         });
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> telemetry.shutdown());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            if (fullbright!=null) fullbright.apply(client,false);
+            telemetry.shutdown();
+        });
 
         kbMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
         kbFreeCamera = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-            "key.blossom.freecamera", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F5, KeyMapping.Category.MISC));
+            "key.blossom.freecamera", InputConstants.Type.KEYSYM, -1, KeyMapping.Category.MISC));
         kbFullbright = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.blossom.fullbright", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F6, KeyMapping.Category.MISC));
         kbComboReset = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -70,7 +73,10 @@ public class BlossomClient implements ClientModInitializer {
             BlossomConfig.Keybinds keys = config.keybinds;
             if (keys == null) return;
             bind(kbMenu, keys.menu);
-            bind(kbFreeCamera, keys.free_camera);
+            // Older profiles inherited F5, the vanilla perspective key.
+            if ("key.keyboard.f5".equals(keys.free_camera) || "key.keyboard.unknown".equals(keys.free_camera))
+                kbFreeCamera.setKey(InputConstants.UNKNOWN);
+            else bind(kbFreeCamera, keys.free_camera);
             bind(kbFullbright, keys.fullbright);
             bind(kbComboReset, keys.combo_counter_reset);
             KeyMapping.resetMapping();
@@ -86,12 +92,21 @@ public class BlossomClient implements ClientModInitializer {
         capeManager   = new CapeManager();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            HudLayout.connection(client);
+            if (client.player == null || !HudLayout.multiplayer()) warnedConnection=null;
+            else if (client.getConnection()!=warnedConnection) {
+                warnedConnection=client.getConnection();
+                GameGui.notice(client, net.minecraft.network.chat.Component.literal(
+                    "Perch multiplayer limits: camera, brightness override, maps, reach and advanced combat aids off. Check server rules."));
+            }
+            freeCamera.checkWorld(client);
             Performance.tick(client, benchmark.consumeClick());
             if (kbMenu.consumeClick() && client.player != null && GameGui.screen(client) == null) {
                 GameGui.open(client, new BlossomMenuScreen());
             }
             if (kbFreeCamera.consumeClick()) freeCamera.toggle();
-            if (kbFullbright.consumeClick()) fullbright.toggle();
+            if (kbFullbright.consumeClick() && !HudLayout.multiplayer()) fullbright.toggle();
+            fullbright.apply(client,client.player!=null && GameGui.screen(client)==null);
             if (kbComboReset.consumeClick()) comboCounter.reset();
             telemetry.tick(client);
             cpsCounter.tick();
@@ -189,14 +204,15 @@ public class BlossomClient implements ClientModInitializer {
                 }
                 int count = 0;
                 for (HudWidget widget : widgets) {
-                    if (widget.visible(config)) visible[count++] = widget;
+                    if (HudLayout.opacity(widget.slot())>0 && widget.visible(config)) visible[count++] = widget;
                 }
-                boolean showKeys = config.keystrokesHud && GameGui.screen(client) == null;
+                boolean showKeys = config.keystrokesHud && HudLayout.opacity(4)>0 && GameGui.screen(client) == null;
                 if (!telemetry.active() && count == 0 && !showKeys) return;
                 float scale = HudLayout.scale();
                 int w = HudLayout.view(ctx.guiWidth()), h = HudLayout.view(ctx.guiHeight());
                 long now = System.nanoTime();
                 HudLayout.prepare(w, h);
+                HudLayout.startFrame(now);
                 Telemetry.beginFrame(client, now, w);
                 if (scale != 1) ctx.pose().pushMatrix().scale(scale, scale);
                 try {
@@ -225,8 +241,11 @@ public class BlossomClient implements ClientModInitializer {
         LOGGER.info("[Perch] Initialized.");
     }
 
+    private static Object warnedConnection;
+
     private static void bind(KeyMapping mapping, String id) {
         if (id == null || id.isBlank()) return;
+        if ("key.keyboard.unknown".equals(id)) { mapping.setKey(InputConstants.UNKNOWN); return; }
         try {
             InputConstants.Key key = InputConstants.getKey(id);
             if (key != null && !key.equals(InputConstants.UNKNOWN)) mapping.setKey(key);

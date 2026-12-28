@@ -1,6 +1,6 @@
 [package]
 name = "blossom-client"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 
 [lib]
@@ -35,7 +35,7 @@ base64 = "0.22"
 url = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Power"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
@@ -44,10 +44,3 @@ windows-core = "0.62"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
-
-[profile.release]
-panic = "abort"
-codegen-units = 1
-lto = true
-opt-level = "s"
-strip = true

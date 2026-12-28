@@ -5,6 +5,7 @@ type Field = [string, string, string, boolean | Choice[]];
 const groups: [string, Field[]][] = [
   ['Startup', [
     ['start', 'Opening page', 'Where Perch opens on startup.', [['home','Play'],['instances','Profiles'],['mods','Mods'],['cosmetics','Capes'],['settings','Settings']]],
+    ['signedUpdates','Download signed updates at startup','Once daily, check GitHub for newer Perch releases including release candidates. Requires a signed build. You choose when to install.',false],
     ['confirmPlay', 'Confirm before playing', 'Check the profile and game version before launch.', false],
     ['shortcuts', 'Keyboard shortcuts', 'Use Ctrl + 1 through 5 to switch tabs and Ctrl + , for Settings.', false],
     ['doubleClick', 'Double-click to maximize', 'Double-click an empty area of the title bar to resize Perch.', true],
@@ -63,6 +64,16 @@ export function loadPreferences() {
 }
 
 export function mountPreferences(root: HTMLElement) {
+  const de=document.documentElement.lang==='de';
+  const translate=(s:string)=>de?(germanLabels[s]??s.replace(/^(\d+) seconds$/,'$1 Sekunden')):s;
+  if(de){
+    const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    while(walk.nextNode()){
+      const n=walk.currentNode;
+      const label=n.textContent?.trim()??'';
+      if(Object.prototype.hasOwnProperty.call(germanLabels,label))n.textContent=n.textContent!.replace(label,translate(label));
+    }
+  }
   const menu = root.querySelector('nav')!;
   const panels = root.querySelector('.pref-panels')!;
   const status = root.querySelector<HTMLElement>('#pref-status')!;
@@ -77,8 +88,8 @@ export function mountPreferences(root: HTMLElement) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
       applyPreferences(next);
-      status.textContent = 'Saved on this device';
-    } catch { status.textContent = 'Storage unavailable. Change not saved.'; }
+      status.textContent = de?'Auf diesem Gerät gespeichert':'Saved on this device';
+    } catch { status.textContent = de?'Speicher nicht verfügbar. Änderung verworfen.':'Storage unavailable. Change not saved.'; }
     sync();
   }
   function activate(index: number) {
@@ -88,14 +99,15 @@ export function mountPreferences(root: HTMLElement) {
   }
   groups.forEach(([title,fields],index) => {
     const button = document.createElement('button');
-    button.textContent = title;
+    button.textContent = translate(title);
     button.onclick = () => activate(index);
     menu.append(button);
     const panel = document.createElement('section');
     panel.className = 'settings-card';
     panel.innerHTML = '<h2 class="settings-card-head"></h2><div class="settings-card-body"></div>';
-    panel.querySelector('h2')!.textContent = title;
-    for (const [key,label,description,spec] of fields) {
+    panel.querySelector('h2')!.textContent = translate(title);
+    for (const [key,en,help,spec] of fields) {
+      const [label,description]=de && germanFields[key]?germanFields[key]:[en,help];
       const row = document.createElement('label');
       row.className = 'settings-row';
       row.innerHTML = '<span class="settings-row-info"><span class="settings-row-label"></span><span class="settings-row-sub"></span></span>';
@@ -110,7 +122,7 @@ export function mountPreferences(root: HTMLElement) {
         row.append(toggle);
       } else {
         control = document.createElement('select');
-        for (const [id,name] of spec) control.add(new Option(name,id));
+        for (const [id,name] of spec) control.add(new Option(translate(name),id));
         row.append(control);
       }
       control.id = 'pref-' + key;
@@ -122,13 +134,73 @@ export function mountPreferences(root: HTMLElement) {
     panels.append(panel);
   });
   const advanced = document.createElement('button');
-  advanced.textContent = 'Java & accounts';
+  advanced.textContent = de?'Java und Konten':'Java & accounts';
   advanced.onclick = () => activate(groups.length);
   menu.append(advanced);
   panels.append(root.querySelector('#native-settings')!);
   root.querySelector<HTMLButtonElement>('#reset-prefs')!.onclick = () => {
     if (confirm('Reset launcher preferences? Java, accounts, Discord, minimize behavior and existing profiles will stay unchanged.')) save(parsePreferences(null));
   };
+  const search=document.createElement('input');
+  search.type='search';search.placeholder=de?'Einstellungen suchen':'Search settings';search.className='input-field';
+  search.setAttribute('aria-label',search.placeholder);
+  menu.parentElement!.prepend(search);
+  const filter=()=>{
+    const q=search.value.trim().toLowerCase();
+    for(const panel of Array.from(panels.children) as HTMLElement[]){
+      const title=panel.querySelector('h2')?.textContent?.toLowerCase()??'';
+      const rows=panel.querySelectorAll<HTMLElement>('.settings-row');
+      let any=false;
+      rows.forEach(row=>{
+        const match=!q || title.includes(q) || row.textContent?.toLowerCase().includes(q);
+        row.style.display=match?'':'none';if(match)any=true;
+      });
+      panel.hidden=rows.length?!any:!panel.textContent?.toLowerCase().includes(q);
+    }
+    if(!q)activate(0);
+    else for(const child of Array.from(menu.children))child.setAttribute('aria-pressed','false');
+  };
+  search.oninput=filter;
+  menu.addEventListener('click',()=>{if(search.value){search.value='';filter();}},true);
   sync();
   activate(0);
 }
+
+const germanFields:Record<string,[string,string]>={
+  start:['Startseite','Diese Seite öffnet sich beim Start.'],
+  signedUpdates:['Signierte Updates laden','Einmal täglich bei GitHub nach neuen Versionen und Freigabekandidaten suchen. Erfordert eine signierte Version. Du startest die Installation selbst.'],
+  confirmPlay:['Spielstart bestätigen','Profil und Spielversion vor dem Start prüfen.'],
+  shortcuts:['Tastenkürzel','Strg + 1 bis 5 wechselt die Seite. Strg + Komma öffnet die Einstellungen.'],
+  doubleClick:['Doppelklick zum Maximieren','Doppelklick auf einen freien Bereich der Titelleiste ändert die Fenstergröße.'],
+  version:['Minecraft-Version','Startversion für neue Profile. Bestehende Profile bleiben unverändert.'],
+  loader:['Mod-Loader','Fabric enthält bei unterstützten Versionen die Perch-Module.'],
+  ram:['Arbeitsspeicher','Vorgabe für neue Profile, begrenzt durch den verfügbaren Speicher.'],
+  tone:['Akzentfarbe','Für Navigation, Bedienelemente und Startseite.'],
+  intro:['Startanimation','Beim Öffnen das Logo zeigen. Reduzierte Bewegung hat Vorrang.'],
+  motion:['Bewegung reduzieren','Animationen und Übergänge im Launcher überspringen.'],
+  contrast:['Deutliche Umrandungen','Kontrast für Karten und Eingabefelder erhöhen.'],
+  uuid:['Konto-IDs anzeigen','UUIDs in den Einstellungen unter den Kontonamen anzeigen.'],
+  rail:['Seitenleiste','Auf breiten Bildschirmen die Verknüpfung zu den Modulen zeigen.'],
+  art:['Perch-Grafik','Logo und Linien hinter der Spielversion zeigen.'],
+  tags:['Profildetails','Loader und Speicher unter der Version anzeigen.'],
+  performance:['Leistungsmods','Verknüpfung unter der Spielen-Schaltfläche anzeigen.'],
+  quick:['Schnellauswahl','Profilliste unter der Spielen-Schaltfläche anzeigen. Die Profilauswahl bleibt verfügbar.'],
+  position:['Benachrichtigungen','Position der Meldungen wählen.'],
+  duration:['Anzeigedauer','Fehler bleiben mindestens vier Sekunden sichtbar.'],
+  success:['Erfolgsmeldungen','Erfolgreiche Aktionen bestätigen.'],
+  info:['Hinweise','Allgemeine Meldungen wie das Spielende anzeigen. Fehler werden immer angezeigt.']
+};
+const germanLabels:Record<string,string>={
+  Startup:'Start',Appearance:'Darstellung',Notifications:'Meldungen','New profiles':'Neue Profile','Play screen':'Startseite',
+  Play:'Spielen',Profiles:'Profile',Capes:'Umhänge',Settings:'Einstellungen',Mint:'Minze',Sky:'Himmelblau',Amber:'Bernstein',Silver:'Silber',
+  'Bottom right':'Unten rechts','Bottom left':'Unten links','Top left':'Oben links','Top right':'Oben rechts',
+  'Downloads and world backups':'Downloads und Weltsicherungen','Combined bandwidth':'Gesamtbandbreite',
+  'Parallel asset downloads':'Parallele Downloads','Recent backups per profile':'Sicherungen je Profil','Apply limits':'Grenzen übernehmen',
+  'Signed updates and rollback':'Signierte Updates und Rückkehr zur Vorversion','Get newer build':'Neuere Version laden',
+  'Get previous build':'Vorversion laden','Java Runtime':'Java-Laufzeit','Java Executable Path':'Pfad zur Java-Datei',
+  'Auto-Detect':'Automatisch erkennen','Launch & Discord':'Start und Discord','Minimize on Launch':'Beim Spielstart minimieren',
+  'Hide launcher to tray when the game starts':'Launcher beim Spielstart im Infobereich ausblenden',
+  Accounts:'Konten','Save Settings':'Einstellungen speichern','Reset preferences':'Vorgaben wiederherstellen',
+  'Preferences save automatically on this device':'Die Einstellungen werden auf diesem Gerät automatisch gespeichert.',
+  'Use Save Settings to apply Java, launch and Discord changes.':'Änderungen für Java, Spielstart und Discord bitte speichern.'
+};

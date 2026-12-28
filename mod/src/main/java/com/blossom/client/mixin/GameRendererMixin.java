@@ -19,11 +19,5 @@ public abstract class GameRendererMixin {
 
         if (BlossomClient.freeCamera != null && BlossomClient.freeCamera.isEnabled())
             BlossomClient.freeCamera.updateMovement(client);
-
-        if (BlossomClient.fullbright != null && BlossomClient.fullbright.isEnabled()) {
-            try {
-                client.options.gamma().set(com.blossom.client.modules.Fullbright.FULLBRIGHT_GAMMA);
-            } catch (Exception ignored) {}
-        }
     }
 }

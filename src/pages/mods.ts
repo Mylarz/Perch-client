@@ -1,5 +1,6 @@
-import { compareRuns } from '../benchmarks';
-import { presets, targets, backends, heapGuide, suggestedPreset, readPerformance, hasHud, hudRequirement } from '../hud';
+import {archive,readPack} from '../pack';
+import { compareRuns, historyReport } from '../benchmarks';
+import { modWarnings, presets, targets, backends, heapGuide, suggestedPreset, actionLabel, readPerformance, hasHud, hudRequirement } from '../hud';
 // Mods Page — Perch modules, Modrinth browser, and installed custom mods
 import { invoke } from '@tauri-apps/api/core';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
@@ -10,11 +11,11 @@ import type { Instance, ModConfig, KeybindConfig } from '../types';
 // ── Module metadata ────────────────────────────────────────────────────────────
 
 const MOD_META: Record<keyof ModConfig, { name: string; desc: string; icon: string }> = {
-  free_camera:     { name: 'FreeCamera',      desc: 'Detached camera. Check server rules before enabling.', icon: '◎' },
+  free_camera:     { name: 'FreeCamera',      desc: 'Private singleplayer only. Assign a key other than F5.', icon: '◎' },
   cps_counter:     { name: 'CPS Counter',     desc: 'HUD overlay: clicks per second (L+R separate)',          icon: '⟳' },
   combo_counter:   { name: 'Combo Counter',   desc: 'Tracks consecutive hits — displays your combo streak',    icon: '⚡' },
-  reach_display:   { name: 'Reach Display',   desc: 'Real-time exact reach distance to block / entity',        icon: '⬚' },
-  fullbright:      { name: 'Fullbright',       desc: 'Raises brightness. Check server rules before enabling.',         icon: '☀' },
+  reach_display:   { name: 'Reach Display',   desc: 'Private singleplayer only. Shows observed target distance.',        icon: '⬚' },
+  fullbright:      { name: 'Fullbright',       desc: 'Maximum vanilla brightness in private singleplayer.',         icon: '☀' },
   keystrokes_hud:  { name: 'Keystrokes HUD',  desc: 'WASD + LMB/RMB visualizer on-screen',                    icon: '⌨' },
   fps_tps_display: { name: 'FPS/TPS Display', desc: 'Live FPS and server TPS shown in your HUD',              icon: '◈' },
 };
@@ -146,12 +147,20 @@ function renderModulesTab(inst: Instance) {
         <div class="section-label">Keybinds</div>
         <div id="keybind-editor"></div>
         <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-top:6px">
-          Click a binding and press a key. Esc cancels. Saved bindings apply on each Fabric launch.
+          Click a binding and press a key. Delete clears it. Esc cancels. Saved bindings apply on each Fabric launch.
         </div>
       </div>
     </div>
   `;
   renderToggles(inst.mods);
+  const find=document.createElement('input');
+  find.type='search';find.className='select-field';find.placeholder='Search module settings';
+  find.setAttribute('aria-label',find.placeholder);
+  const toggles=document.getElementById('mod-toggles')!;
+  find.oninput=()=>toggles.querySelectorAll<HTMLElement>('.toggle-row').forEach(row=>{
+    row.style.display=(row.textContent||'').toLowerCase().includes(find.value.toLowerCase().trim())?'':'none';
+  });
+  toggles.before(find);
   renderKeybinds(inst.keybinds);
 }
 
@@ -192,8 +201,8 @@ function renderKeybinds(keybinds: KeybindConfig) {
     button.className = 'keybind-key';
     button.id = `keybind-${key}`;
     button.dataset.binding = key;
-    button.dataset.value = keybinds[key];
-    button.textContent = fmtKey(keybinds[key]);
+    button.dataset.value = key==='free_camera' && keybinds[key]==='key.keyboard.f5' ? 'key.keyboard.unknown' : keybinds[key];
+    button.textContent = fmtKey(button.dataset.value);
     button.addEventListener('click', () => startListening(button));
 
     row.append(name, button);
@@ -240,7 +249,11 @@ function startListening(btn: HTMLButtonElement) {
     e.stopPropagation();
     if (e.repeat) return;
     if (e.code !== 'Escape') {
-      const id = keyId(e.code);
+      const id = e.code === 'Delete' ? 'key.keyboard.unknown' : keyId(e.code);
+      if(btn.dataset.binding==='free_camera' && id==='key.keyboard.f5'){
+        showToast('F5 is reserved for Minecraft perspective. Choose another key.', 'error');
+        return;
+      }
       if (!id) {
         showToast('Unsupported key. Choose another key.', 'error');
         return;
@@ -254,6 +267,7 @@ function startListening(btn: HTMLButtonElement) {
 }
 
 function fmtKey(id: string) {
+  if (id === 'key.keyboard.unknown') return 'Unassigned';
   return id.replace('key.keyboard.', '').replaceAll('.', ' ').toUpperCase();
 }
 
@@ -297,7 +311,7 @@ type Build = {
   project_license?: string;
   id: string; date_published: string; version_type: string;
   version_number: string; game_versions: string[]; loaders: string[];
-  files: { primary: boolean; filename: string; url: string; hashes: { sha1: string } }[];
+  files: { primary: boolean; filename: string; url: string; size:number; hashes: { sha1: string; sha512:string } }[];
   dependencies: { dependency_type: string; project_id?: string; version_id?: string }[];
 };
 let category = '';
@@ -325,7 +339,7 @@ function hotwireSource(inst: Instance) {
 }
 
 function hotwireLink() {
-  return action('View on Modrinth', async () => {
+  return action(actionLabel('View on Modrinth'), async () => {
     try { await invoke('cmd_open_hotwire_page'); }
     catch { showToast('Open https://modrinth.com/mod/irenehotwire/versions in your browser.', 'error'); }
   });
@@ -377,6 +391,9 @@ function renderBrowseTab(inst: Instance) {
   selects[0].value = category;
   selects[1].value = ordering;
   input.value = searchQuery;
+  panel.querySelector('.result-info')?.append(action(actionLabel('Find Replay Mod'),()=>{
+    category='';selects[0].value='';input.value='Replay Mod';search();
+  }));
   let timer: ReturnType<typeof setTimeout>;
   async function search(offset = 0) {
     clearTimeout(timer);
@@ -398,11 +415,11 @@ function renderBrowseTab(inst: Instance) {
       list.append(...result.hits.map(hit => buildRow(hit, current, installed)));
       const next = offset + result.hits.length;
       status.textContent = result.total_hits ? result.total_hits.toLocaleString() + ' matches' : 'No matches. Try another category or search.';
-      if (next < result.total_hits && result.hits.length) end.append(action('Load more', () => search(next)));
+      if (next < result.total_hits && result.hits.length) end.append(action(actionLabel('Load more'), () => search(next)));
     } catch (e) {
       if (generation !== searchGeneration || !panel.isConnected || !panel.closest('.page.active')) return;
       status.textContent = 'Modrinth search failed. ' + String(e);
-      end.append(action('Retry', () => search(offset)));
+      end.append(action(actionLabel('Retry'), () => search(offset)));
     }
   }
   input.oninput = () => {
@@ -446,7 +463,7 @@ function buildRow(hit: Hit, inst: Instance, installed: ReadonlyMap<string, strin
   row.querySelector('strong')!.textContent = hit.title;
   row.querySelector('p')!.textContent = hit.description;
   row.querySelector('small')!.textContent = hit.downloads.toLocaleString() + ' downloads · License · ' + licenseLabel(hit.license);
-  const get = action('Install', async () => {
+  const get = action(actionLabel('Install'), async () => {
     get.disabled = true;
     get.textContent = 'Checking…';
     try {
@@ -457,7 +474,7 @@ function buildRow(hit: Hit, inst: Instance, installed: ReadonlyMap<string, strin
       if (!row.isConnected) return;
       get.textContent = 'Installing…';
       if (!await applyPlan(current, hit.project_id, build)) {
-        get.textContent = 'Install';
+        get.textContent = actionLabel('Install');
         get.disabled = false;
         return;
       }
@@ -465,7 +482,7 @@ function buildRow(hit: Hit, inst: Instance, installed: ReadonlyMap<string, strin
       showToast(hit.title + ' ' + build.version_number + ' added to ' + inst.name, 'success');
     } catch (e) {
       get.disabled = false;
-      get.textContent = 'Retry';
+      get.textContent = actionLabel('Retry');
       showToast(String(e), 'error');
     }
   });
@@ -521,7 +538,7 @@ function mutateMods(inst: Instance, change: (paths: string[], current: Instance)
   return task;
 }
 
-type Receipt = { license?: string; project: string; version: string; filename: string; published: string };
+type Receipt = { games?:string[], dependencies?:Build['dependencies'], license?: string; project: string; version: string; filename: string; published: string };
 type Plan = Map<string, Build>;
 
 function receipt(path: string): Receipt | null {
@@ -659,7 +676,7 @@ async function downloadPlan(inst: Instance, plan: Plan) {
         if (paths.has(path)) throw new Error('Two projects resolved to the same mod file.');
         paths.add(path);
         saved[index] = [path, { license: version.project_license, project: id, version: version.id,
-          filename: file.filename, published: version.date_published }];
+          games:version.game_versions,dependencies:version.dependencies,filename: file.filename, published: version.date_published }];
       } catch (error) {
         failure ??= { error };
       }
@@ -714,7 +731,7 @@ function populateVersionRows(inst: Instance, section: HTMLElement, changes: Plan
     section.append(line);
     if (item?.project === HOTWIRE) { line.append(hotwireLink()); continue; }
     if (!item) { line.append('Unmanaged JAR'); continue; }
-    const load = action('Change version', async () => {
+    const load = action(actionLabel('Change version'), async () => {
       load.disabled = true;
       load.textContent = 'Loading…';
       try {
@@ -738,7 +755,7 @@ function populateVersionRows(inst: Instance, section: HTMLElement, changes: Plan
         select.focus();
       } catch (error) {
         load.disabled = false;
-        load.textContent = 'Retry';
+        load.textContent = actionLabel('Retry');
         showToast(String(error), 'error');
       }
     });
@@ -777,6 +794,41 @@ export async function saveModVersions(inst: Instance, changes: Plan, original: I
   return true;
 }
 
+async function inspectDependencies(inst:Instance) {
+  const active = new Map<string,Receipt>();
+  const lines:string[]=[];
+  for(const path of inst.custom_mods){
+    if(inst.disabled_mods?.includes(path))continue;
+    const r=receipt(path);
+    if(!r){lines.push('Unverified local file · '+path.split(/[\\/]/).pop());continue;}
+    if(active.has(r.project))lines.push('Duplicate project · '+r.project);
+    active.set(r.project,r);
+  }
+  const items=[...active.values()].filter(r=>r.project!==HOTWIRE);
+  for(let i=0;i<items.length;i+=3){
+    const results=await Promise.all(items.slice(i,i+3).map(async r=>{
+      let build:Build|undefined;
+      try{build=(await compatible(inst,r.project)).find(b=>b.id===r.version);}
+      catch{return [r.filename+' · lookup failed'];}
+      if(!build)return [r.filename+' · version unavailable for this profile'];
+      return build.dependencies.flatMap(d=>{
+        const required=d.dependency_type==='required';
+        if(!required && d.dependency_type!=='incompatible')return [];
+        const other=d.project_id?active.get(d.project_id):
+          [...active.values()].find(x=>x.version===d.version_id);
+        const bundled=d.project_id==='P7dR8mSH'&&!d.version_id&&hasHud(inst.loader,inst.version);
+        const matches=bundled||!!other&&(!d.version_id||other.version===d.version_id);
+        if(!required&&!matches)return [];
+        const label=other?.filename??(bundled?'Fabric API (bundled)':d.project_id??d.version_id??'unknown');
+        const status=!required?'conflict':matches?'ready':other?'needs '+d.version_id:'missing or disabled';
+        return [r.filename+' → '+label+' · '+status];
+      });
+    }));
+    results.forEach(rows=>lines.push(...rows));
+  }
+  return lines;
+}
+
 async function availableUpdates(inst:Instance) {
   const updates:Plan = new Map();
   const items = inst.custom_mods.filter(path=>!inst.disabled_mods?.includes(path)).map(receipt)
@@ -792,11 +844,148 @@ async function availableUpdates(inst:Instance) {
   return updates;
 }
 
+type PackEntry={path:string;downloads:string[];hashes:{sha1:string;sha512:string};fileSize:number};
+async function packPlan(inst:Instance,index:any){
+  if(index?.formatVersion!==1||index.game!=='minecraft'||index.dependencies?.minecraft!==inst.version||
+    !/^\d+\.\d+\.\d+$/.test(index.dependencies?.['fabric-loader']??'')||
+    !Array.isArray(index.files)||!index.files.length||index.files.length>24)
+    throw Error('Use a Fabric pack for this Minecraft version with 1–24 managed mods.');
+  const plan:Plan=new Map();
+  for(const entry of index.files as PackEntry[]){
+    const match=/^https:\/\/cdn\.modrinth\.com\/data\/([a-zA-Z0-9]+)\/versions\/([a-zA-Z0-9]+)\//.exec(entry.downloads?.[0]??'');
+    if(!match||plan.has(match[1]))throw Error('Unsupported or duplicate Modrinth project.');
+    const build=(await compatible(inst,match[1])).find(v=>v.id===match[2]);
+    if(!build)throw Error('Missing compatible approved build for '+match[1]);
+    const file=primary(build);
+    if(file.url!==entry.downloads[0]||entry.path!=='mods/'+file.filename||file.size!==entry.fileSize||
+      !file.hashes.sha512||file.hashes.sha512!==entry.hashes?.sha512||file.hashes.sha1!==entry.hashes?.sha1)
+      throw Error('Pack metadata differs from approved version '+build.id);
+    plan.set(match[1],build);
+  }
+  for(const build of plan.values())for(const dep of build.dependencies){
+    if(dep.dependency_type!=='required')continue;
+    if(dep.project_id==='P7dR8mSH'&&!dep.version_id&&hasHud(inst.loader,inst.version))continue;
+    const target=dep.project_id?plan.get(dep.project_id):[...plan.values()].find(v=>v.id===dep.version_id);
+    if(!target||dep.version_id&&target.id!==dep.version_id)throw Error('Missing required project or pin in pack. Include all requirements.');
+  }
+  validatePlan(inst,plan);
+  return plan;
+}
+
+function packControls(inst:Instance){
+  const area=document.createElement('details');
+  const label=document.createElement('summary');label.textContent='Modrinth packs and troubleshooting';
+  area.append(label);
+  const info=document.createElement('p');
+  info.textContent='Mods-only .mrpack files, up to 24 managed projects. Import checks the catalog and asks before changing this profile. Game files and loader stay unchanged.';
+  area.append(info);
+  area.append(action(actionLabel('Import .mrpack'),()=>{
+    const input=document.createElement('input');input.type='file';input.accept='.mrpack';
+    input.onchange=async()=>{
+      const file=input.files?.[0];if(!file)return;
+      try{
+        const index:any=await readPack(file);
+        const plan=await packPlan(inst,index);
+        if(!confirm('Pack requests Fabric Loader '+index.dependencies['fabric-loader']+'. Keep the current loader setting ('+(inst.loader_version||'automatic')+')?'))return;
+        if(await installPlan(inst,plan,true)){await reloadConfig();renderModsPage();}
+      }catch(e){showToast(String(e),'error');}
+    };input.click();
+  }),action(actionLabel('Export .mrpack'),async()=>{
+    try{
+      const items=inst.custom_mods.filter(p=>!inst.disabled_mods?.includes(p)).map(receipt);
+      if(!items.length||items.length>24||items.some(r=>!r||r.project===HOTWIRE))throw Error('Export supports 1–24 enabled Modrinth projects. Disable manual and Hotwire entries first.');
+      const loader=inst.loader_version||prompt('Enter the exact Fabric Loader version from your game log.');
+      if(!loader)return;
+      if(!/^\d+\.\d+\.\d+$/.test(loader))throw Error('Expected a numeric Fabric Loader version.');
+      const files:PackEntry[]=[];
+      for(const item of items){
+        const build=(await compatible(inst,item!.project)).find(v=>v.id===item!.version);
+        if(!build)throw Error('Unavailable project '+item!.project);
+        const f=primary(build);
+        files.push({path:'mods/'+f.filename,downloads:[f.url],hashes:f.hashes,fileSize:f.size});
+      }
+      const index={formatVersion:1,game:'minecraft',versionId:'1.0.0',name:'Perch Fabric pack',files,dependencies:{minecraft:inst.version,'fabric-loader':loader}};
+      await packPlan(inst,index);
+      const a=document.createElement('a');a.href=URL.createObjectURL(archive(index));a.download='Perch-Fabric.mrpack';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    }catch(e){showToast(String(e),'error');}
+  }),action('Split into two test profiles',async()=>{
+    try{
+      const mods=inst.custom_mods.filter(p=>!inst.disabled_mods?.includes(p));
+      if(mods.length<2)throw Error('Enable at least two mods for isolation.');
+      const builds=new Map<string,Build>();
+      for(const path of mods){
+        const item=receipt(path);
+        if(!item||item.project===HOTWIRE)throw Error('Use managed Modrinth projects only.');
+        const build=(await compatible(inst,item.project)).find(b=>b.id===item.version);
+        if(!build)throw Error('Unknown dependency graph.');
+        builds.set(path,build);
+      }
+      const sets=splitGroups(builds);
+      if(!sets)throw Error('All enabled mods share dependencies. Test without optional mods in Tools.');
+      if(!confirm('Create two isolated profiles with '+sets.map(s=>s.length).join(' and ')+' mods? Test both, then repeat on the failing group. No worlds are copied.'))return;
+      for(const [i,paths] of sets.entries()){
+        await invoke('cmd_create_instance',{instance:{...inst,id:crypto.randomUUID(),game_dir:null,java_args:null,
+          name:inst.name.slice(0,49)+' (test '+(i+1)+')',custom_mods:paths,disabled_mods:[]}});
+      }
+      showToast('Open Profiles to launch the test groups.','success');
+    }catch(e){showToast(String(e),'error');}finally{await reloadConfig();}
+  }));
+  return area;
+}
+
+function splitGroups(builds:Map<string,Build>){
+  let groups=[...builds.keys()].map(k=>[k]);
+  for(const [path,b] of builds)for(const d of b.dependencies){
+    if(d.dependency_type!=='required')continue;
+    const other=[...builds].find(([p,v])=>d.project_id?receipt(p)?.project===d.project_id:v.id===d.version_id)?.[0];
+    if(!other)continue;
+    const a=groups.find(g=>g.includes(path))!,c=groups.find(g=>g.includes(other))!;
+    if(a!==c){a.push(...c);groups=groups.filter(g=>g!==c);}
+  }
+  if(groups.length<2)return null;
+  const sets:string[][]=[[],[]];
+  for(const g of groups.sort((a,b)=>b.length-a.length))sets[sets[0].length<=sets[1].length?0:1].push(...g);
+  return sets;
+}
+
+// Build an isolated test profile. Keep the original mod order and never touch its saves.
+function compatibilityCopy(inst:Instance,id:string){
+  const disabled=new Set(inst.disabled_mods??[]);
+  const accepted:string[]=[];
+  for(const path of inst.custom_mods){
+    if(disabled.has(path))continue;
+    const candidate={...inst,custom_mods:[...accepted,path]};
+    if(modWarnings(candidate).length)disabled.add(path);
+    else accepted.push(path);
+  }
+  const known=inst.custom_mods.map(receipt).filter((x):x is Receipt=>!!x);
+  let changed=true;
+  while(changed){
+    changed=false;
+    const active=accepted.filter(p=>!disabled.has(p)).map(receipt).filter((x):x is Receipt=>!!x);
+    for(const path of accepted){
+      if(disabled.has(path))continue;
+      const item=receipt(path);
+      if(!Array.isArray(item?.dependencies))continue;
+      for(const d of item.dependencies){
+        if(!d||d.dependency_type!=='required'||(!d.project_id&&!d.version_id))continue;
+        if(d.project_id==='P7dR8mSH'&&!d.version_id&&hasHud(inst.loader,inst.version))continue;
+        const matches=(r:Receipt)=>(!d.project_id||r.project===d.project_id)&&(!d.version_id||r.version===d.version_id);
+        if(known.some(matches)&&!active.some(matches)){
+          disabled.add(path);changed=true;break;
+        }
+      }
+    }
+  }
+  return {...inst,id,game_dir:null,name:Array.from(inst.name).slice(0,44).join('')+' (mod check)',disabled_mods:[...disabled]};
+}
+
 function renderInstalledTab(inst: Instance) {
   const panel = document.getElementById('tab-installed')!;
   panel.innerHTML = '<div class="result-info"><strong></strong></div>';
   panel.querySelector('strong')!.textContent = 'Installed · ' + (inst.custom_mods ?? []).length;
-  panel.firstElementChild!.append(action('Add JAR from disk', async () => {
+  panel.firstElementChild!.append(action(actionLabel('Add JAR from disk'), async () => {
     try {
       const files = await openFileDialog({title:'Choose mods', filters:[{name:'Mod JAR',extensions:['jar']}], multiple:true});
       if (!files) return;
@@ -806,8 +995,22 @@ function renderInstalledTab(inst: Instance) {
     } catch (e) { showToast(String(e), 'error'); }
   }));
   if (inst.loader === 'Fabric') {
-    panel.append(hotwireCard(inst));
-    const all = action('Check all updates',async () => {
+    const alerts=modWarnings(inst);
+    if(alerts.length)panel.append(action('Create compatibility profile',async()=>{
+      try{
+        const copy=compatibilityCopy(inst,crypto.randomUUID());
+        const names=copy.disabled_mods.filter(p=>!inst.disabled_mods?.includes(p)).map(p=>receipt(p)?.filename??'Unknown');
+        if(!names.length)return;
+        if(!confirm('Create an isolated profile without worlds? These mods will be disabled in the copy based on local metadata. Check manual mods separately.\n'+names.join('\n')))return;
+        await invoke('cmd_create_instance',{instance:copy});
+        await reloadConfig();selectModsProfile(copy.id);renderModsPage();
+      }catch(e){showToast(String(e),'error');}
+    }));
+    for(const warning of alerts){
+      const message=document.createElement('p');message.textContent=warning;panel.append(message);
+    }
+    panel.append(packControls(inst),hotwireCard(inst));
+    const all = action(actionLabel('Check all updates'),async () => {
       all.disabled = true;
       try {
         const changes=await availableUpdates(inst);
@@ -818,7 +1021,22 @@ function renderInstalledTab(inst: Instance) {
       } catch (e) { showToast(String(e),'error'); }
       finally { all.disabled=false; }
     });
-    panel.firstElementChild!.append(all);
+    const report=document.createElement('div');
+    report.style.whiteSpace='pre-wrap';
+    report.style.overflowWrap='anywhere';
+    report.setAttribute('role','status');
+    const check=action(actionLabel('Check dependencies'),async()=>{
+      check.disabled=true;
+      report.textContent='Checking enabled Modrinth versions…';
+      try{
+        const results=await inspectDependencies(inst);
+        report.textContent=['Declared dependencies only. Manual JARs and Hotwire need separate checks.',
+          ...(results.length?results:['No dependency entries found.'])].join('\n');
+      }catch(e){report.textContent=String(e);}
+      finally{check.disabled=false;}
+    });
+    panel.firstElementChild!.append(all,check);
+    panel.append(report);
   }
   for (const path of inst.custom_mods ?? []) {
     const row = document.createElement('div');
@@ -840,7 +1058,7 @@ function renderInstalledTab(inst: Instance) {
       } catch (e) { showToast(String(e), 'error'); }
       finally { toggle.disabled = false; }
     });
-    row.append(name, toggle, action('Remove', async () => {
+    row.append(name, toggle, action(actionLabel('Remove'), async () => {
       try {
         await mutateMods(inst, paths => paths.filter(p => p !== path));
         if (panel.isConnected) renderModsPage();
@@ -850,7 +1068,7 @@ function renderInstalledTab(inst: Instance) {
     terms.textContent = metadata ? 'License · ' + licenseLabel(metadata.license) : 'Local file · Check author terms';
     name.append(terms);
     if (metadata && metadata.project !== HOTWIRE) {
-      const update = action('Check update', async () => {
+      const update = action(actionLabel('Check update'), async () => {
         update.disabled = true;
         try {
           const builds = await compatible(inst, metadata.project);
@@ -865,7 +1083,7 @@ function renderInstalledTab(inst: Instance) {
       let previous:string|null=null;
       try { previous=localStorage.getItem(rollbackKey(inst,metadata.project)); } catch {}
       if (previous && previous!==metadata.version) {
-        const undo=action('Roll back',async ()=>{
+        const undo=action(actionLabel('Roll back'),async ()=>{
           undo.disabled=true;
           try {
             const prior=(await compatible(inst,metadata.project)).find(b=>b.id===previous);
@@ -883,7 +1101,7 @@ function renderInstalledTab(inst: Instance) {
     }
     panel.append(row);
   }
-  if (!inst.custom_mods?.length) panel.append(action('Browse mods', () => { activeTab='browse'; renderModsPage(); }));
+  if (!inst.custom_mods?.length) panel.append(action(actionLabel('Browse mods'), () => { activeTab='browse'; renderModsPage(); }));
 }
 
 const performanceMods = [
@@ -964,6 +1182,8 @@ function renderTuning(panel: HTMLElement, inst: Instance) {
   const backend = ['26.2','26.3','26.4','26.4.1'].includes(inst.version)
     ? picker('Graphics API',backends,['Game default','OpenGL','Vulkan'],saved.backend) : undefined;
   const jfr = picker('F8 diagnostics', ['off','on'], ['CSV only','CSV + local JFR'], saved.jfr ? 'on' : 'off');
+  const distance=picker('Adaptive render distance',['off','on'],['Keep current distance','Reduce by up to 6 chunks under sustained load'],saved.distance?'on':'off');
+  const battery=picker('Low battery at launch',['off','on'],['No change','Cap at 60 FPS below 26%'],saved.battery?'on':'off');
   const descriptions: Record<string,string> = {
     'survival':'14 chunks · 8 simulation · 100% entity distance · shadows on.',
     'exploration':'18 chunks · 5 simulation · 75% entity distance · shadows off.',
@@ -986,24 +1206,38 @@ function renderTuning(panel: HTMLElement, inst: Instance) {
   }
   card.onchange = describe;
   describe();
-  const suggest = action('Suggest from hardware', async () => {
+  const suggest = action(actionLabel('Suggest from hardware'), async () => {
     try {
       const ram = await invoke<number>('cmd_get_system_ram');
       preset.value = suggestedPreset(ram, navigator.hardwareConcurrency || 4);
       describe();
       info.textContent += ' Based on RAM and CPU threads. Suggested heap ' + heapGuide(ram) + '. Memory stays unchanged.';
+      if(!inst.game_dir && typeof historyReport==='function'){
+        try{
+          const rows=await invoke<[string,string][]>('cmd_profile_tools',{id:inst.id,action:'runs',name:''});
+          const report=historyReport(rows);
+          const latest=report.runs[0];
+          if(latest?.game!==inst.version || !latest.gpu || !report.calibrated || !card.isConnected)return;
+          target.value=String(report.calibrated);
+          if(backend && ['opengl','vulkan'].includes(report.recommendation))backend.value=report.recommendation;
+          info.textContent+=' Preview for the last measured GPU ('+latest.gpu+'): '+report.calibrated+' FPS. Save to apply.';
+        }catch{ /* Hardware-only suggestions are still available. */ }
+      }
     } catch { showToast('Hardware details unavailable.', 'error'); }
   });
-  const save = action('Save frame settings', () => {
+  const save = action(actionLabel('Save frame settings'), () => {
+    if(distance.value==='on' && !Number(target.value)){
+      showToast('Choose a frame target for adaptive distance.','error');return;
+    }
     try {
       localStorage.setItem('perch.performance.' + inst.id, JSON.stringify({
-        jfr:jfr.value === 'on', preset:preset.value, target:Number(target.value), backend:backend?.value ?? 'default'
+        distance:distance.value==='on',battery:battery.value==='on',jfr:jfr.value === 'on', preset:preset.value, target:Number(target.value), backend:backend?.value ?? 'default'
       }));
       showToast('Saved for the next launch of ' + inst.name, 'success');
     } catch { showToast('Unable to save frame settings.', 'error'); }
   });
   save.classList.add('download');
-  const restore = action('Last successful settings', () => {
+  const restore = action(actionLabel('Last successful settings'), () => {
     try {
       const last = JSON.parse(localStorage.getItem('perch.exits.'+inst.id+'.'+inst.version+'.good') || 'null');
       if (!last || !presets.includes(last.preset) || !targets.includes(last.target) || !backends.includes(last.backend))
@@ -1011,12 +1245,45 @@ function renderTuning(panel: HTMLElement, inst: Instance) {
       preset.value=last.preset;
       target.value=String(last.target);
       jfr.value=last.jfr===true?'on':'off';
+      distance.value=last.distance===true?'on':'off';
+      battery.value=last.battery===true?'on':'off';
       if (backend) backend.value=last.backend;
       describe();
       info.textContent += ' Review these settings and save to restore.';
     } catch { showToast('No successful session recorded for this game version.', 'info'); }
   });
-  card.querySelector('.tuning-actions')!.append(suggest,restore,save);
+  const history=document.createElement('div');
+  const review=action('Analyze F8 history',async()=>{
+    try {
+      const records=await invoke<[string,string][]>('cmd_profile_tools',{id:inst.id,action:'runs',name:''});
+      const report=historyReport(records);
+      const first=report.runs[0];
+      history.replaceChildren();
+      if(!first){history.textContent='No F8 results in this profile.';return;}
+      const text=document.createElement('p');
+      text.textContent=(first.gpu || 'GPU unavailable')+' · '+first.game+' · Latest '+first.sample.fps.toFixed(1)+' FPS, P99 '+first.sample.p99.toFixed(2)+' ms'+
+        (first.allocated?' · Allocated '+first.allocated+' MiB/s':'')+
+        (report.flags.length?' · Review '+report.flags.join(', ')+' against three matching runs'+(report.baseline?' from '+report.baseline:'')+'.':'');
+      history.append(text);
+      if(first.game===inst.version && report.calibrated){
+        history.append(action('Preview measured target · '+report.calibrated+' FPS',()=>{
+          target.value=String(report.calibrated);
+          describe();
+          info.textContent+=' Estimated from three matching F8 captures using 1% lows, P99 and 10% average FPS headroom. Save to apply.';
+        }));
+      }
+      if(backend){
+        const hint=document.createElement('p');
+        hint.textContent='OpenGL '+report.gl+'/3 · Vulkan '+report.vk+'/3. Repeat the same route at identical settings. '+
+          (report.recommendation==='tie'?'No clear winner.':report.recommendation?'Lower P99 with '+report.recommendation+'.':'Record three runs per API, starting at the same block and angle with matching settings. Older CSVs lack scene data.');
+        history.append(hint);
+        if(first.game===inst.version && ['vulkan','opengl'].includes(report.recommendation))
+          history.append(action('Preview recommended API',()=>{backend.value=report.recommendation;describe();}));
+      }
+    } catch(e){history.textContent=String(e);}
+  });
+  card.querySelector('.tuning-actions')!.append(suggest,restore,review,save);
+  card.append(history);
   const help = document.createElement('p');
   help.textContent = 'The target adjusts effects and HUD refresh without limiting FPS. Press F8 in a world for a 15s warmup and 60s test. Results go to perch-benchmarks in the game folder. Optional JFR traces include local paths and JVM details. Keep traces private.';
   card.append(help);

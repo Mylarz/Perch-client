@@ -196,6 +196,14 @@ public final class HudCatalog {
         Arrays.fill(slots, -1);
         for (int i = 0; i < entries.length; i++) slots[entries[i].number] = FIRST + i;
     }
+    // Runtime mask only. A server layout cannot turn these back on.
+    public static boolean restricted(int slot) {
+        if (slot < FIRST) return slot == 3 || slot == 70;
+        return switch (entry(slot).number) {
+            case 38,40,41,46,47,59,61,62,99,100 -> true;
+            default -> false;
+        };
+    }
     public static int slot(int number) {
         return number >= 0 && number < slots.length ? slots[number] : -1;
     }

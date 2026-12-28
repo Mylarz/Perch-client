@@ -99,8 +99,12 @@ public final class Telemetry {
         island.clear();
         heldStock = HudLayout.enabled(SessionTools.STOCK);
         for (int i = HudLayout.EXTRA; i < lines.length; i++) {
-            if (!HudLayout.enabled(i)) continue;
-            enabled[size++] = i;
+            if (!HudLayout.enabled(i) || HudLayout.opacity(i)==0) continue;
+            int index=size++;
+            while(index>0 && HudLayout.option(9,enabled[index-1])>HudLayout.option(9,i)){
+                enabled[index]=enabled[index-1];index--;
+            }
+            enabled[index]=i;
             if (i >= APPLE && i <= POTIONS) moreCounts = true;
             if (i >= 28 && i <= 31) basicCounts = true;
         }
@@ -133,6 +137,15 @@ public final class Telemetry {
         var screen = GameGui.screen(client);
         return (HudLayout.hideInMenus() && screen != null) ||
             screen instanceof com.blossom.client.gui.HudEditorScreen;
+    }
+
+    private void position(net.minecraft.world.entity.Entity p) {
+        int x=p.getBlockX(), y=p.getBlockY(), z=p.getBlockZ();
+        if (values.changed(5,x,y,z)) lines[5]="XYZ  "+x+"  "+y+"  "+z;
+    }
+    private void facing(net.minecraft.world.entity.Entity p) {
+        var direction=p.getDirection();
+        if (values.changed(6,direction.ordinal())) lines[6]="Facing  "+direction.getName();
     }
 
     public void tick(Minecraft client) {
@@ -174,7 +187,14 @@ public final class Telemetry {
         }
         if (size == 0) return;
         int interval = HudLayout.eco() ? 5 : 4;
-        if (ticks++ % interval != 0) return;
+        if (ticks++ % interval != 0) {
+            // Position and direction are cheap to read. Rebuild text only on a block or facing change.
+            if (!HudLayout.eco()) {
+                if (HudLayout.option(10,5)==0 && HudLayout.enabled(5) && HudLayout.opacity(5)>0) position(p);
+                if (HudLayout.option(10,6)==0 && HudLayout.enabled(6) && HudLayout.opacity(6)>0) facing(p);
+            }
+            return;
+        }
         int speedFactor = 200 / interval;
         boolean second = (ticks - 1) % 20 == 0;
         if (second && watchSystem) system.poll(HudLayout.enabled(CPU), HudLayout.enabled(RAM), HudLayout.enabled(GC));
@@ -242,19 +262,18 @@ public final class Telemetry {
         drawCount = 0;
         for (int n = 0; n < size; n++) {
             int i = enabled[n];
+            int rate=HudLayout.option(10,i);
+            if(i>=5 && i<=16 && i!=7 && rate>0 && !second && (rate==2 || ((ticks-1)/interval)%2!=0)) {
+                if(lines[i]!=null)drawable[drawCount++]=i;
+                continue;
+            }
             if (!second && ((i >= 17 && i <= 20) || (i >= 24 && i <= 27) || i == 35 || i == DATE || i == DIFFICULTY || (i >= CPU && i <= GC))) {
                 if (lines[i] != null) drawable[drawCount++] = i;
                 continue;
             }
             switch (i) {
-                case 5 -> {
-                    int x = p.getBlockX(), y = p.getBlockY(), z = p.getBlockZ();
-                    if (values.changed(i, x, y, z)) lines[i] = "XYZ  " + x + "  " + y + "  " + z;
-                }
-                case 6 -> {
-                    var facing = p.getDirection();
-                    if (values.changed(i, facing.ordinal())) lines[i] = "Facing  " + facing.getName();
-                }
+                case 5 -> position(p);
+                case 6 -> facing(p);
                 case 7 -> {
                     double x = p.getX(), z = p.getZ();
                     long speed = x == lastX && z == lastZ ? 0 : Math.round(Math.hypot(x - lastX, z - lastZ) * speedFactor);
@@ -427,6 +446,7 @@ public final class Telemetry {
                 case ISLAND -> {
                     var item = p.getMainHandItem();
                     int max = item.isDamageableItem() ? item.getMaxDamage() : 0;
+                    island.priority = HudLayout.alerts();
                     island.update(now, p.experienceLevel, lines[MUSIC], artist,
                         p.getHealth() > 0 && p.getHealth() <= 6,
                         SessionTools.airPercent(p.getAirSupply(), p.getMaxAirSupply()) <= 20,
@@ -613,7 +633,7 @@ public final class Telemetry {
         for (int n = 0; n < drawCount; n++) {
             int i = drawable[n];
             int x = HudLayout.left(i, w), y = HudLayout.top(i, h);
-            if (failed[i] || x >= w || y >= h || x + HudLayout.width(i) <= 0 || y + HudLayout.height(i) <= 0) continue;
+            if (HudLayout.opacity(i)==0 || failed[i] || x >= w || y >= h || x + HudLayout.width(i) <= 0 || y + HudLayout.height(i) <= 0) continue;
             long timer = Performance.startWidget();
             HudLayout.begin(g, i, x, y);
             try {

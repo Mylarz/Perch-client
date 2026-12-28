@@ -1,8 +1,34 @@
 # Perch Client roadmap
 
-Open work for the 1.0.5 development branch. Remove an item once its scope is complete. Keep unfinished verification here even when the code exists. See [HUD Studio](HUD-STUDIO.md) for controls and [README](README.md) for build instructions.
+Open work for the 1.1.0-rc.1 development branch. Remove an item once its scope is complete. Keep unfinished verification here even when the code exists. See [HUD Studio](HUD-STUDIO.md) for controls and [README](README.md) for build instructions.
+
+## Single candidate
+
+All work ships together as 1.1.0-rc.1. Use START-HERE.txt and the local test checklist for this build. Keep the public site offline. No further beta milestones are planned.
 
 ## Release checks
+
+- [ ] Verify WinGet provisioning on clean Windows and with an older JDK installed. Test automatic RAM sizing and fresh custom game folders. Backups and recovery still require managed profiles.
+- [ ] Test manual settings transfer between two PCs. Confirm rollback and preserve worlds and account data. Background sync remains out of scope for this build.
+- [ ] Compare shader-on and shader-off captures separately. Test bold HUD labels, gradients and reduced minimap sampling during frame pressure.
+
+- [ ] Verify signed updates on Windows with a real certificate, including a signed earlier setup, incorrect signer, tampered asset, network interruption, rejection of older unsigned betas and rollback with profile backups.
+- [ ] Test adaptive distance and chunk rebuilds with and without Sodium. Capture FPS, 1% lows, P99 and memory on matching routes in vanilla, Sodium, Lunar, Feather and Perch. Test world changes and extended play. Do not claim gains from synthetic samples.
+- [ ] Test warm-cache launches with a valid existing account during a network outage. Confirm missing files and expired credentials require connectivity.
+- [ ] Verify the Replay Mod discovery and folder shortcut with a compatible installation. Native recording controls, background chunk scheduling, full German translation and complete manual-JAR dependency detection remain open.
+
+- [ ] Verify archive recovery, backups, duplicate-with-worlds and disk-full behavior in the packaged Windows app. Restore a disposable save and compare its files. Check migration from prior Blossom and Perch installations.
+- [ ] Check the multiplayer mask with imported layouts and LAN mode changes. Verify F5, remapping, detached view, world changes and brightness restoration with the actual game. Review additional restrictions for each server.
+- [ ] Keep the website offline. Before public distribution, review third-party licenses and establish a private support route without publishing personal details.
+
+## Follow-up improvements
+
+- [ ] Test mods-only pack round trips, standard-folder save imports, playtime and shared download limits on Windows. Remaining scope includes pack overrides, custom source directories, per-file download controls and automated retesting of suspect mods.
+- [ ] Check HUD group resizing and distribution at multiple UI scales. Verify localized settings, keyboard focus and layout-code imports on Windows. Validate privacy controls and diagnostics against real crash fixtures.
+
+
+- [ ] Verify pack toggles, settings recovery, interrupted repairs, file checks, power status and benchmark history on Windows. Test a non-NTFS game volume.
+- [ ] Compare CPU and GPU pressure with an independent capture before changing quality by bottleneck. Measure scoreboard, coordinate, input, texture and minimap costs before changing remaining refresh rates. Check sign and cosmetic rendering with overlapping culling mods.
 
 - [ ] Verify device-code copy before browser focus in Windows WebView2 with clipboard access allowed and denied. Test cancel and retry with a real Microsoft account.
 - [ ] Verify WebView2 suspension and tray restore while playing. Test two early exits, recovery, restoration of the last successful profile and managed mod rollback.
@@ -23,14 +49,14 @@ Open work for the 1.0.5 development branch. Remove an item once its scope is com
 - [ ] Build and launch all thirteen supported Fabric targets. Publish the tested version matrix with matching artifacts. Check capes, keybinds, custom fonts, F1, respawn, reconnect, dimension changes, GUI scale, saved layouts and optional Sodium support.
 - [ ] Measure cold and warm starts, RAM, median and P99 frame times and 1% lows. Follow the [repeatable HUD test](HUD-STUDIO.md#performance-checks-for-release-builds) and include the Plus tab, both refresh modes and the editor itself.
 - [ ] Review remaining third-party notices and distribution permissions. Supply verified publisher details, public contact and imprint before public release.
-- [ ] Verify protected release permissions, hashes and artifact attestations against the exact installer. Test clean installation, upgrades, uninstall, rollback and the website's latest installer link.
+- [ ] Verify protected release permissions, hashes and artifact attestations against the exact installer. Test clean installation, upgrades, uninstall, rollback and a private installer handoff with the website offline.
 
 ## Launcher and distribution
 
-- [ ] Resume partial downloads with integrity checks. Separate library and version resolution and handle legacy native classifiers before expanding older game support.
+- [ ] Test resume during network loss and range fallback against live download hosts. Separate library and version resolution and handle legacy native classifiers before expanding older game support.
 - [ ] Capture bounded, redacted startup diagnostics including stderr.
 - [ ] Import metadata for existing unmanaged JARs without taking ownership of manual files.
-- [ ] Add installer signing and a signed updater with rollback.
+- [ ] Verify optional outer-installer signing on Windows. Add signed update manifests, staged installs and rollback with a trusted key before enabling automatic updates.
 - [ ] Review overlapping pull requests. Decide on bootstrap ownership, custom game directory restrictions, other operating systems and cosmetics hosting.
 - [ ] Compare the remaining NoRisk features against a version-specific module list.
 
@@ -38,7 +64,7 @@ Open work for the 1.0.5 development branch. Remove an item once its scope is com
 
 See [HUD Studio](HUD-STUDIO.md), the [library index](HUD-LIBRARY.md) and [optional integrations](integrations/README.md). Numbers are from the original research list. Only unfinished work belongs here.
 
-- [ ] Build all ten Fabric targets with the compile-only voice API. Test with and without Simple Voice Chat, Hotwire, Iris and Sodium. Verify mixin hooks, live inputs and texture reloads in game.
+- [ ] Build all thirteen Fabric targets with the compile-only voice API. Test with and without Simple Voice Chat, Hotwire, Iris and Sodium. Verify mixin hooks, live inputs and texture reloads in game.
 - [ ] Compare the 20 and 21 loaded entity and chunk counts with rendered-only counters. Verify adapter discards for 179 separately from end-to-end packet loss.
 - [ ] Check combat attribution, click timing and death events against known outcomes. Separate actual hit timing from click intervals. Verify armor estimates and damage per second with absorption, simultaneous combat and server corrections.
 - [ ] Extend the regional overview in 100 into a pannable, persistent world map. Add world isolation for saved points and selectable destinations on the map. Validate clock, light and route behavior in custom dimensions.

@@ -12,7 +12,8 @@ use tokio::io::AsyncWriteExt;
 use url::Url;
 
 const API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str = "PerchClient/1.0 (https://perchclient.github.io/contact/)";
+const USER_AGENT: &str =
+    "PerchClient/1.1.0 (https://github.com/Mylarz/blossom-client-releases/issues)";
 
 // ─── API types ────────────────────────────────────────────────────────────────
 
@@ -234,6 +235,32 @@ fn modrinth_client() -> Result<Client, String> {
         .map_err(|error| error.to_string())
 }
 
+static API_RESUME: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+fn cooldown(status: u16, headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let number = |key: &str| headers.get(key)?.to_str().ok()?.parse::<u64>().ok();
+    if status == 429 || number("x-ratelimit-remaining") == Some(0) {
+        Some(
+            number("retry-after")
+                .or_else(|| number("x-ratelimit-reset"))
+                .unwrap_or(60)
+                .clamp(1, 3600),
+        )
+    } else {
+        None
+    }
+}
+#[test]
+fn respects_modrinth_cooldowns() {
+    let mut headers = reqwest::header::HeaderMap::new();
+    assert_eq!(cooldown(200, &headers), None);
+    assert_eq!(cooldown(429, &headers), Some(60));
+    headers.insert("x-ratelimit-remaining", "0".parse().unwrap());
+    headers.insert("x-ratelimit-reset", "12".parse().unwrap());
+    assert_eq!(cooldown(200, &headers), Some(12));
+    headers.insert("retry-after", "36".parse().unwrap());
+    assert_eq!(cooldown(429, &headers), Some(36));
+}
+
 async fn fetch_api_json<T: DeserializeOwned>(
     http: &Client,
     url: &Url,
@@ -243,12 +270,32 @@ async fn fetch_api_json<T: DeserializeOwned>(
         return Err("Invalid Modrinth API destination".to_string());
     }
 
+    if let Some(remaining) = API_RESUME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .and_then(|t| t.checked_duration_since(std::time::Instant::now()))
+    {
+        return Err(format!(
+            "Modrinth request limit reached. Retry in {} seconds.",
+            remaining.as_secs() + 1
+        ));
+    }
     let response = http
         .get(url.clone())
         .send()
         .await
         .map_err(|error| error.to_string())?;
 
+    if let Some(seconds) = cooldown(response.status().as_u16(), response.headers()) {
+        let mut until = API_RESUME.lock().unwrap_or_else(|e| e.into_inner());
+        let next = std::time::Instant::now() + Duration::from_secs(seconds);
+        *until = Some(until.map_or(next, |current| current.max(next)));
+        if response.status().as_u16() == 429 {
+            return Err(format!(
+                "Modrinth request limit reached. Retry in {seconds} seconds."
+            ));
+        }
+    }
     if !response.status().is_success()
         || response.url().scheme() != "https"
         || response.url().host_str() != Some("api.modrinth.com")
@@ -415,6 +462,7 @@ pub async fn cmd_download_mod_file(
             }
         };
 
+        crate::assets::pace(chunk.len()).await;
         total_bytes = total_bytes.saturating_add(chunk.len() as u64);
         if total_bytes > size {
             drop(temp_file);

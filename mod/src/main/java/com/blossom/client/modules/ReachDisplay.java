@@ -26,7 +26,10 @@ public class ReachDisplay implements HudWidget {
     public void toggle() { enabled = !enabled; }
 
     public void tick(Minecraft client) {
-        if (!enabled || client.player == null) return;
+        if (!enabled || client.player == null || com.blossom.client.HudLayout.multiplayer()) {
+            currentReach=0;
+            return;
+        }
         HitResult result = client.hitResult;
         if (result == null || result.getType() == HitResult.Type.MISS) {
             currentReach = 0.0; targetType = ""; return;
@@ -55,7 +58,7 @@ public class ReachDisplay implements HudWidget {
         }
     }
 
-    public boolean visible() { return enabled && currentReach > 0; }
+    public boolean visible() { return enabled && !com.blossom.client.HudLayout.multiplayer() && currentReach > 0; }
 
     @Override public int render(GuiGraphicsExtractor ctx, int x, int y) {
         if (!visible()) return y;

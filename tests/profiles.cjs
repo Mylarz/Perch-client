@@ -78,7 +78,8 @@ async function switchVersion() {
   assert.equal(editor.parsePreferences('{').ram, '2048')
   assert.equal(editor.parsePreferences('{"loader":"Forge"}').loader, 'Fabric')
   editor.document.documentElement = { dataset: {} }
-  editor.localStorage = { getItem: () => JSON.stringify({ ram: '6144', loader: 'Vanilla', version: '1.21.11' }) }
+  const values=new Map()
+  editor.localStorage = { setItem:(k,v)=>values.set(k,v),getItem: () => JSON.stringify({ ram: '6144', loader: 'Vanilla', version: '1.21.11' }) }
   editor.loadPreferences()
   editor.openInstanceModal(null, () => {})
   assert.equal(elements.get('#inst-ram').value, '6144')
@@ -93,7 +94,9 @@ async function switchVersion() {
   version.events.change()
   const save = elements.get('#btn-inst-save')
   assert.equal(save.textContent, 'Create Instance')
+  elements.get('#auto-memory').checked=true
   await save.events.click()
+  assert.equal(values.get('perch.autoMemory.new'),'true')
   assert.equal(saved.id, 'new')
   assert.equal(saved.version, '1.20.1')
   assert.equal(saved.game_dir, null)

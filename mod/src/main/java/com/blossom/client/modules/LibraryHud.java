@@ -121,7 +121,7 @@ final class LibraryHud {
             case 0 -> c.fpsTpsDisplay;
             case 1 -> c.cpsCounter;
             case 2 -> c.comboCounter;
-            case 3 -> c.reachDisplay;
+            case 3 -> c.reachDisplay && !HudLayout.multiplayer();
             default -> c.keystrokesHud;
         };
     }

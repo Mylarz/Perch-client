@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::Path;
 use tokio::fs;
 
-async fn digest(path: &Path) -> Result<String> {
+pub(super) async fn digest(path: &Path) -> Result<String> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || hash_jar(&path)).await?
 }
@@ -41,7 +41,15 @@ pub(super) async fn sync(game: &Path, profile: &Instance) -> Result<()> {
     }
     let prefix = format!("perch-{}-", profile.id);
     let mut active = HashSet::new();
-    for path in &profile.custom_mods {
+    let checks = profile.custom_mods.iter().map(|path| async move {
+        if profile.disabled_mods.contains(path) {
+            return Ok((path, None));
+        }
+        Ok((path, Some(digest(Path::new(path)).await?)))
+    });
+    let mut verified = Vec::new();
+    crate::assets::run_downloads(checks, 3, |item| verified.push(item)).await?;
+    for (path, hash) in verified {
         let src = Path::new(path);
         let name = src
             .file_name()
@@ -52,10 +60,7 @@ pub(super) async fn sync(game: &Path, profile: &Instance) -> Result<()> {
                 name.to_string_lossy()
             );
         }
-        if profile.disabled_mods.contains(path) {
-            continue;
-        }
-        let hash = digest(src).await?;
+        let Some(hash) = hash else { continue };
         let filename = format!("{prefix}{hash}.jar");
         if !active.insert(filename.clone()) {
             continue;

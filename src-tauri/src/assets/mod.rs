@@ -11,6 +11,82 @@ use tokio::io::AsyncWriteExt;
 
 const MOJANG_RESOURCES: &str = "https://resources.download.minecraft.net";
 const MAX_CONCURRENT: usize = 16;
+use std::sync::atomic::{AtomicUsize, Ordering};
+static PAUSED: std::sync::LazyLock<tokio::sync::watch::Sender<bool>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::channel(false).0);
+
+#[tauri::command]
+pub fn cmd_pause_queue(paused: Option<bool>) -> bool {
+    if let Some(value) = paused {
+        PAUSED.send_replace(value);
+    }
+    let value = *PAUSED.borrow();
+    value
+}
+async fn ready(rx: &mut tokio::sync::watch::Receiver<bool>) {
+    let _ = rx.wait_for(|hold| !*hold).await;
+}
+#[tokio::test]
+async fn queue_restarts_without_losing_wakeup() {
+    let (tx, mut rx) = tokio::sync::watch::channel(true);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(5), ready(&mut rx))
+            .await
+            .is_err()
+    );
+    tx.send_replace(false);
+    tokio::time::timeout(Duration::from_secs(1), ready(&mut rx))
+        .await
+        .unwrap();
+}
+static BANDWIDTH: AtomicUsize = AtomicUsize::new(0);
+static WORKERS: AtomicUsize = AtomicUsize::new(MAX_CONCURRENT);
+pub(crate) static RETAIN: AtomicUsize = AtomicUsize::new(0);
+static NEXT: tokio::sync::Mutex<Option<tokio::time::Instant>> = tokio::sync::Mutex::const_new(None);
+
+#[tauri::command]
+pub async fn cmd_local_limits(
+    bandwidth: usize,
+    workers: usize,
+    retain: usize,
+) -> Result<(), String> {
+    if !matches!(bandwidth, 0 | 2 | 5 | 10 | 25 | 50)
+        || !matches!(workers, 2 | 4 | 8 | 16)
+        || !matches!(retain, 0 | 3 | 5 | 10 | 20)
+    {
+        return Err("Unsupported limits".into());
+    }
+    WORKERS.store(workers, Ordering::Relaxed);
+    RETAIN.store(retain, Ordering::Relaxed);
+    BANDWIDTH.store(bandwidth, Ordering::Relaxed);
+    *NEXT.lock().await = None;
+    Ok(())
+}
+
+pub(crate) async fn pace(bytes: usize) {
+    let limit = BANDWIDTH.load(Ordering::Relaxed);
+    if limit == 0 {
+        return;
+    }
+    let when = {
+        let mut next = NEXT.lock().await;
+        let now = tokio::time::Instant::now();
+        let slot = next.unwrap_or(now).max(now);
+        *next = Some(
+            slot + std::time::Duration::from_secs_f64(bytes as f64 / (limit as f64 * 1048576.0)),
+        );
+        slot
+    };
+    tokio::time::sleep_until(when).await;
+}
+
+#[tokio::test]
+async fn limits_reject_invalid_settings() {
+    assert!(cmd_local_limits(0, 0, 0).await.is_err());
+    assert!(cmd_local_limits(2, 4, 1).await.is_err());
+    assert!(cmd_local_limits(1, 16, 0).await.is_err());
+}
+
 const MAX_ASSET_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_GENERIC_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -35,7 +111,7 @@ pub struct DownloadProgress {
 
 pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIndex) -> Result<()> {
     let http = Client::builder()
-        .user_agent("PerchClient/1.0")
+        .user_agent("PerchClient/1.1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(DOWNLOAD_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
@@ -46,17 +122,67 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
         if object.size > MAX_ASSET_BYTES {
             bail!("Asset {} exceeds the 100 MiB size limit", name);
         }
-        if let Some((_, size)) = objects.insert(hash, (name, object.size)) {
+        if let Some((_, size)) = objects.insert(hash, (name.clone(), object.size)) {
             if size != object.size {
                 bail!("Conflicting sizes for the same asset");
             }
         }
     }
 
-    let total = objects.len() as u64;
-    let mut downloaded = 0;
-    let mut last_update = std::time::Instant::now();
     let root = assets_dir.join("objects");
+    let all: Vec<_> = objects.into_iter().collect();
+    let mut objects = Vec::new();
+    let mut checked = 0;
+    let mut last_update = std::time::Instant::now();
+    // Two disk workers amortize task dispatch without weakening cache verification.
+    for window in all.chunks(256) {
+        let jobs = window.chunks(128).map(|batch| {
+            let batch = batch.to_vec();
+            let root = root.clone();
+            async move {
+                tokio::task::spawn_blocking(move || -> Result<_> {
+                    let mut missing = Vec::new();
+                    for (hash, (name, size)) in batch {
+                        if !verify_cache(
+                            &root.join(&hash[..2]).join(&hash),
+                            &hash,
+                            Some(size),
+                            MAX_ASSET_BYTES,
+                            None,
+                        )? {
+                            missing.push((hash, (name, size)));
+                        }
+                    }
+                    Ok(missing)
+                })
+                .await?
+            }
+        });
+        run_downloads(jobs, 2, |batch| objects.extend(batch)).await?;
+        checked += window.len();
+        if last_update.elapsed() >= Duration::from_millis(150) || checked == all.len() {
+            let _ = app.emit(
+                "launch_status",
+                format!("Verified assets {checked}/{}", all.len()),
+            );
+            last_update = std::time::Instant::now();
+        }
+    }
+    // Fetch small language and metadata assets before the bulk audio queue.
+    objects.sort_unstable_by_key(|(_, (name, size))| (name.contains("/sounds/"), *size));
+    let total = objects.len() as u64;
+    let bytes: u64 = objects.iter().map(|(_, (_, size))| *size).sum();
+    #[cfg(windows)]
+    if bytes > 0 {
+        tokio::fs::create_dir_all(&root).await?;
+        crate::launcher::tools::require_space(&root, bytes)?;
+    }
+    let started = std::time::Instant::now();
+    let mut received = 0u64;
+    let mut downloaded = 0;
+    if total > 0 {
+        let _ = app.emit("launch_status", format!("Downloading {total} assets"));
+    }
     let requests = objects.into_iter().map(|(hash, (name, size))| {
         let http = &http;
         let root = &root;
@@ -65,16 +191,29 @@ pub async fn download_assets(app: &AppHandle, assets_dir: &Path, index: &AssetIn
             let path = root.join(prefix).join(&hash);
             let url = format!("{MOJANG_RESOURCES}/{prefix}/{hash}");
             download_to_file(http, &url, &path, Some(size), Some(&hash), MAX_ASSET_BYTES).await?;
-            Ok(name)
+            Ok((name, size))
         }
     });
-    run_downloads(requests, MAX_CONCURRENT, |name| {
+    run_downloads(requests, WORKERS.load(Ordering::Relaxed), |(name, size)| {
+        received += size;
         downloaded += 1;
         if downloaded == total || last_update.elapsed() >= Duration::from_millis(100) {
             let progress = DownloadProgress {
                 downloaded,
                 total,
-                file: name.clone(),
+                file: {
+                    let rate = received as f64 / started.elapsed().as_secs_f64().max(0.1);
+                    if rate > 0.0 && started.elapsed().as_secs_f64() > 0.5 {
+                        format!(
+                            "{:.1} MiB/s · {:.0}s remaining · {}",
+                            rate / 1048576.0,
+                            (bytes - received) as f64 / rate,
+                            name
+                        )
+                    } else {
+                        name.to_string()
+                    }
+                },
             };
             let _ = app.emit("download_progress", progress);
             last_update = std::time::Instant::now();
@@ -93,6 +232,8 @@ pub(crate) async fn run_downloads<T, F>(
 where
     F: std::future::Future<Output = Result<T>>,
 {
+    let mut rx = PAUSED.subscribe();
+    ready(&mut rx).await;
     let mut active = futures_util::stream::FuturesUnordered::new();
     active.extend(requests.by_ref().take(limit.max(1)));
     while let Some(result) = active.next().await {
@@ -104,6 +245,7 @@ where
             }
         }
         if let Some(request) = requests.next() {
+            ready(&mut rx).await;
             active.push(request);
         }
     }
@@ -126,6 +268,31 @@ pub async fn download_file_with_hash(
         MAX_GENERIC_DOWNLOAD_BYTES,
     )
     .await
+}
+
+fn valid_resume_range(header: &str, offset: u64, expected: Option<u64>, limit: u64) -> bool {
+    let Some((range, size)) = header
+        .strip_prefix("bytes ")
+        .and_then(|v| v.split_once('/'))
+    else {
+        return false;
+    };
+    let Some((start, end)) = range.split_once('-') else {
+        return false;
+    };
+    let (Ok(start), Ok(end), Ok(size)) = (
+        start.parse::<u64>(),
+        end.parse::<u64>(),
+        size.parse::<u64>(),
+    ) else {
+        return false;
+    };
+    offset > 0
+        && start == offset
+        && start <= end
+        && end.checked_add(1) == Some(size)
+        && size <= limit
+        && expected.is_none_or(|n| n == size)
 }
 
 async fn download_to_file(
@@ -153,8 +320,68 @@ async fn download_to_file(
     tokio::fs::create_dir_all(parent).await?;
     let temp_path = parent.join(format!(".download-{}.tmp", uuid::Uuid::new_v4()));
 
+    // Only resume immutable, hash-verified downloads. Copy the prefix into a fresh
+    // exclusive file so interrupted downloads never modify an existing destination.
+    let partial = expected_hash.map(|hash| parent.join(format!(".perch-{hash}.part")));
+    let mut resumable = false;
     let operation = async {
-        let response = http.get(url).send().await?.error_for_status()?;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .await?;
+        let mut hasher = Sha1::new();
+        let mut total_bytes = 0u64;
+        if let Some(path) = &partial {
+            if let Ok(meta) = tokio::fs::symlink_metadata(path).await {
+                if meta.is_file()
+                    && meta.len() > 0
+                    && meta.len() < expected_size.unwrap_or(max_size)
+                {
+                    use tokio::io::AsyncReadExt;
+                    let mut input = tokio::fs::File::open(path).await?.take(meta.len());
+                    let mut buffer = vec![0; 65536];
+                    loop {
+                        let n = input.read(&mut buffer).await?;
+                        if n == 0 {
+                            break;
+                        }
+                        file.write_all(&buffer[..n]).await?;
+                        hasher.update(&buffer[..n]);
+                        total_bytes += n as u64;
+                    }
+                }
+            }
+        }
+        let mut request = http.get(url);
+        if total_bytes > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={total_bytes}-"));
+        }
+        let mut response = request.send().await?;
+        if total_bytes > 0 && response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            response = http.get(url).send().await?;
+        }
+        let response = response.error_for_status()?;
+        if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            if total_bytes == 0
+                || !response
+                    .headers()
+                    .get(reqwest::header::CONTENT_RANGE)
+                    .and_then(|h| h.to_str().ok())
+                    .is_some_and(|s| valid_resume_range(s, total_bytes, expected_size, max_size))
+            {
+                if let Some(path) = &partial {
+                    let _ = tokio::fs::remove_file(path).await;
+                }
+                bail!("Unexpected download range");
+            }
+        } else if total_bytes > 0 {
+            use tokio::io::AsyncSeekExt;
+            file.set_len(0).await?;
+            file.rewind().await?;
+            hasher = Sha1::new();
+            total_bytes = 0;
+        }
         if !response.status().is_success() {
             bail!("Download returned HTTP {}", response.status());
         }
@@ -167,7 +394,7 @@ async fn download_to_file(
             bail!("Download exceeds the configured size limit");
         }
         if let (Some(expected), Some(actual)) = (expected_size, response.content_length()) {
-            if expected != actual {
+            if expected != actual.saturating_add(total_bytes) {
                 bail!(
                     "Download size mismatch: expected {}, response declares {}",
                     expected,
@@ -176,15 +403,8 @@ async fn download_to_file(
             }
         }
 
-        let mut file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)
-            .await?;
-
         let mut stream = response.bytes_stream();
-        let mut hasher = Sha1::new();
-        let mut total_bytes = 0u64;
+        resumable = true;
 
         while let Some(chunk_result) = stream.next().await {
             let chunk = chunk_result?;
@@ -192,6 +412,7 @@ async fn download_to_file(
             if total_bytes > max_size || expected_size.is_some_and(|size| total_bytes > size) {
                 bail!("Download exceeded its permitted size");
             }
+            pace(chunk.len()).await;
             hasher.update(&chunk);
             file.write_all(&chunk).await?;
         }
@@ -206,6 +427,10 @@ async fn download_to_file(
             }
         }
 
+        resumable = false;
+        if let Some(path) = &partial {
+            let _ = tokio::fs::remove_file(path).await;
+        }
         let actual_hash = hex::encode(hasher.finalize());
         if let Some(expected) = expected_hash {
             if actual_hash != expected {
@@ -224,7 +449,18 @@ async fn download_to_file(
         Ok::<(), anyhow::Error>(())
     };
 
-    match tokio::time::timeout(DOWNLOAD_TIMEOUT, operation).await {
+    let result = tokio::time::timeout(DOWNLOAD_TIMEOUT, operation).await;
+    if resumable {
+        if let Some(path) = partial {
+            if tokio::fs::metadata(&temp_path)
+                .await
+                .is_ok_and(|m| m.len() >= 262144 && m.len() < expected_size.unwrap_or(max_size))
+            {
+                let _ = tokio::fs::rename(&temp_path, path).await;
+            }
+        }
+    }
+    match result {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => {
             let _ = tokio::fs::remove_file(&temp_path).await;
@@ -325,7 +561,7 @@ pub(crate) fn is_allowed_download_host(url: &url::Url) -> bool {
         .is_some_and(|host| ALLOWED_HOSTS.contains(&host))
 }
 
-fn validate_https_url(value: &str) -> Result<()> {
+pub(crate) fn validate_https_url(value: &str) -> Result<()> {
     let url = url::Url::parse(value)?;
     if url.scheme() != "https"
         || !is_allowed_download_host(&url)
@@ -370,6 +606,21 @@ pub async fn cmd_check_assets(app: AppHandle, version: String) -> Result<bool, S
 mod download_validation_tests {
     use super::*;
 
+    #[test]
+    fn validates_resume_boundary_and_total() {
+        assert!(valid_resume_range("bytes 5-9/10", 5, Some(10), 10));
+        for h in [
+            "bytes 50-99/100",
+            "bytes 5-7/10",
+            "bytes 5-9/*",
+            "bytes 5-11/12",
+            "bytes 5-4/5",
+            "bytes 5-18446744073709551615/0",
+        ] {
+            assert!(!valid_resume_range(h, 5, None, 10));
+        }
+        assert!(!valid_resume_range("bytes 5-9/10", 5, Some(9), 10));
+    }
     #[test]
     fn cached_mod_requires_size_and_both_hashes() {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

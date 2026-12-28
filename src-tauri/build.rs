@@ -6,10 +6,16 @@ const APP_COMMANDS: &[&str] = &[
     "cmd_remove_account",
     "cmd_refresh_account",
     "cmd_launch_game",
+    "cmd_profile_tools",
+    "cmd_local_games",
+    "cmd_signed_update",
+    "cmd_local_limits",
+    "cmd_pause_queue",
     "cmd_get_versions",
     "cmd_get_instances",
     "cmd_create_instance",
     "cmd_delete_instance",
+    "cmd_restore_instance",
     "cmd_update_instance",
     "cmd_get_config",
     "cmd_save_config",
@@ -29,6 +35,7 @@ const APP_COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=PERCH_SIGN_THUMBPRINT");
     println!("cargo:rerun-if-env-changed=PERCH_MS_CLIENT_ID");
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         if let Ok(id) = std::env::var("PERCH_MS_CLIENT_ID") {

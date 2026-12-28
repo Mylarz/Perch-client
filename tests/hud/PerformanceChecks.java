@@ -3,6 +3,13 @@ package com.blossom.client.modules;
 public final class PerformanceChecks {
     public static void main(String[] args) throws Exception {
         if (!PerformanceChecks.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
+        var distance=new DistanceBudget();
+        for(int i=0;i<5;i++)distance.sample(i*1000000000L,3,28,60);
+        assert distance.limit(12)==12;
+        distance.sample(5000000000L,3,28,60);
+        assert distance.limit(12)==10 && distance.limit(4)==4 && distance.limit(7)==6;
+        for(int i=6;i<60;i++)distance.sample(i*1000000000L,0,16,60);
+        assert distance.limit(12)==12;
         FramePolicy policy = new FramePolicy(120);
         long now = 1;
         policy.frame(now);
@@ -27,6 +34,12 @@ public final class PerformanceChecks {
         }
         for (int i=1;i<=600;i++) limited.frame(now+=i%60==0 ? 65_000_000 : 6_944_444);
         assert limited.level()==3;
+        limited.reset();
+        for (int i=1;i<=1440;i++) limited.frame(now+=i%144==0 ? 65_000_000 : 6_944_444);
+        assert limited.level()>=2 && limited.recentSpikes()>=3;
+        assert limited.p99Millis()>=limited.p95Millis();
+        for (int i=0;i<2000;i++) limited.frame(now+=6_944_444);
+        assert limited.level()==0;
         var samples = new long[1000];
         java.util.Arrays.fill(samples,10_000_000L);
         samples[0]=100_000_000L;
@@ -59,13 +72,25 @@ public final class PerformanceChecks {
             trace.profile();
             trace.frames[0] = 60_000_000;
             trace.count = 1;
+            long deadline=System.nanoTime()+30_000_000_000L;
+            while (jdk.jfr.FlightRecorder.getFlightRecorder().getRecordings().stream()
+                    .noneMatch(r -> r.getState()==jdk.jfr.RecordingState.RUNNING)) {
+                if(System.nanoTime()>deadline) throw new AssertionError("JFR start timed out");
+                Thread.sleep(20);
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(150_000_000L);
             trace.save(root,0,60,"OpenGL");
             try (var files = java.nio.file.Files.list(output)) {
                 var paths = files.toList();
                 assert paths.size() == 5;
                 for (var path : paths) {
                     if (path.toString().endsWith(".jfr")) {
-                        try (var reader = new jdk.jfr.consumer.RecordingFile(path)) { assert reader.hasMoreEvents(); }
+                        try (var reader = new jdk.jfr.consumer.RecordingFile(path)) { assert reader.hasMoreEvents();
+                            while(reader.hasMoreEvents()) {
+                                var event=reader.readEvent();
+                                assert BenchmarkRun.PROFILE_EVENTS.contains(event.getEventType().getName());
+                                assert !event.toString().contains("PERCH_FAKE_ARG_9147");
+                            } }
                     }
                     java.nio.file.Files.delete(path);
                 }

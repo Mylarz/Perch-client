@@ -6,7 +6,7 @@ class IslandEvents {
     String title, detail;
     private String event, subtitle, lastTrack;
     private int level;
-    int severity;
+    int severity, priority;
     long since;
     private long posted;
     private boolean initialized;
@@ -20,7 +20,7 @@ class IslandEvents {
 
     void update(long now, int xp, String track, String artist, boolean lowHealth, boolean lowAir,
                 boolean tool, String armor, boolean full, boolean slow) {
-        if (track != null && !track.equals(lastTrack)) {
+        if (priority!=3 && track != null && !track.equals(lastTrack)) {
             event = track;
             subtitle = artist == null ? "Now playing" : artist;
             posted = now;
@@ -36,6 +36,8 @@ class IslandEvents {
         if (event != null && now - posted >= SHOW) event = subtitle = null;
         if (lowAir) show(now, "Low air", "Return to the surface", 2);
         else if (lowHealth) show(now, "Low health", "3 hearts or less", 2);
+        else if (priority==2) show(now,null,null,0);
+        else if (priority==1 && event!=null) show(now,event,subtitle,0);
         else if (tool) show(now, "Tool almost broken", "Switch tools", 1);
         else if (armor != null) show(now, "Armor almost broken", armor, 1);
         else if (full) show(now, "Inventory full", "No free slots", 1);

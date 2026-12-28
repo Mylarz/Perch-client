@@ -1,3 +1,5 @@
+import { setupCommands } from './commands';
+import { backupSettings } from "./profileTools";
 // Perch Client — Main TypeScript SPA Entry Point
 import { playOpening } from './opening';
 import { loadPreferences, preferences } from './preferences';
@@ -156,6 +158,7 @@ export async function reloadConfig() {
     if (request < lastApplied) return;
     lastApplied = request;
     appConfig = config;
+    backupSettings(config.instances);
     updateAccountDisplay();
   } catch (e) {
     console.error('Config load failed:', e);
@@ -383,9 +386,43 @@ async function init() {
     }
   });
   setupNavigation();
+  setupCommands(navigateTo);
+  const queue=document.createElement('button');
+  queue.className='command-open';queue.disabled=true;
+  const reflectQueue=(paused:boolean)=>{
+    queue.textContent=paused?'Resume queue':'Pause queue';
+    queue.setAttribute('aria-pressed',String(paused));
+    queue.title='Asset and library queue. Active files finish before new work stops.';
+    queue.disabled=false;
+  };
+  document.getElementById('publisher')?.prepend(queue);
+  queue.onclick=async()=>{
+    queue.disabled=true;
+    try{reflectQueue(await invoke<boolean>('cmd_pause_queue',{paused:queue.getAttribute('aria-pressed')!=='true'}));}
+    catch(e){queue.disabled=false;showToast(String(e),'error');}
+  };
+  void invoke<boolean>('cmd_pause_queue',{paused:null}).then(reflectQueue).catch(()=>queue.remove());
+  window.addEventListener('perch-language',()=>{
+    if(['home','settings','instances','mods'].includes(currentPage))void PAGES[currentPage]?.();
+  });
+  try{
+    const saved=localStorage.getItem('perch.limits');
+    if(saved)await invoke('cmd_local_limits',JSON.parse(saved));
+  }catch{showToast('Transfer limits reset for this session.','info');}
   setupGlassBar();
   await Promise.all([reloadConfig(), setupEventListeners()]);
   ready = true;
+  if(preferences.signedUpdates==='true'){
+    try{
+      const k='perch.lastUpdateCheck';
+      if(Date.now()-(Number(localStorage.getItem(k))||0)>86400000){
+        localStorage.setItem(k,String(Date.now()));
+        void invoke<string>('cmd_signed_update',{rollback:false,reveal:false})
+          .then(message=>{if(message.startsWith('Verified'))showToast(message+' Open Settings for the installer.','info');})
+          .catch(e=>showToast(String(e),'error'));
+      }
+    }catch{ /* Check manually if local storage is unavailable. */ }
+  }
   const start = pendingPage ?? preferences.start;
   if (start === 'home') await PAGES.home();
   else navigateTo(start);

@@ -12,20 +12,35 @@ final class SidebarReadings {
     private static final Pattern STYLE = Pattern.compile("§.");
     private final String[] values = new String[266];
     private boolean beds, sky, islands, duels;
+    private final String[] last=new String[64];
+    private String heading;
+    private int length;
 
     void refresh(Minecraft mc) {
-        Arrays.fill(values,null);
         var board = mc.level.getScoreboard();
         var objective = board.getDisplayObjective(DisplaySlot.SIDEBAR);
-        if (objective == null) return;
-        title(objective.getDisplayName().getString());
-        int scanned = 0;
+        if (objective == null) {
+            if (heading!=null) {Arrays.fill(values,null); Arrays.fill(last,null); heading=null; length=0;}
+            return;
+        }
+        String next=objective.getDisplayName().getString();
+        boolean dirty=!next.equals(heading);
+        int scanned = 0, used=0;
         for (var entry : board.listPlayerScores(objective)) {
             if (++scanned > 64) break;
             if (entry.owner().startsWith("#")) continue;
             var text = PlayerTeam.formatNameForTeam(board.getPlayersTeam(entry.owner()), entry.ownerName());
-            accept(text.getString());
+            String value=text.getString();
+            dirty|=!value.equals(last[used]);
+            last[used++]=value;
         }
+        if (!dirty && used==length) return;
+        Arrays.fill(last,used,last.length,null);
+        Arrays.fill(values,null);
+        heading=next;
+        length=used;
+        title(next);
+        for (int i=0;i<used;i++) accept(last[i]);
     }
 
     void title(String name) {

@@ -2,6 +2,34 @@
 // Supports Vanilla and Fabric with per-instance memory limits
 
 mod arguments;
+pub(crate) mod discovery;
+mod local_cache;
+pub(crate) mod tools;
+pub(crate) mod updates;
+
+fn launch_http() -> Result<Client> {
+    Ok(Client::builder()
+        .user_agent("PerchClient/1.1.0")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            let target = attempt.url();
+            if crate::assets::is_allowed_download_host(target)
+                && target.scheme() == "https"
+                && target.port_or_known_default() == Some(443)
+                && target.username().is_empty()
+                && target.password().is_none()
+            {
+                attempt.follow()
+            } else {
+                attempt.error("only HTTPS redirects are permitted")
+            }
+        }))
+        .build()?)
+}
 mod managed_mods;
 mod performance;
 
@@ -147,6 +175,10 @@ pub struct LaunchOptions {
     pub account_uuid: String,
     pub close_launcher: bool,
     #[serde(default)]
+    pub recovery: bool,
+    #[serde(default)]
+    pub auto_memory: bool,
+    #[serde(default)]
     pub performance: Option<performance::Performance>,
 }
 
@@ -154,6 +186,84 @@ pub struct LaunchOptions {
 
 // Match the single game session shown by the launcher, even after a UI reload.
 static SESSION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+// Claim only fresh copies or bytes identical to the requested bundle.
+// A changed or legacy unowned file stays untouched until its owner moves it.
+async fn sync_builtin(game: &Path, bundle: Option<&Path>) -> Result<()> {
+    let dir = game.join("mods");
+    if bundle.is_none() && !dir.try_exists()? {
+        return Ok(());
+    }
+    tokio::fs::create_dir_all(&dir).await?;
+    anyhow::ensure!(tools::directory(&dir), "Expected a regular mods folder");
+    let file = dir.join("blossom-client-mod.jar");
+    let receipt = game.join(".perch-bundled.sha256");
+    let desired = match bundle {
+        Some(path) => Some(managed_mods::digest(path).await?),
+        None => None,
+    };
+    if file.try_exists()? {
+        anyhow::ensure!(tools::regular(&file), "Expected regular bundled mod file");
+        let current = managed_mods::digest(&file).await?;
+        if desired.as_ref() != Some(&current) {
+            let owned = tools::regular(&receipt)
+                && tokio::fs::metadata(&receipt).await?.len() == 64
+                && tokio::fs::read_to_string(&receipt).await? == current;
+            anyhow::ensure!(owned,"Unrecognized blossom-client-mod.jar. Back it up outside mods before launching. Your file was kept.");
+            if bundle.is_none() {
+                tokio::fs::remove_file(file).await?;
+                tokio::fs::remove_file(receipt).await?;
+                return Ok(());
+            }
+        } else if tools::regular(&receipt)
+            && tokio::fs::metadata(&receipt).await?.len() == 64
+            && tokio::fs::read_to_string(&receipt).await? == current
+        {
+            return Ok(());
+        }
+    }
+    if let (Some(src), Some(hash)) = (bundle, desired) {
+        let tmp = game.join(format!(".bundle-{}.tmp", uuid::Uuid::new_v4()));
+        tokio::fs::write(&tmp, &hash).await?;
+        let result = async {
+            install_jar(src, &file).await?;
+            anyhow::ensure!(
+                managed_mods::digest(&file).await? == hash,
+                "Bundled copy failed verification"
+            );
+            tokio::fs::rename(&tmp, &receipt).await?;
+            Ok(())
+        }
+        .await;
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(tmp).await;
+        }
+        return result;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn bundle_preserves_unknown_and_changed_files() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let file = root.join("mods/blossom-client-mod.jar");
+    let src = root.join("source");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&src, b"bundle").unwrap();
+    std::fs::write(&file, b"manual").unwrap();
+    assert!(sync_builtin(&root, Some(&src)).await.is_err());
+    assert!(sync_builtin(&root, None).await.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"manual");
+    std::fs::remove_file(&file).unwrap();
+    sync_builtin(&root, Some(&src)).await.unwrap();
+    std::fs::write(&file, b"user change").unwrap();
+    assert!(sync_builtin(&root, None).await.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"user change");
+    std::fs::write(&file, b"bundle").unwrap();
+    sync_builtin(&root, None).await.unwrap();
+    assert!(!file.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
 
 async fn install_jar(source: &Path, destination: &Path) -> Result<()> {
     let source = tokio::fs::canonicalize(source).await?;
@@ -206,12 +316,13 @@ pub struct GameLauncher;
 
 impl GameLauncher {
     pub async fn launch(app: &AppHandle, opts: LaunchOptions) -> Result<()> {
+        let mut timings = tools::Timings::new();
         let session = SESSION
             .try_lock()
             .map_err(|_| anyhow!("Minecraft is already starting or running"))?;
         let config = crate::config::read_metadata(app).await?;
 
-        let instance = config
+        let mut instance = config
             .instances
             .iter()
             .find(|i| i.id == opts.instance_id)
@@ -219,30 +330,26 @@ impl GameLauncher {
             .ok_or_else(|| anyhow!("Instance not found: {}", opts.instance_id))?;
         crate::config::validate_instance(&instance)
             .map_err(|error| anyhow!("Invalid instance configuration: {}", error))?;
+        if opts.recovery {
+            anyhow::ensure!(
+                instance.game_dir.is_none(),
+                "Use a managed profile for recovery"
+            );
+            instance.disabled_mods = instance.custom_mods.clone();
+            instance.java_args = None;
+        }
+        if opts.auto_memory {
+            let count = instance
+                .custom_mods
+                .iter()
+                .filter(|p| !instance.disabled_mods.contains(p))
+                .count();
+            instance.memory_mb = automatic_heap(crate::cmd_get_system_ram().await, count);
+        }
         validate_instance_id(&instance.id)?;
         validate_path_component(&instance.version, "Minecraft version")?;
 
-        let http = Client::builder()
-            .user_agent("PerchClient/1.0")
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(120))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 5 {
-                    return attempt.error("too many redirects");
-                }
-                let target = attempt.url();
-                if crate::assets::is_allowed_download_host(target)
-                    && target.scheme() == "https"
-                    && target.port_or_known_default() == Some(443)
-                    && target.username().is_empty()
-                    && target.password().is_none()
-                {
-                    attempt.follow()
-                } else {
-                    attempt.error("only HTTPS redirects are permitted")
-                }
-            }))
-            .build()?;
+        let http = launch_http()?;
 
         let mut base_account = config
             .accounts
@@ -289,6 +396,7 @@ impl GameLauncher {
         };
 
         let data_dir = app.path().app_data_dir()?;
+        timings.mark("account");
         let game_dir = if let Some(dir) = &instance.game_dir {
             PathBuf::from(dir)
         } else {
@@ -308,6 +416,7 @@ impl GameLauncher {
             "launch_status",
             "Preparing libraries, Minecraft and assets...",
         );
+        timings.mark("metadata");
         let libs_dir = data_dir.join("libraries");
         let versions_dir = data_dir.join("versions");
         let assets_dir = data_dir.join("assets");
@@ -323,6 +432,7 @@ impl GameLauncher {
         let classpath = libraries?;
         let client_jar = client?;
         assets?;
+        timings.mark("game and assets");
 
         // Only install the bundled mod on the Minecraft version it targets.
         let cape_url = config
@@ -343,14 +453,12 @@ impl GameLauncher {
             )
             .await?;
         } else {
-            let stale = game_dir.join("mods").join("blossom-client-mod.jar");
-            if stale.exists() {
-                tokio::fs::remove_file(stale).await?;
-            }
+            sync_builtin(&game_dir, None).await?;
         }
 
         let _ = app.emit("launch_status", "Checking custom mods...");
         managed_mods::sync(&game_dir, &instance).await?;
+        timings.mark("mods");
 
         // ── 6. Resolve Java ───────────────────────────────────────────────────
         let java_ver = version_profile
@@ -360,6 +468,7 @@ impl GameLauncher {
             .unwrap_or(21);
         let _ = app.emit("launch_status", format!("Resolving Java {java_ver}..."));
         let java_exe = Self::resolve_java(app, &config, java_ver).await?;
+        timings.mark("Java");
 
         // ── 7. Build classpath ────────────────────────────────────────────────
         let mut full_classpath = classpath;
@@ -439,6 +548,8 @@ impl GameLauncher {
 
         tracing::info!("Starting Minecraft {}", instance.version);
         let mut child = cmd.spawn()?;
+        timings.mark("spawn");
+        timings.finish(instance.id.clone());
 
         if opts.close_launcher {
             if let Some(window) = app.get_webview_window("main") {
@@ -529,9 +640,18 @@ impl GameLauncher {
         version: &str,
     ) -> Result<VersionProfile> {
         validate_path_component(version, "Minecraft version")?;
-        let manifest = cached_manifest(Some(version))
-            .await
-            .map_err(anyhow::Error::msg)?;
+        let profile_path = data_dir
+            .join("versions")
+            .join(version)
+            .join(format!("{version}.json"));
+        let manifest = match cached_manifest(Some(version)).await {
+            Ok(m) => m,
+            Err(error) => {
+                return local_cache::vanilla(&profile_path, version)
+                    .await
+                    .map_err(|_| anyhow!(error))
+            }
+        };
 
         let entry = manifest
             .versions
@@ -539,14 +659,15 @@ impl GameLauncher {
             .find(|v| v.id == version)
             .ok_or_else(|| anyhow!("Version not found: {}", version))?;
 
-        let profile_path = data_dir
-            .join("versions")
-            .join(version)
-            .join(format!("{}.json", version));
-
         download_file_with_hash(http, &entry.url, &profile_path, Some(&entry.sha1)).await?;
         let profile_json = tokio::fs::read_to_string(&profile_path).await?;
-        Ok(serde_json::from_str(&profile_json)?)
+        let profile: VersionProfile = serde_json::from_str(&profile_json)?;
+        anyhow::ensure!(profile.id == version, "Unexpected version ID");
+        let receipt = profile_path.with_extension("json.perch-sha1");
+        if local_cache::small(&receipt).await.as_deref() != Some(entry.sha1.as_str()) {
+            let _ = local_cache::replace(&receipt, entry.sha1.as_bytes()).await;
+        }
+        Ok(profile)
     }
 
     async fn fabric_metadata(
@@ -556,19 +677,27 @@ impl GameLauncher {
         loader_version: &Option<String>,
     ) -> Result<VersionProfile> {
         // Get latest Fabric loader version if not specified
+        let choice = data_dir
+            .join("versions")
+            .join(mc_version)
+            .join("perch-stable-loader.txt");
         let loader_ver = if let Some(v) = loader_version {
             v.clone()
         } else {
-            let loaders: Vec<FabricLoaderVersion> = http
+            match http
                 .get(format!("{}/{}", FABRIC_LOADER_META, mc_version))
                 .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
-            stable_loader(&loaders)
-                .ok_or_else(|| anyhow!("No stable Fabric loader for {}", mc_version))?
-                .to_owned()
+                .await
+            {
+                Ok(response) => {
+                    let loaders: Vec<FabricLoaderVersion> =
+                        response.error_for_status()?.json().await?;
+                    stable_loader(&loaders)
+                        .ok_or_else(|| anyhow!("No stable Fabric loader for {}", mc_version))?
+                        .to_owned()
+                }
+                Err(error) => local_cache::small(&choice).await.ok_or(error)?,
+            }
         };
 
         validate_path_component(&loader_ver, "Fabric loader version")?;
@@ -588,6 +717,11 @@ impl GameLauncher {
         {
             if let Ok(bytes) = tokio::fs::read(&profile_path).await {
                 if let Ok(profile) = parse_fabric(&bytes, mc_version) {
+                    if loader_version.is_none()
+                        && local_cache::small(&choice).await.as_deref() != Some(&loader_ver)
+                    {
+                        let _ = local_cache::replace(&choice, loader_ver.as_bytes()).await;
+                    }
                     return Ok(profile);
                 }
             }
@@ -609,7 +743,10 @@ impl GameLauncher {
         if let Some(parent) = profile_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        tokio::fs::write(&profile_path, &bytes).await?;
+        local_cache::replace(&profile_path, &bytes).await?;
+        if loader_version.is_none() {
+            let _ = local_cache::replace(&choice, loader_ver.as_bytes()).await;
+        }
         Ok(profile)
     }
 
@@ -628,9 +765,7 @@ impl GameLauncher {
             // Merge vanilla libraries into fabric
             fabric.libraries.extend(vanilla.libraries);
             // Use vanilla downloads for client jar
-            if fabric.downloads.is_none() {
-                fabric.downloads = vanilla.downloads;
-            }
+            fabric.downloads = vanilla.downloads;
             fabric.java_version = vanilla.java_version.or(fabric.java_version);
             if fabric.assets.is_empty() {
                 fabric.assets = vanilla.assets;
@@ -697,7 +832,15 @@ impl GameLauncher {
         }
 
         let requests = downloads.into_iter().map(|(path, url, hash)| async move {
-            download_file_with_hash(http, &url, &path, hash.as_deref()).await
+            assets::validate_https_url(&url)?;
+            if hash.is_none() && local_cache::matches(&path, &url).await {
+                return Ok(());
+            }
+            download_file_with_hash(http, &url, &path, hash.as_deref()).await?;
+            if hash.is_none() {
+                local_cache::remember(&path, &url).await;
+            }
+            Ok(())
         });
         assets::run_downloads(requests, 8, |_| {}).await?;
         Ok(classpath)
@@ -749,18 +892,19 @@ impl GameLauncher {
         versions_dir: &Path,
         profile: &VersionProfile,
     ) -> Result<PathBuf> {
-        validate_path_component(&profile.id, "Version profile ID")?;
-        let jar_path = versions_dir
-            .join(&profile.id)
-            .join(format!("{}.jar", profile.id));
-
-        if let Some(downloads) = &profile.downloads {
-            if let Some(client) = downloads.get("client") {
-                download_file_with_hash(http, &client.url, &jar_path, client.sha1.as_deref())
-                    .await?;
-            }
-        }
-
+        let base = profile.inherits_from.as_ref().unwrap_or(&profile.id);
+        validate_path_component(base, "Minecraft version")?;
+        let jar_path = versions_dir.join(base).join(format!("{base}.jar"));
+        let client = profile
+            .downloads
+            .as_ref()
+            .and_then(|downloads| downloads.get("client"))
+            .ok_or_else(|| anyhow!("Minecraft client metadata is incomplete"))?;
+        let sha = client
+            .sha1
+            .as_deref()
+            .ok_or_else(|| anyhow!("Missing client hash"))?;
+        download_file_with_hash(http, &client.url, &jar_path, Some(sha)).await?;
         Ok(jar_path)
     }
 
@@ -791,8 +935,7 @@ impl GameLauncher {
 
         let blossom_jar = app.path().resource_dir()?.join("resources").join(resource);
         if Self::blossom_jar_valid(&blossom_jar) {
-            let dest = mods_dir.join("blossom-client-mod.jar");
-            install_jar(&blossom_jar, &dest).await?;
+            sync_builtin(game_dir, Some(&blossom_jar)).await?;
         } else {
             bail!("Perch mod JAR is missing or invalid. Reinstall Perch Client.");
         }
@@ -902,9 +1045,23 @@ impl GameLauncher {
         }
 
         // Newer JDKs can break older loaders and JVM flags.
+        static FOUND: std::sync::LazyLock<std::sync::Mutex<HashMap<u8, String>>> =
+            std::sync::LazyLock::new(Default::default);
+        let previous = FOUND
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&required_version).cloned());
+        if let Some(path) = previous {
+            if java_major_for_path(&path).await == Some(required_version) {
+                return Ok(path);
+            }
+        }
         let installs = java::scan_java(Some(required_version)).await;
         for install in &installs {
             if java_major(&install.version) == Some(required_version) {
+                if let Ok(mut cache) = FOUND.lock() {
+                    cache.insert(required_version, install.path.clone());
+                }
                 return Ok(install.path.clone());
             }
         }
@@ -978,7 +1135,7 @@ async fn cached_manifest(required: Option<&str>) -> Result<VersionManifest, Stri
 
 async fn fetch_manifest() -> Result<VersionManifest, String> {
     let http = Client::builder()
-        .user_agent("PerchClient/1.0")
+        .user_agent("PerchClient/1.1.0")
         .connect_timeout(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
@@ -1027,7 +1184,14 @@ pub async fn cmd_get_instances(app: AppHandle) -> Result<Vec<Instance>, String> 
 }
 
 #[tauri::command]
-pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(), String> {
+pub async fn cmd_create_instance(
+    app: AppHandle,
+    mut instance: Instance,
+    custom_root: Option<String>,
+    copy_from: Option<String>,
+    backup_name: Option<String>,
+    import_key: Option<String>,
+) -> Result<(), String> {
     crate::config::validate_instance(&instance).map_err(|error| error.to_string())?;
     let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
@@ -1041,24 +1205,134 @@ pub async fn cmd_create_instance(app: AppHandle, instance: Instance) -> Result<(
     {
         return Err("An instance with this ID already exists".to_string());
     }
+    if config.archived.iter().any(|p| p.id == instance.id) {
+        return Err("Profile ID is archived".into());
+    }
+    let id = instance.id.clone();
+    if instance.game_dir.is_some() {
+        return Err("Select a parent folder for a new custom profile".into());
+    }
+    let mut custom = None;
+    if let Some(base) = custom_root {
+        validate_instance_id(&id).map_err(|e| e.to_string())?;
+        let root = PathBuf::from(base);
+        if !root.is_absolute()
+            || !tools::directory(&root)
+            || copy_from.is_some()
+            || import_key.is_some()
+        {
+            return Err("Choose an existing ordinary directory for a fresh profile".into());
+        }
+        let folder = root.join(format!("Perch-{id}"));
+        instance.game_dir = Some(folder.to_str().ok_or("Unsupported folder name")?.to_owned());
+        custom = Some(folder);
+    }
+    if import_key.is_some()
+        && (copy_from.is_some() || backup_name.is_some() || instance.game_dir.is_some())
+    {
+        return Err("Select one source and a managed destination".into());
+    }
+    if let Some(ref src) = copy_from {
+        if instance.game_dir.is_some()
+            || !config
+                .instances
+                .iter()
+                .any(|i| i.id == *src && i.game_dir.is_none())
+        {
+            return Err("Expected managed source and destination".into());
+        }
+        validate_instance_id(src).map_err(|e| e.to_string())?;
+    }
     config.instances.push(instance);
-    crate::config::save_config(&app, &config)
+    crate::config::validate_instances(&config.instances).map_err(|error| error.to_string())?;
+    let _session = if copy_from.is_some() || import_key.is_some() {
+        Some(
+            SESSION
+                .try_lock()
+                .map_err(|_| "Close Minecraft before copying worlds")?,
+        )
+    } else {
+        None
+    };
+    let mut created = None;
+    if copy_from.is_some() || import_key.is_some() {
+        let roots = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("instances");
+        let dest = roots.join(id);
+        let target = dest.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(key) = import_key {
+                discovery::import(&key, &roots, &target)
+            } else {
+                tools::copy_profile(
+                    &roots,
+                    copy_from.as_deref().ok_or_else(|| anyhow!("No source"))?,
+                    &target,
+                    backup_name.as_deref(),
+                )
+            }
+        })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        created = Some(dest);
+    }
+    if let Some(path) = custom.as_ref() {
+        tokio::fs::create_dir(path)
+            .await
+            .map_err(|e| format!("Cannot create game folder: {e}"))?;
+    }
+    if let Err(e) = crate::config::save_config(&app, &config).await {
+        if let Some(path) = custom {
+            let _ = tokio::fs::remove_dir(path).await;
+        }
+        if let Some(dest) = created {
+            if tokio::fs::remove_dir_all(dest).await.is_err() {
+                return Err(format!("Save failed and duplicate cleanup failed: {e}"));
+            }
+        }
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn cmd_delete_instance(app: AppHandle, id: String) -> Result<(), String> {
+    archive_change(app, id, false, None).await
+}
+
+#[tauri::command]
+pub async fn cmd_restore_instance(
+    app: AppHandle,
+    id: String,
+    swap_id: Option<String>,
+) -> Result<(), String> {
+    archive_change(app, id, true, swap_id).await
+}
+
+async fn archive_change(
+    app: AppHandle,
+    id: String,
+    restore: bool,
+    swap_id: Option<String>,
+) -> Result<(), String> {
+    let _session = SESSION
+        .try_lock()
+        .map_err(|_| "Close Minecraft before moving profiles".to_string())?;
     uuid::Uuid::parse_str(&id).map_err(|_| "Invalid instance ID".to_string())?;
     let _guard = crate::config::acquire_config_lock().await;
     let mut config = crate::config::load_config(&app)
         .await
         .map_err(|e| e.to_string())?;
-    let original_len = config.instances.len();
-    config.instances.retain(|instance| instance.id != id);
-    if config.instances.len() == original_len {
-        return Err("Instance not found".to_string());
+    if let Some(active) = swap_id {
+        crate::config::swap_profiles(&mut config, &active, &id)
+    } else {
+        crate::config::move_profile(&mut config, &id, restore)
     }
+    .map_err(|e| e.to_string())?;
     crate::config::save_config(&app, &config)
         .await
         .map_err(|e| e.to_string())
@@ -1082,12 +1356,63 @@ pub async fn cmd_update_instance(
     if *existing != expected {
         return Err("Profile changed during save. Reopen it and try again.".into());
     }
+    if existing.game_dir != instance.game_dir {
+        return Err("Create a new profile to change the game directory".into());
+    }
+    let version_change = existing.version != instance.version
+        || existing.loader != instance.loader
+        || existing.loader_version != instance.loader_version;
+    let replacing_mods = existing.game_dir.is_none()
+        && existing
+            .custom_mods
+            .iter()
+            .any(|old| !instance.custom_mods.contains(old))
+        && instance
+            .custom_mods
+            .iter()
+            .any(|new| !existing.custom_mods.contains(new));
+    if version_change || replacing_mods {
+        let _session = SESSION
+            .try_lock()
+            .map_err(|_| "Close Minecraft before switching versions".to_string())?;
+        if existing.game_dir.is_some() {
+            return Err(
+                "Use a new profile for a different version with a custom game folder.".into(),
+            );
+        }
+        let root = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("instances")
+            .join(&existing.id);
+        tokio::task::spawn_blocking(move || tools::backup(&root))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("World backup failed. Profile unchanged. {e}"))?;
+    }
     *existing = instance;
     crate::config::save_config(&app, &config)
         .await
         .map_err(|e| e.to_string())
 }
 
+fn automatic_heap(total: u64, mods: usize) -> u32 {
+    let desired = match mods {
+        0..=9 => 3072,
+        10..=39 => 4096,
+        40..=99 => 6144,
+        _ => 8192,
+    };
+    desired.min((total / 512 * 256).clamp(512, 8192) as u32)
+}
+#[test]
+fn heap_respects_machine_and_enabled_mods() {
+    assert_eq!(automatic_heap(4096, 200), 2048);
+    assert_eq!(automatic_heap(16384, 3), 3072);
+    assert_eq!(automatic_heap(16384, 40), 6144);
+    assert_eq!(automatic_heap(65536, 500), 8192);
+}
 fn validate_instance_id(value: &str) -> Result<()> {
     uuid::Uuid::parse_str(value)
         .map(|_| ())

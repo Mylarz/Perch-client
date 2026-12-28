@@ -1,4 +1,5 @@
 import { preferences } from '../preferences';
+export const recentNotices:string[]=[];
 let toastContainer: HTMLElement | null = null;
 
 function getContainer() {
@@ -13,6 +14,8 @@ function getContainer() {
 export function showToast(message: string, type: 'success' | 'error' | 'info' = 'info', duration = Number(preferences.duration)) {
   if (type !== 'error' && preferences[type] === 'false') return;
   if (type === 'error') duration = Math.max(duration, 4000);
+  recentNotices.unshift(new Date().toLocaleTimeString()+' · '+message.slice(0,240));
+  if(recentNotices.length>25)recentNotices.pop();
   const container = getContainer();
   const toast = document.createElement('div');
   toast.setAttribute('role', type === 'error' ? 'alert' : 'status');

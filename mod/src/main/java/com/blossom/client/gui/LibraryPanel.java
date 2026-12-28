@@ -40,8 +40,10 @@ final class LibraryPanel extends PerchPanel {
             tile(150,73,146, () -> "Load / import",null,false,Navigation::load);
             tile(0,100,146, () -> "Set start",null,false, () -> Navigation.gate(true));
             tile(150,100,146, () -> "Set finish",null,false, () -> Navigation.gate(false));
+            tile(0,180,296, Navigation::groupLabel,null,false,Navigation::group);
             tile(0,132,296, Navigation::status,null,false, () -> {});
-            tile(0,158,296, () -> "Names and imports in perch-waypoints.properties",null,false, () -> {});
+            tile(0,158,146, () -> "Name from clipboard",null,false,Navigation::rename);
+            tile(150,158,146, () -> "Nearest point",null,false,Navigation::nearest);
         } else if (group == 10) {
             for (int i = 0; i < 3; i++) {
                 int id = i;

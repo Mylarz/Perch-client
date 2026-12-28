@@ -1,0 +1,42 @@
+PERCH CLIENT 1.1.0  |  WINDOWS x64  |  LOCAL RELEASE CANDIDATE
+
+This folder contains the source for one complete build. No previous beta,
+Git checkout, GitHub token, public website or Actions minutes are required.
+Keep any old source folder and game backups separate from this folder.
+
+1. Extract the entire ZIP into a short, writable folder such as C:\Perch110.
+   Run from the extracted folder containing Build-Perch.cmd and package.json.
+2. Optional on Windows x64, open Setup-Build-Tools.cmd once. Review its
+   WinGet prompt and results. Restart Windows if requested. Existing Node
+   versions are left alone. Check these tools before building.
+   - Node.js 24 x64 with npm. Select version 24 at https://nodejs.org/en/download
+   - JDK 25 x64 from https://adoptium.net/temurin/releases/?version=25
+     Select JDK, enable JAVA_HOME and add the JDK bin folder to PATH.
+   - Microsoft C++ Build Tools, Desktop development with C++, x64 MSVC,
+     Windows SDK and Microsoft Edge WebView2 Runtime.
+     https://v2.tauri.app/start/prerequisites/
+   - Rust stable x64 MSVC from https://rustup.rs/
+   - Standard Windows curl, tar and .NET Framework 4.x desktop tools.
+3. Double-click Build-Perch.cmd. Leave the console open. An internet connection
+   is needed for dependencies. The helper fetches Gradle 9.5.1 to a local
+   build cache and checks its SHA-256 before extraction. It runs npm ci,
+   tests, frontend compilation, 13 Fabric builds, Tauri and custom setup.
+   A PowerShell alternative in this folder is .\Build-Perch.cmd
+4. Open releases, then the newest candidate-* folder.
+   Perch-Setup-1.1.0-rc.1-x64.exe is the custom installer.
+   The adjacent .sha256 file holds its expected checksum.
+   Perch-unpacked contains the app for a direct launch without installation.
+   Keep the unpacked resources together with the executable. Perch uses your
+   Windows profile for settings and saves. The unpacked folder is not a
+   portable copy of your accounts, worlds or downloaded Minecraft data.
+5. The script does not publish or install anything for you. The resulting
+   setup is unsigned unless you provide a Windows code signing certificate.
+   Run the local installer on a test account before sharing. Close any running
+   Perch and game windows first. Follow TEST-CHECKLIST.md.
+
+If the script stops, read the first error. Reopen the terminal after changing
+PATH. Check node -v, javac -version, cargo -V and rustc -vV. If JAVA_HOME is
+wrong, set it to the JDK folder containing bin, not to the bin folder.
+When reporting a build error, remove Windows usernames, local paths and tokens.
+Do not post raw logs. No password, private key or Microsoft client secret is
+needed for a normal local build.

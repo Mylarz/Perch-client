@@ -1914,3 +1914,33 @@ main.tab-change,.page.active.tab-change{animation:tabContent 205ms cubic-bezier(
   animation-play-state: paused !important;
   transition-duration: 0s !important;
 }
+.modal.profile-tools{width:min(740px,94vw);max-height:88vh;overflow:auto;overflow-wrap:anywhere}
+.profile-tools h2{font-size:21px}
+.profile-tools p,.profile-tools details{font-size:13px;line-height:1.55;margin:10px 0;color:var(--text-secondary)}
+.profile-tools summary{cursor:pointer;font-weight:600}
+.profile-tools .btn{font-size:12px;padding:8px 12px}
+.tool-buttons,.tool-gallery{display:flex;flex-wrap:wrap;gap:8px}
+.tool-gallery img{width:100%;max-width:320px;height:auto}
+
+#page-instances .profile-filter{display:flex;align-items:center;gap:12px;margin:12px 0}
+#page-instances .profile-filter input{max-width:380px}
+#page-instances details{margin:12px 0;overflow-wrap:anywhere}
+#page-instances summary,#native-settings summary{cursor:pointer;padding:7px 0}
+#page-instances details select{width:46%;margin:6px 2% 8px 0}
+#page-instances details table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px}
+#page-instances details td{padding:9px;vertical-align:top}
+#page-instances details .diff{background:rgba(127,147,198,.15)}
+#native-settings details p{line-height:1.55;margin-top:12px;overflow-wrap:anywhere}
+
+#publisher .command-open{pointer-events:auto;color:inherit;margin-right:10px;background:transparent;border:1px solid currentColor;border-radius:4px;padding:1px 5px;cursor:pointer}
+dialog.perch-commands{margin:auto;padding:20px;border:1px solid #49515d;border-radius:16px;background:#1a1d24;color:#edf1fb;max-height:80vh;width:min(480px,92vw);overflow:auto}
+.perch-commands::backdrop{background:#070910a8}
+.perch-commands button:not([hidden]),.perch-commands summary{display:block;background:transparent;color:inherit;border:0;text-align:left;width:100%;padding:11px;cursor:pointer;border-radius:8px}
+.perch-commands button:hover,.perch-commands button:focus-visible{background:#393f53}
+.perch-commands p{font-size:13px;padding:6px;overflow-wrap:anywhere;user-select:text}
+.recovery-action {display:block;margin:8px auto 0;background:none;color:#dbd4f5;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.recovery-action[hidden]{display:none}
+.shot-editor canvas{max-width:100%;max-height:46vh;display:block;margin:0 auto 15px}
+.shot-editor select{background:#242534;color:#fff;padding:6px;border-radius:6px}
+.shot-editor input{vertical-align:middle;max-width:30%}
+#publisher .command-open[aria-pressed=true]{color:#ffdc81}

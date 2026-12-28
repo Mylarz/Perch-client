@@ -92,7 +92,7 @@ public final class HudEditorScreen extends Screen {
                     y + HudLayout.HEIGHT[i] / 2, HudLayout.WIDTH[i] - 14, HudLayout.accent(i));
             } finally { HudLayout.end(g); }
             if (HudLayout.locked(i)) StudioPaint.dot(g, x + 3, y + h / 2 - 2, 4, 0xFFFFCF85);
-            else if (selected == i && studio.count() == 1)
+            else if (selected == i)
                 StudioPaint.dot(g, x + w - 6, y + h - 6, 6, HudLayout.accent(i));
         }
         g.pose().popMatrix();
@@ -104,9 +104,10 @@ public final class HudEditorScreen extends Screen {
         StudioPaint.box(g, x - 5, y - 18, STEP * 5 + 7, 42, 0x995B596F, true);
         StudioPaint.text(g, font, "PERCH", x + 22, y - 9, 36, HudLayout.ink());
         String subject = studio.count() > 1 ? studio.count() + " selected" : HudLayout.LABEL[selected];
+        if(inspect)subject=com.blossom.client.modules.Performance.cost(selected);
         StudioPaint.text(g, font, subject, x + 101, y - 9, 98, 0xFFF3F3FA);
         StudioPaint.text(g, font, HudLayout.percent(selected) + "%", x + 172, y - 9, 36, HudLayout.ink());
-        StudioPaint.text(g, font, studio.fixed() ? "Locked   H hide" : "RMB multi   H hide",
+        StudioPaint.text(g, font, inspect ? "Layer "+HudLayout.option(9,selected)+"  Rate "+HudLayout.option(10,selected) : studio.fixed() ? "Locked   H hide" : "RMB multi   I info",
             x + 243, y - 9, 93, 0xFFB8B8C6);
         for (int i = 0; i < ACTIONS.length; i++) {
             int px = x + i * STEP;
@@ -167,7 +168,7 @@ public final class HudEditorScreen extends Screen {
                 if (studio.fixed()) return true;
                 studio.start();
                 studio.capture(viewWidth(), viewHeight());
-                resizing = studio.count() == 1 && dx >= HudLayout.width(i) - 5 && dy >= HudLayout.height(i) - 5;
+                resizing = dx >= HudLayout.width(i) - 5 && dy >= HudLayout.height(i) - 5;
                 offsetX = resizing ? dx - HudLayout.width(i) : dx;
                 offsetY = dy;
                 moving = true;
@@ -205,6 +206,7 @@ public final class HudEditorScreen extends Screen {
         return true;
     }
 
+    private boolean inspect;
     @Override public boolean keyPressed(KeyEvent event) {
         if (moving) {
             if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
@@ -216,6 +218,19 @@ public final class HudEditorScreen extends Screen {
         HudLayout.prepare(viewWidth(), viewHeight());
         int x = HudLayout.left(selected, viewWidth()), y = HudLayout.top(selected, viewHeight());
         switch (event.key()) {
+            case GLFW.GLFW_KEY_I -> {inspect=!inspect;return true;}
+            case GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_V -> {
+                studio.distribute(event.key()==GLFW.GLFW_KEY_X,viewWidth(),viewHeight());feedback();return true;
+            }
+            case GLFW.GLFW_KEY_L, GLFW.GLFW_KEY_T -> {
+                if(studio.fixed())return true;
+                boolean layer=event.key()==GLFW.GLFW_KEY_L;
+                int field=layer?9:10;
+                studio.start();
+                for(int i=5;i<HudLayout.COUNT;i++)if(studio.chosen[i] && (layer || (i<=16 && i!=7)))
+                    HudLayout.change(field,i,HudLayout.option(field,i)+1);
+                studio.commit();inspect=true;feedback();return true;
+            }
             case GLFW.GLFW_KEY_H -> { hidden = !hidden; return true; }
             case GLFW.GLFW_KEY_G -> { cycle(4); return true; }
             case GLFW.GLFW_KEY_S -> { cycle(2); return true; }

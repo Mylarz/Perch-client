@@ -5,13 +5,13 @@ import com.blossom.client.HudLayout;
 import java.util.function.Supplier;
 
 final class StudioPanel extends PerchPanel {
-    private static final String[] ACCENT = {"Theme", "White", "Lilac", "Mint", "Gold"};
-    private static final String[] PANEL = {"Theme", "Off", "25%", "50%", "75%", "100%"};
+    private static final String[] ACCENT = {"Theme", "White", "Lilac", "Mint", "Gold", "Sky blue", "Yellow", "Orange"};
+    private static final String[] PANEL = {"Theme", "Off", "25%", "50%", "75%", "100%", "Gradient"};
     private static final String[] SHADOW = {"Auto", "On", "Off"};
-    private static final int[] COPY = {0, 1, 2, 6, 7};
+    private static final int[] COPY = {0, 1, 2, 6, 7, 8};
     private final HudEditorScreen editor;
     private final Studio studio;
-    private boolean layouts;
+    private boolean layouts,sharing;
     private String status = "RMB to multi-select";
     private int confirm;
 
@@ -72,7 +72,19 @@ final class StudioPanel extends PerchPanel {
         tile(0, 20, 146, () -> HudLayout.LABEL[id()] + (studio.count() > 1 ? " +" + (studio.count()-1) : ""),
             null, !layouts, () -> { layouts = false; status = "RMB to multi-select"; confirm = 0; init(); });
         tile(150, 20, 146, () -> "Layouts", null, layouts, () -> { layouts = true; init(); });
-        if (layouts) {
+        if (layouts && sharing) {
+            option(0,()->"Copy layout code",()->{
+                try{minecraft.keyboardHandler.setClipboard(HudLayout.code());status="Code copied";}
+                catch(Exception e){status="Could not copy layout";}
+            });
+            option(1,()->"Load code",()->{
+                studio.start();
+                try{status=HudLayout.pasteCode(minecraft.keyboardHandler.getClipboard())?"Loaded. Z to undo":"Invalid layout code";}
+                catch(Exception e){status="Could not load layout";}
+                finally{studio.commit();}
+            });
+            option(2,()->"Back to layouts",()->{sharing=false;init();});
+        } else if (layouts) {
             option(0, () -> "Survival", () -> preset(5, 6, 12, 23, 39, 41, 44));
             option(1, () -> "PvP", () -> preset(12, 17, 23, 28, 29, 30, 44));
             option(2, () -> "Building", () -> preset(5, 6, 11, 13, 14, 39, 40, 42));
@@ -82,8 +94,15 @@ final class StudioPanel extends PerchPanel {
             option(6, () -> "Slot " + studio.slot + " / 3", () -> { studio.slot = studio.slot % 3 + 1; confirm = 0; status = "Slot " + studio.slot; });
             option(7, () -> "Load slot", () -> files(false));
             option(8, () -> "Save slot", () -> files(true));
-            option(9, () -> "Find widgets", () -> GameGui.open(minecraft, new WidgetFinder(editor)));
-            tile(0, 141, 296, () -> "Presets change unlocked extras only", null, false, () -> {});
+            option(9, () -> "Share layout", () -> {sharing=true;init();});
+            option(10, () -> HudLayout.scoped() ? "Unlink server" : "Link this server", () -> {
+                if (HudLayout.scoped() && confirm!=100) { confirm=100; status="Click again to remove server overrides"; return; }
+                status=HudLayout.toggleServer();
+                confirm=0;
+            });
+            option(11, () -> "Target / "+HudLayout.choice(17), () -> edit(()->HudLayout.cycle(17)));
+            option(12, () -> "Alerts / "+HudLayout.choice(16), () -> edit(()->HudLayout.cycle(16)));
+            option(13, () -> "Opacity / "+HudLayout.opacity(id())+"%", () -> step(8));
         } else {
             option(0, () -> "Smaller   " + HudLayout.percent(id()) + "%", () -> scale(-10));
             option(1, () -> "Larger   " + HudLayout.percent(id()) + "%", () -> scale(10));

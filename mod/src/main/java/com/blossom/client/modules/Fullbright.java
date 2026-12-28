@@ -1,20 +1,22 @@
 package com.blossom.client.modules;
 
-/**
- * Fullbright — Forces the game gamma to 16.0 (maximum) so all areas
- * are fully lit regardless of light level.
- *
- * Implemented via mixin into GameRenderer.getViewDistance() and
- * GameOptions.getGamma(). This class holds the enabled state only.
- *
- * The actual gamma override is in GameRendererMixin.
- */
+/** Temporary maximum supported brightness in a private world. */
 public class Fullbright {
-
     private boolean enabled;
+    private Double previous;
 
-    /** The gamma value used when fullbright is on (16.0 = blindingly full) */
-    public static final double FULLBRIGHT_GAMMA = 16.0;
+    public void apply(net.minecraft.client.Minecraft mc, boolean playing) {
+        var gamma=mc.options.gamma();
+        if (enabled && playing && !com.blossom.client.HudLayout.multiplayer()) {
+            if (previous==null) {
+                previous=gamma.get();
+                gamma.set(1.0);
+            }
+        } else if (previous!=null) {
+            if (gamma.get()==1.0) gamma.set(previous);
+            previous=null;
+        }
+    }
 
     public Fullbright(boolean enabled) {
         this.enabled = enabled;

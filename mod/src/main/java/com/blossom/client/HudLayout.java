@@ -87,17 +87,19 @@ public final class HudLayout {
         for (int n : new int[]{99,100}) WIDTH[HudCatalog.slot(n)] = HEIGHT[HudCatalog.slot(n)] = 80;
         for (int n : new int[]{17, 69, 70, 79}) HEIGHT[HudCatalog.slot(n)] = 34;
     }
-    private static final int[] INK = {0xFFF9F9F9, 0xFFC4BAFF, 0xFF91F4CC, 0xFFFFCF85};
+    private static final int[] INK = {0xFFF9F9F9, 0xFFC4BAFF, 0xFF91F4CC, 0xFFFFCF85, 0xFF56B4E9, 0xFFF0E442, 0xFFE69F00};
     private static final int[] BG = {0xED15151C, 0x8915151C, 0};
     private static final float[] SCALE = {1, .75f, 1.25f, 1.5f};
     private static final String[][] CHOICES = {
-        {"White", "Lilac", "Mint", "Gold"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
+        {"White", "Lilac", "Mint", "Gold", "Sky blue", "Yellow", "Orange"}, {"Dark", "Glass", "Off"}, {"100%", "75%", "125%", "150%"},
         {"Vanilla", "Dot", "Cross", "Ring"}, {"Off", "4 px", "8 px"}, {"On", "Off"}, {"On", "Off"},
         {"On", "Small", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"}, {"On", "Off"},
-        {"On", "Off"}, {"Normal", "Eco"}, {"Show", "Hide"}, {"Game", "Inter"}
+        {"On", "Off"}, {"Normal", "Eco"}, {"Show", "Hide"}, {"Game", "Inter", "Game bold"},
+        {"All","Events first","Critical only","No media"},
+        {"Launcher","Off","60","90","120","144","165","240"}
     };
     private static final String[] STYLE = {"color", "background", "scale", "crosshair", "grid", "mouse", "space",
-        "scoreboard", "boss", "effects", "titles", "heldTip", "motion", "refresh", "menus", "typeface"};
+        "scoreboard", "boss", "effects", "titles", "heldTip", "motion", "refresh", "menus", "typeface", "alerts", "frameTarget"};
     private static final int[] style = new int[STYLE.length];
     private static int revision;
     public static int revision() { return revision; }
@@ -115,6 +117,7 @@ public final class HudLayout {
     public static boolean heldTip() { return style[11] == 0; }
     public static boolean motion() { return style[12] == 0; }
     public static boolean eco() { return style[13] == 1; }
+    public static boolean bold() { return style[15] == 2; }
     public static boolean inter() { return style[15] == 1; }
     public static boolean hideInMenus() { return style[14] == 1; }
     public static int grid() { return style[4] * 4; }
@@ -125,19 +128,35 @@ public final class HudLayout {
     public static String choice(int i) { return CHOICES[i][style[i]]; }
     public static void cycle(int i) { style[i] = (style[i] + 1) % CHOICES[i].length; revision++; }
     static void sourcesChanged() { revision++; }
-    public static boolean enabled(int i) { return visible[i] && HudSources.available(i); }
+    private static boolean multiplayer=true;
+    public static boolean multiplayer() { return multiplayer; }
+    public static boolean enabled(int i) {
+        return visible[i] && (!multiplayer || !HudCatalog.restricted(i)) && HudSources.available(i);
+    }
     public static void toggle(int i) {
         visible[i] = !visible[i];
         revision++;
     }
     public static boolean editable(int i) { return i < EXTRA || enabled(i); }
 
+    private static Path previous(Path path){return path.resolveSibling(path.getFileName()+".previous");}
+    private static Properties checked(Path path) throws IOException {
+        if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||Files.size(path)>131072)throw new IOException("Layout size or path");
+        Properties data=new Properties();
+        try(var in=Files.newInputStream(path)){data.load(in);}
+        if(data.isEmpty())throw new IOException("Empty layout");
+        return data;
+    }
+    private static Properties recover(Path path) throws IOException {
+        try{return checked(path);}
+        catch(IOException|IllegalArgumentException ex){return checked(previous(path));}
+    }
     public static void load(BlossomConfig config) {
         saved = null;
         Properties p = new Properties();
-        if (Files.exists(Storage.FILE)) {
-            try (var input = Files.newInputStream(Storage.FILE)) {
-                p.load(input);
+        if (Files.exists(Storage.FILE) || Files.exists(previous(Storage.FILE))) {
+            try {
+                p=recover(Storage.FILE);
             } catch (IOException | IllegalArgumentException e) {
                 BlossomClient.LOGGER.warn("Could not load HUD layout", e);
                 p.clear();
@@ -240,14 +259,73 @@ public final class HudLayout {
         }
     }
 
+    private static Path serverLayout;
+    private static String lastServer;
+    private static Properties global;
+    private static final int[] TARGETS={-1,0,60,90,120,144,165,240};
+    public static boolean scoped() { return serverLayout!=null; }
+    public static int frameTarget() {return TARGETS[style[17]];}
+    public static int alerts() {return style[16];}
+    private static Path serverPath(String address) {
+        String key=java.util.UUID.nameUUIDFromBytes(address.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return Storage.FILE.resolveSibling("perch-server-"+key+".properties");
+    }
+    public static void connection(net.minecraft.client.Minecraft client) {
+        var integrated=client.getSingleplayerServer();
+        boolean restrict=integrated==null || integrated.isPublished();
+        if (restrict!=multiplayer) { multiplayer=restrict; revision++; }
+        var entry=client.getCurrentServer();
+        String address=client.level==null || entry==null ? null : entry.ip;
+        if (java.util.Objects.equals(address,lastServer)) return;
+        if (global!=null) {
+            restore(global);
+            global=null;
+            serverLayout=null;
+            saved=null;
+        }
+        lastServer=address;
+        if (address==null) return;
+        Path file=serverPath(address);
+        try {
+            if(!Files.exists(file) && !Files.exists(previous(file))) return;
+            Properties data=recover(file);
+            if (!data.containsKey("style.scale")) return;
+            global=snapshot();
+            serverLayout=file;
+            restore(data);
+            saved=null;
+        } catch (IOException|IllegalArgumentException ex) {
+            BlossomClient.LOGGER.warn("Could not load server HUD settings");
+        }
+    }
+
+    public static String toggleServer() {
+        if (lastServer==null) return "Join a server first";
+        if (scoped()) {
+            try {Files.deleteIfExists(previous(serverLayout));Files.deleteIfExists(serverLayout);}
+            catch(IOException e){return "Could not unlink layout";}
+            restore(global);
+            serverLayout=null;
+            global=null;
+            saved=null;
+            return "Global settings restored";
+        }
+        Path path=serverPath(lastServer);
+        if (!write(path)) return "Could not save server HUD";
+        global=snapshot();
+        serverLayout=path;
+        saved=null;
+        return "Server HUD linked";
+    }
+
     private static EditState saved;
     private static int savedCore;
     public static void save() {
         BlossomConfig c = BlossomClient.config;
         int core = (c.fpsTpsDisplay ? 1 : 0) | (c.cpsCounter ? 2 : 0) | (c.comboCounter ? 4 : 0)
             | (c.reachDisplay ? 8 : 0) | (c.keystrokesHud ? 16 : 0);
-        if (saved != null && savedCore == core && saved.matches() && Files.isRegularFile(Storage.FILE)) return;
-        if (!write(Storage.FILE)) return;
+        if (saved != null && savedCore == core && saved.matches() && Files.isRegularFile(scoped()?serverLayout:Storage.FILE)) return;
+        if (!write(scoped()?serverLayout:Storage.FILE)) return;
         if (saved == null) saved = new EditState();
         saved.capture();
         savedCore = core;
@@ -263,6 +341,16 @@ public final class HudLayout {
             if (!Files.isRegularFile(path) || Files.size(path) > 131072) return false;
             Properties p = new Properties();
             try (var input = Files.newInputStream(path)) { p.load(input); }
+            return shared(p);
+        } catch (IOException | IllegalArgumentException e) { return false; }
+    }
+    public static String code() throws IOException {return LayoutCode.encode(snapshot());}
+    public static boolean pasteCode(String code){
+        try{return shared(LayoutCode.decode(code));}
+        catch(IOException|IllegalArgumentException ex){return false;}
+    }
+    private static boolean shared(Properties p){
+        try {
             if (!p.containsKey("fps.x") || !p.containsKey("style.scale")) return false;
             // Keep local privacy and accessibility choices when sharing layouts.
             // Layout imports must not turn on identity, server, or external data displays.
@@ -274,9 +362,11 @@ public final class HudLayout {
                     }) p.setProperty(KEYS[i], Boolean.toString(visible[i]));
             p.setProperty("music", Boolean.toString(visible[MUSIC]));
             p.setProperty("style.motion", Integer.toString(style[12]));
+            p.setProperty("style.frameTarget", Integer.toString(style[17]));
+            p.setProperty("style.alerts", Integer.toString(style[16]));
             restore(p);
             return true;
-        } catch (IOException | IllegalArgumentException e) { return false; }
+        } catch (IllegalArgumentException e) { return false; }
     }
 
     private static boolean write(Path path) {
@@ -286,6 +376,12 @@ public final class HudLayout {
             Path tmp = Files.createTempFile(Storage.FILE.getParent(), "perch-hud-", ".tmp");
             try {
                 try (var output = Files.newOutputStream(tmp)) { p.store(output, "Perch HUD"); }
+                if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
+                    try{
+                        Properties old=checked(path);
+                        if(old.containsKey("style.scale"))Files.copy(path,previous(path),StandardCopyOption.REPLACE_EXISTING);
+                    }catch(IllegalArgumentException|IOException ignored){/* Keep last usable recovery file. */}
+                }
                 try { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
                 catch (AtomicMoveNotSupportedException e) { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING); }
             } finally { Files.deleteIfExists(tmp); }
@@ -297,20 +393,31 @@ public final class HudLayout {
     }
 
 
-    private static final String[] fields = {"size", "accent", "panel", "lock", "group", "favorite", "shadow", "rgb"};
-    private static final int[] limits = {10, 4, 5, 1, COUNT, 1, 2, 0x1000000};
+    private static final String[] fields = {"size", "accent", "panel", "lock", "group", "favorite", "shadow", "rgb", "opacity", "layer", "refresh"};
+    private static final int[] limits = {10, 7, 6, 1, COUNT, 1, 2, 0x1000000, 4, 3, 2};
     private static final int[][] options = new int[fields.length][COUNT];
     private static final int[] sizes = {100, 50, 60, 70, 80, 90, 110, 120, 130, 140, 150};
-    private static final int[] panels = {0, 0, 0x40111111, 0x80111111, 0xBF111111, 0xFF111111};
+    private static final int[] panels = {0, 0, 0x40111111, 0x80111111, 0xBF111111, 0xFF111111, 0xD4111111};
     private static int current = -1;
     public static int percent(int i) { return sizes[options[0][i]]; }
     public static int width(int i) { return (WIDTH[i] * percent(i) + 99) / 100; }
     public static int height(int i) { return (HEIGHT[i] * percent(i) + 99) / 100; }
-    public static int accent(int i) {
+    public static int opacity(int i) {return 100-options[8][i]*25;}
+    private static int tint(int i,int color) {
+        int alpha=(color>>>24)*opacity(i)/100;
+        return alpha==0?0:(color & 0x00ffffff) | (alpha<<24);
+    }
+    public static int accent(int i) {return tint(i,rawAccent(i));}
+    private static int rawAccent(int i) {
         if (options[7][i] != 0) return 0xFF000000 | (options[7][i] - 1);
         return INK[options[1][i] == 0 ? style[0] : options[1][i] - 1];
     }
-    public static int panel(int i) { return options[2][i] == 0 ? BG[style[1]] : panels[options[2][i]]; }
+    public static int gradientStart(){
+        if(current<0 || options[2][current]!=6)return 0;
+        int rgb=(rawAccent(current)&0x00fcfcfc)>>>2;
+        return tint(current,0xdf000000|rgb);
+    }
+    public static int panel(int i) { return tint(i,options[2][i] == 0 ? BG[style[1]] : panels[options[2][i]]); }
     public static boolean locked(int i) { return options[3][i] != 0; }
     public static int group(int i) { return options[4][i]; }
     public static boolean favorite(int i) { return options[5][i] != 0; }
@@ -322,6 +429,7 @@ public final class HudLayout {
         int next = Math.floorMod(value, limits[field] + 1);
         if (options[field][i] == next) return;
         options[field][i] = next;
+        if(field>=8) revision++;
         if (field == 0) layoutWidth = layoutHeight = -1;
     }
     public static void resize(int i, int value) {
@@ -329,19 +437,30 @@ public final class HudLayout {
         change(0, i, step == 10 ? 0 : step < 10 ? step - 4 : step - 5);
     }
 
-    // Render-thread scope. Default size never touches the matrix stack.
+    private static long entered, frameTime;
+    private static boolean transformed;
+    public static void startFrame(long now){
+        if(now-frameTime>500_000_000L)entered=now;
+        frameTime=now;
+    }
+    // One short entrance shared by all widgets. Skip animation in economy mode.
+
     public static void begin(net.minecraft.client.gui.GuiGraphicsExtractor g, int i, int x, int y) {
         current = i;
-        if (options[0][i] == 0) return;
+        long age=frameTime-entered;
+        float offset=entered!=0 && age<150_000_000L && motion() && !eco()
+            ? 4f*(1-age/150_000_000f)*(1-age/150_000_000f):0f;
+        transformed=options[0][i]!=0 || offset>0;
+        if(!transformed)return;
         float z = percent(i) * .01f;
-        g.pose().pushMatrix().translate(x, y).scale(z, z).translate(-x, -y);
+        g.pose().pushMatrix().translate(x, y+offset).scale(z, z).translate(-x, -y);
     }
     public static int lineWidth() { return current < 0 ? Integer.MAX_VALUE : WIDTH[current]; }
     public static int rightLimit(int x, int screen) {
         return current < 0 || options[0][current] == 0 ? screen : x + (screen - x) * 100 / percent(current);
     }
     public static void end(net.minecraft.client.gui.GuiGraphicsExtractor g) {
-        if (options[0][current] != 0) g.pose().popMatrix();
+        if (transformed) g.pose().popMatrix();
         current = -1;
     }
 

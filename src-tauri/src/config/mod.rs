@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub accounts: Vec<AuthAccount>,
     pub active_account: Option<String>,
     pub instances: Vec<Instance>,
+    #[serde(default)]
+    pub archived: Vec<Instance>,
     pub java_path: Option<String>,
     pub cosmetics: CosmeticsConfig,
     pub settings: LauncherSettings,
@@ -25,6 +27,7 @@ pub struct FrontendAppConfig {
     pub accounts: Vec<AuthAccountSummary>,
     pub active_account: Option<String>,
     pub instances: Vec<Instance>,
+    pub archived: Vec<Instance>,
     pub java_path: Option<String>,
     pub cosmetics: CosmeticsConfig,
     pub settings: LauncherSettings,
@@ -130,7 +133,7 @@ impl Default for KeybindConfig {
     fn default() -> Self {
         Self {
             menu: "key.keyboard.right.shift".to_string(),
-            free_camera: "key.keyboard.f5".to_string(),
+            free_camera: "key.keyboard.unknown".to_string(),
             fullbright: "key.keyboard.f6".to_string(),
             combo_counter_reset: "key.keyboard.r".to_string(),
         }
@@ -240,6 +243,44 @@ pub fn validate_instance(instance: &Instance) -> Result<()> {
     validate_keybind(&instance.keybinds.free_camera)?;
     validate_keybind(&instance.keybinds.fullbright)?;
     validate_keybind(&instance.keybinds.combo_counter_reset)?;
+    Ok(())
+}
+
+pub fn swap_profiles(config: &mut AppConfig, active: &str, archived: &str) -> Result<()> {
+    let a = config
+        .instances
+        .iter_mut()
+        .find(|p| p.id == active)
+        .ok_or_else(|| anyhow::anyhow!("Active profile changed"))?;
+    let b = config
+        .archived
+        .iter_mut()
+        .find(|p| p.id == archived)
+        .ok_or_else(|| anyhow::anyhow!("Archived profile changed"))?;
+    validate_instance(b)?;
+    std::mem::swap(a, b);
+    Ok(())
+}
+pub fn move_profile(config: &mut AppConfig, id: &str, restore: bool) -> Result<()> {
+    let (from, to) = if restore {
+        (&mut config.archived, &mut config.instances)
+    } else {
+        (&mut config.instances, &mut config.archived)
+    };
+    let index = from
+        .iter()
+        .position(|p| p.id == id)
+        .ok_or_else(|| anyhow::anyhow!("Profile not found"))?;
+    if to.len() >= MAX_INSTANCES {
+        bail!("Destination has reached the 64 profile limit")
+    }
+    if to.iter().any(|p| p.id == id) {
+        bail!("Duplicate profile ID")
+    }
+    if restore {
+        validate_instance(&from[index])?;
+    }
+    to.push(from.remove(index));
     Ok(())
 }
 
@@ -501,6 +542,7 @@ pub async fn cmd_get_config(app: AppHandle) -> Result<FrontendAppConfig, String>
             .collect(),
         active_account: config.active_account,
         instances: config.instances,
+        archived: config.archived,
         java_path: config.java_path,
         cosmetics: config.cosmetics,
         settings: config.settings,
@@ -650,6 +692,38 @@ mod instance_validation_tests {
         assert!(validate_instance(&instance).is_err());
     }
 
+    #[test]
+    fn swap_when_archive_and_active_full() {
+        let mut cfg = AppConfig::default();
+        for _ in 0..64 {
+            cfg.instances.push(Instance::default());
+            cfg.archived.push(Instance::default());
+        }
+        let a = cfg.instances[0].id.clone();
+        let b = cfg.archived[0].id.clone();
+        swap_profiles(&mut cfg, &a, &b).unwrap();
+        assert_eq!(cfg.archived[0].id, a);
+        assert_eq!(cfg.instances[0].id, b);
+    }
+    #[test]
+    fn archive_round_trip_preserves_identity_and_legacy_settings() {
+        let mut cfg = AppConfig::default();
+        let item = Instance::default();
+        cfg.instances.push(item.clone());
+        move_profile(&mut cfg, &item.id, false).unwrap();
+        assert!(cfg.instances.is_empty());
+        assert!(move_profile(&mut cfg, &item.id, false).is_err());
+        let mut cfg: AppConfig =
+            serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
+        move_profile(&mut cfg, &item.id, true).unwrap();
+        assert_eq!(cfg.instances, vec![item]);
+        let mut old = serde_json::to_value(cfg).unwrap();
+        old.as_object_mut().unwrap().remove("archived");
+        assert!(serde_json::from_value::<AppConfig>(old)
+            .unwrap()
+            .archived
+            .is_empty());
+    }
     #[test]
     fn rejects_duplicate_instance_ids() {
         let first = Instance::default();

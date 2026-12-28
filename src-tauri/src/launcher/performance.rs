@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 pub struct Performance {
     #[serde(default)]
     jfr: bool,
+    #[serde(default)]
+    battery: bool,
+    #[serde(default)]
+    distance: bool,
     preset: String,
     target: u16,
     backend: String,
@@ -43,6 +47,12 @@ impl Performance {
         if let Some(api) = backend {
             game.extend(["--graphicsBackend".into(), api.into()]);
         }
+        if self.battery && low_battery() {
+            jvm.push("-Dperch.battery=true".into());
+        }
+        if self.distance && self.target > 0 {
+            jvm.push("-Dperch.distance=true".into());
+        }
         if self.jfr {
             jvm.push("-Dperch.jfr=true".into());
         }
@@ -55,6 +65,22 @@ impl Performance {
     }
 }
 
+#[cfg(windows)]
+fn low_battery() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    // SAFETY: this API writes one fixed-size power status value.
+    let mut status = SYSTEM_POWER_STATUS::default();
+    unsafe {
+        GetSystemPowerStatus(&mut status) != 0
+            && status.ACLineStatus == 0
+            && status.BatteryLifePercent <= 25
+    }
+}
+#[cfg(not(windows))]
+fn low_battery() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +88,8 @@ mod tests {
     fn restricts_graphics_api_and_tuning_to_known_arguments() {
         let mut settings = Performance {
             jfr: true,
+            battery: false,
+            distance: true,
             preset: "balanced".into(),
             target: 144,
             backend: "vulkan".into(),
@@ -71,6 +99,7 @@ mod tests {
         assert!(jvm.is_empty() && game.is_empty());
         settings.apply("26.2", &mut jvm, &mut game).unwrap();
         assert!(jvm.contains(&"-Dperch.jfr=true".into()));
+        assert!(jvm.contains(&"-Dperch.distance=true".into()));
         assert_eq!(game, ["--graphicsBackend", "VULKAN"]);
         assert!(jvm.contains(&"-Dperch.target=144".into()));
         settings.preset = "unknown".into();

@@ -59,6 +59,7 @@ export interface AppConfig {
   accounts: AuthAccount[];
   active_account: string | null;
   instances: Instance[];
+  archived?: Instance[];
   java_path: string | null;
   cosmetics: CosmeticsConfig;
   settings: LauncherSettings;
@@ -82,6 +83,8 @@ export interface VersionManifest {
 }
 
 export interface LaunchOptions {
+  recovery?: boolean;
+  auto_memory?: boolean;
   performance?: ReturnType<typeof import('./hud').readPerformance>;
   instance_id: string;
   account_uuid: string;

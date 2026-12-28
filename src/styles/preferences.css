@@ -107,3 +107,19 @@
 }
 @media (prefers-reduced-motion:reduce) { .perch-opening { display:none; } }
 [data-pref-motion=true] .perch-opening { display:none; }
+:where(button, input, select, summary, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--lilac,#cabfff);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  :where(button, input, select, summary, a):focus-visible { outline: 3px solid Highlight; }
+  .settings-card, .settings-row { border: 1px solid CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html *, html *::before, html *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

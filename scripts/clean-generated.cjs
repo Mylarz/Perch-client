@@ -1,0 +1,55 @@
+const {execFileSync}=require('node:child_process');
+const files={
+  "mod/bin/main/blossom.mixins.json": "d910b63d64cd384922e310e49db54c215d74039d",
+  "mod/bin/main/com/blossom/client/BlossomClient.class": "3817da3ecd52227252e4063d2b244f664a92ee29",
+  "mod/bin/main/com/blossom/client/config/BlossomConfig$BlossomClient.class": "ef4fc198124ac7bdafa9578bc3006f341c417054",
+  "mod/bin/main/com/blossom/client/config/BlossomConfig.class": "05327d1b3170c301546a80f465898425b10cada6",
+  "mod/bin/main/com/blossom/client/cosmetics/CapeManager.class": "f4f01f3b31f3a07a3b379e2d8213a741858a1b2d",
+  "mod/bin/main/com/blossom/client/gui/BlossomMenuScreen.class": "5d7e8f00ee92ed98b64b6521f36c214c835110b6",
+  "mod/bin/main/com/blossom/client/mixin/AbstractClientPlayerEntityMixin.class": "15234556885908d61ea80c2f2118a73222551593",
+  "mod/bin/main/com/blossom/client/mixin/ClientPlayNetworkHandlerMixin.class": "06fa8e379a5b586dd8c368fca7e0a1b7b6435925",
+  "mod/bin/main/com/blossom/client/mixin/GameRendererMixin.class": "c5e1f6fd4112e2b90b70062c67e78866935c30ed",
+  "mod/bin/main/com/blossom/client/mixin/MouseMixin.class": "51e1e6523db96e8d68321b4ca79194c627f50393",
+  "mod/bin/main/com/blossom/client/mixin/PlayerEntityRendererMixin.class": "8e5218849b4e196d5d9191cfbed17660fcd680ba",
+  "mod/bin/main/com/blossom/client/modules/ComboCounter.class": "ec825fe02279c8d573296c89cbc19c4defb661bf",
+  "mod/bin/main/com/blossom/client/modules/CpsCounter.class": "8535f591609ce3e0ef22465f964dd08990ef51fc",
+  "mod/bin/main/com/blossom/client/modules/FpsTpsDisplay.class": "072bf7c260477bc544fbfdfb2cc064f94f3cf6b8",
+  "mod/bin/main/com/blossom/client/modules/FreeCamera.class": "9ab81518ad14b1529069c0b85032205286bb633e",
+  "mod/bin/main/com/blossom/client/modules/Fullbright.class": "1fb05c2c729d22b496ed1b9d3e4602227e6f79ad",
+  "mod/bin/main/com/blossom/client/modules/KeystrokesHud.class": "eebd23800e3b0e45af94890a2ecd8d93cac71d0f",
+  "mod/bin/main/com/blossom/client/modules/ReachDisplay.class": "d0943afbfe95fc0a2b835a272ff4451a7329f0ae",
+  "mod/bin/main/fabric.mod.json": "a7ac097727e2f92e7ffd27e88538d1028b63b712",
+  "mod/bin/out/blossom.mixins.json": "d910b63d64cd384922e310e49db54c215d74039d",
+  "mod/bin/out/com/blossom/client/BlossomClient.class": "2aae93fdcd3a3b0fa181de36012993cea46ca2f8",
+  "mod/bin/out/com/blossom/client/config/BlossomConfig$BlossomClient.class": "b28e917a3fcde08b92e3af8f5d29c0f6f0fbcece",
+  "mod/bin/out/com/blossom/client/config/BlossomConfig.class": "1098e5488f12f0c4cd16c47d00d6c3cca2308530",
+  "mod/bin/out/com/blossom/client/cosmetics/CapeManager.class": "14e3c589f65470ac2937f674abd4b9a8d17c2d9d",
+  "mod/bin/out/com/blossom/client/gui/BlossomMenuScreen.class": "6e88552a698bc9fe7b0c6a44f2275dced0dbfa9a",
+  "mod/bin/out/com/blossom/client/mixin/AbstractClientPlayerEntityMixin.class": "7551e1205779beb6778d1653b4466ca2a308dde2",
+  "mod/bin/out/com/blossom/client/mixin/ClientPlayNetworkHandlerMixin.class": "2139b29cad4d1c822b21748dc263e6685c77814e",
+  "mod/bin/out/com/blossom/client/mixin/GameRendererMixin.class": "5d3308b335def48e694f3023750647fb950292e2",
+  "mod/bin/out/com/blossom/client/mixin/MouseMixin.class": "7cc40e00d9a097f4434c07f45903159545a9e8cf",
+  "mod/bin/out/com/blossom/client/mixin/PlayerEntityRendererMixin.class": "06aae616d99015ef34e0de276f77a24bde863a0d",
+  "mod/bin/out/com/blossom/client/modules/ComboCounter.class": "9c6a97bae96d3bb164c192ee69ddeff542b393fd",
+  "mod/bin/out/com/blossom/client/modules/CpsCounter.class": "40b06c30465f0eb62a32c4ccce13eb641565b055",
+  "mod/bin/out/com/blossom/client/modules/FpsTpsDisplay.class": "ff4d5cd2b9cb0a63e55f7f02bf3528da4ed55a31",
+  "mod/bin/out/com/blossom/client/modules/FreeCamera.class": "e136f2424b95cf18a5dd8f174a8ccf4282b16b50",
+  "mod/bin/out/com/blossom/client/modules/Fullbright.class": "8273b30df23ae4769dac35caaf035d1ffea78a28",
+  "mod/bin/out/com/blossom/client/modules/KeystrokesHud.class": "7285a50d1c37eef4542a824b41748c08c4fc5d7d",
+  "mod/bin/out/com/blossom/client/modules/ReachDisplay$1.class": "7c21a90d98f0c1cd829f040a9b2d861ebc9af143",
+  "mod/bin/out/com/blossom/client/modules/ReachDisplay.class": "f43318ff4da6e3c70f1288b05e9b5d02d36f7c0e",
+  "mod/bin/out/fabric.mod.json": "a7ac097727e2f92e7ffd27e88538d1028b63b712",
+  "mod/blossom-client-mod.jar": "5b339141c144400b22ec883e3c44a98febb95781",
+  "mod/src-tauri/resources/blossom-client-mod.jar": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+  "src-tauri/gen/schemas/acl-manifests.json": "9b011a64700f16c9dcb8a49fe46c70b6cf993446",
+  "src-tauri/gen/schemas/capabilities.json": "9e26dfeeb6e641a33dae4961196235bdb965b21b",
+  "src-tauri/gen/schemas/desktop-schema.json": "f8718d6f98ed7a307c07f4cbf02e358811759e33",
+  "src-tauri/gen/schemas/windows-schema.json": "f8718d6f98ed7a307c07f4cbf02e358811759e33",
+  "src-tauri/resources/blossom-client-mod.jar": "5b339141c144400b22ec883e3c44a98febb95781"
+};
+const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+const tracked=git('ls-files','-s').split('\n');
+const staged=Object.fromEntries(tracked.map(line=>[line.split('\t')[1],line.split(' ')[1]]));
+const safe=Object.keys(files).filter(path=>staged[path]===files[path]);
+console.log(safe.length,'unmodified generated entries eligible for untracking. Local files stay on disk.');
+if(process.argv.includes('--untrack') && safe.length)git('rm','--cached','--',...safe);

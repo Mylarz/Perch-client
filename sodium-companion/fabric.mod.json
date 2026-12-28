@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "perch_sodium",
   "name": "Perch Sodium Companion",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "environment": "client",
   "description": "Adaptive Perch HUD scheduling for Sodium profiles. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "sodium": "*"
   },
   "contact": {
-    "homepage": "https://perchclient.github.io/",
-    "issues": "https://github.com/PerchClient/perchclient.github.io/issues"
+    "homepage": "https://github.com/Mylarz/blossom-client-releases",
+    "issues": "https://github.com/Mylarz/blossom-client-releases/issues"
   }
 }

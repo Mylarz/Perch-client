@@ -1,0 +1,13 @@
+// Run the HUD checks against the actual target's named development classes.
+sourceSets.test.java.srcDir('../tests/hud')
+configurations.testCompileOnly.extendsFrom(configurations.compileOnly)
+def suites=['modules.PerformanceChecks','CatalogChecks','modules.IslandChecks','modules.MapSurfaceChecks','gui.StudioChecks','modules.LibraryChecks']
+def checks=suites.collect { suite ->
+    tasks.register('verify'+suite.tokenize('.').last(),JavaExec){
+        dependsOn tasks.named('testClasses')
+        classpath=sourceSets.test.runtimeClasspath + configurations.testCompileClasspath
+        mainClass.set('com.blossom.client.'+suite)
+        enableAssertions = true
+    }
+}
+tasks.register('verifyPerchHud'){dependsOn checks}

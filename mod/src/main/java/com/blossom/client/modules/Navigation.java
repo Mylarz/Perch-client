@@ -15,34 +15,72 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 public final class Navigation {
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("perch-waypoints.properties");
+    private static Path file;
+    private static java.lang.ref.WeakReference<Object> lastLevel=new java.lang.ref.WeakReference<>(null);
+    private static void scope(Minecraft mc) {
+        if(mc.level!=null && mc.level==lastLevel.get()) return;
+        String id=WorldScope.id(mc);
+        Path next=id==null?null:FabricLoader.getInstance().getConfigDir().resolve("perch-waypoints-"+id+".properties");
+        if(!Objects.equals(next,file)) clear();
+        file=next;
+        lastLevel=new java.lang.ref.WeakReference<>(id==null?null:mc.level);
+    }
     private record Point(String name, String dimension, int x, int y, int z) {
         boolean inside(int a,int b,int c,String world) {
             return world.equals(dimension) && Math.abs(a-x)<=1 && Math.abs(b-y)<=2 && Math.abs(c-z)<=1;
         }
     }
-    private static final Point[] points = new Point[8];
+    private static final Point[] points = new Point[32];
     private static int selected;
     private static Point here, start, end;
     private static long began, result;
     private static boolean armed;
     private static String status = "Load saved points";
-    public static String label() { return "Slot "+(selected+1)+" / "+(points[selected]==null?"Empty":points[selected].name); }
+    public static String groupLabel(){return "Group "+(selected/8+1)+" of 4";}
+    public static void group(){selected=(selected+8)%points.length;confirm=false;pending=-1;}
+    public static String label() { return "Slot "+(selected%8+1)+" / "+(points[selected]==null?"Empty":points[selected].name); }
     public static String status() { return status; }
-    public static void next() { selected=(selected+1)%points.length; }
+    public static void next() { confirm=false; pending=-1; selected=selected/8*8+(selected+1)%8; }
     private static void enable(int number) {
         int i=HudCatalog.slot(number);
         if (!HudLayout.enabled(i)) HudLayout.toggle(i);
     }
     private static boolean confirm;
+    private static int pending=-1;
+    public static void nearest(){
+        if(here==null)return;
+        long best=Long.MAX_VALUE;
+        for(int i=0;i<points.length;i++){
+            Point p=points[i];
+            if(p==null||!here.dimension.equals(p.dimension))continue;
+            long x=p.x-here.x,y=p.y-here.y,z=p.z-here.z;
+            long d=x*x+y*y+z*z;
+            if(d<best && i/8==selected/8){best=d;selected=i;}
+        }
+        pending=-1;confirm=false;
+        status=best==Long.MAX_VALUE?"No points in dimension":"Nearest point selected";
+    }
+    public static void rename(){
+        Point p=points[selected];
+        if(p==null){status="Mark a point first";return;}
+        String text=Minecraft.getInstance().keyboardHandler.getClipboard().strip();
+        if(!text.matches("[\\p{L}0-9 _.-]{1,24}")){status="Use 1-24 letters or numbers";return;}
+        points[selected]=new Point(text,p.dimension,p.x,p.y,p.z);
+        confirm=false;pending=-1;status="Renamed. Save to keep";
+    }
     public static void mark() {
         confirm=false;
         if (here==null) return;
+        if(points[selected]!=null && pending!=selected){pending=selected;status="Mark again to replace";return;}
+        pending=-1;
         points[selected]=new Point("Point "+(selected+1),here.dimension,here.x,here.y,here.z);
         enable(98);
         status="Marked. Save to keep";
     }
-    public static void remove() { points[selected]=null; status="Cleared local slot"; }
+    public static void remove() {
+        confirm=false;
+        if(points[selected]!=null && pending!=selected+points.length){pending=selected+points.length;status="Clear again to remove";return;}
+        pending=-1;points[selected]=null; status="Cleared local slot"; }
     public static void gate(boolean first) {
         if (here==null) return;
         if (first) start=here; else end=here;
@@ -51,7 +89,9 @@ public final class Navigation {
         status=first?"Start set":"Finish set";
     }
     public static void save() {
-        if (Files.exists(FILE) && !confirm) { confirm=true; status="Press Save again to replace slots"; return; }
+        pending=-1;scope(Minecraft.getInstance());
+        if(file==null){status="Join a world first";return;}
+        if (Files.exists(file) && !confirm) { confirm=true; status="Press Save again to replace slots"; return; }
         confirm=false;
         Properties data=new Properties();
         for(int i=0;i<points.length;i++) {
@@ -59,23 +99,25 @@ public final class Navigation {
             if(p!=null) data.setProperty("point."+(i+1),p.name+","+p.dimension+","+p.x+","+p.y+","+p.z);
         }
         try {
-            Files.createDirectories(FILE.getParent());
-            Path tmp=Files.createTempFile(FILE.getParent(),"waypoints-",".tmp");
+            Files.createDirectories(file.getParent());
+            Path tmp=Files.createTempFile(file.getParent(),"waypoints-",".tmp");
             try {
                 try(var out=Files.newBufferedWriter(tmp)){data.store(out,"name,dimension,x,y,z");}
-                Files.move(tmp,FILE,StandardCopyOption.REPLACE_EXISTING);
-                status="Saved 8 slots";
+                Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);
+                status="Saved 4 groups";
             } finally { Files.deleteIfExists(tmp); }
         } catch(java.io.IOException e){status="Save failed";}
     }
     public static void load() {
+        pending=-1;scope(Minecraft.getInstance());
+        if(file==null){status="Join a world first";return;}
         confirm=false;
         try {
-            if(!Files.isRegularFile(FILE,LinkOption.NOFOLLOW_LINKS)||Files.size(FILE)>8192) {status="Check waypoint file";return;}
+            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>32768) {status="Check waypoint file";return;}
             Properties data=new Properties();
-            try(var in=Files.newBufferedReader(FILE)){data.load(in);}
-            Point[] replacement=new Point[8];
-            for(int i=0;i<8;i++){
+            try(var in=Files.newBufferedReader(file)){data.load(in);}
+            Point[] replacement=new Point[32];
+            for(int i=0;i<points.length;i++){
                 String value=data.getProperty("point."+(i+1));
                 if(value==null)continue;
                 String[] fields=value.split(",",-1);
@@ -87,11 +129,12 @@ public final class Navigation {
                 replacement[i]=new Point(fields[0],fields[1],x,y,z);
             }
             System.arraycopy(replacement,0,points,0,8);
-            status="Loaded 8 slots";
+            status="Loaded 4 groups";
         }catch(java.io.IOException|IllegalArgumentException e){status="Invalid waypoint file";}
     }
 
     static void update(Minecraft mc,long now) {
+        scope(mc);
         var p=mc.player;
         int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
         String key=mc.level.dimension().identifier().toString();
@@ -104,8 +147,8 @@ public final class Navigation {
         if(began!=0 && end.inside(x,y,z,key)) {result=now-began; began=0;}
     }
     static void clear() {
-        confirm=false; here=start=end=null; began=result=0; armed=false;
-        Arrays.fill(points,null); status="Load saved points";
+        pending=-1;lastLevel.clear();confirm=false; here=start=end=null; began=result=0; armed=false;
+        selected=0;Arrays.fill(points,null); status="Load saved points";
     }
     static String course(long now) {
         if (start==null || end==null) return "Set course in Library";
@@ -166,7 +209,13 @@ public final class Navigation {
             if (dimension!=null) surface.chunk(x,z,centerX,centerZ,scale);
         }
 
+        private long nextSample;
         void sample(Minecraft mc) {
+            if(!mc.isWindowActive()||mc.isPaused())return;
+            long time=System.nanoTime();
+            if(time<nextSample)return;
+            int pressure=Performance.pressure();
+            nextSample=time+(pressure>=2 || HudLayout.eco() || Performance.shaderPressure()?95_000_000L:0L);
             int x = Math.floorDiv(mc.player.getBlockX(), scale);
             int z = Math.floorDiv(mc.player.getBlockZ(), scale);
             int dx = x - centerX, dz = z - centerZ;
@@ -178,8 +227,10 @@ public final class Navigation {
                 centerZ = z;
             }
             int budget = Math.min(HudLayout.eco() ? 8 : 16, 16 - 4 * Performance.pressure());
+            if(Performance.shaderPressure())budget=Math.min(6,budget);
             if (!surface.refreshing()) budget = Math.max(2,budget / 2);
             for (int i = 0; i < budget; i++) {
+                if(i>0 && (i&3)==0 && System.nanoTime()-time>300_000L)break;
                 int k = surface.next();
                 int a = (centerX + k % SIDE - SIDE / 2) * scale;
                 int b = (centerZ + k / SIDE - SIDE / 2) * scale;

@@ -31,8 +31,32 @@ export async function renderSettingsPage() {
       <div class="pref-panels"></div>
     </div>
     <div id="native-settings">
+      <details class="settings-card" style="padding:16px">
+        <summary>Downloads and world backups</summary>
+        <p>Limits apply to asset and managed file transfers. Metadata and Java downloads are separate.</p>
+        <label>Combined bandwidth <select id="perch-bandwidth" class="input-field"></select></label>
+        <label>Parallel asset downloads <select id="perch-workers" class="input-field"></select></label>
+        <label>Recent backups per profile <select id="perch-retain" class="input-field"></select></label>
+        <p>Older backups move into the older folder on the next backup. No files are deleted and no space is reclaimed.</p>
+        <button id="apply-limits" class="btn btn-secondary">Apply limits</button>
+      </details>
+      <details class="settings-card" style="padding:16px">
+        <summary>Signed updates and rollback</summary>
+        <p>Download from GitHub and open the containing folder after verification. Includes release candidates. Close Perch and back up profiles before running setup. Earlier releases require the same signing certificate and version information.</p>
+        <button id="signed-new" class="btn btn-secondary">Get newer build</button>
+        <button id="signed-old" class="btn btn-secondary">Get previous build</button>
+        <p id="signed-result" role="status"></p>
+      </details>
       <p>Use Save Settings to apply Java, launch and Discord changes.</p>
-      <p>Privacy and terms at perchclient.github.io/privacy/ and perchclient.github.io/terms/. Licenses are in resources/THIRD-PARTY-NOTICES.txt inside your installation folder.</p>
+      <details class="settings-card" style="padding:16px">
+        <summary>About Perch 1.1.0 RC 1 · Privacy and support</summary>
+        <p>PerchClient project · Independent launcher for Minecraft Java Edition. A licensed account is required. Check server rules before using mods.</p>
+        <p>Profiles, preferences, screenshots and benchmarks stay on this computer unless you share them. Microsoft, Xbox and Minecraft services handle sign-in and ownership checks. Your login code is copied to the system clipboard when allowed. Never share a login code.</p>
+        <p>Game setup and mod browsing contact external download services including Mojang, Fabric and Modrinth. Remote images, Discord and optional integrations contact their respective providers when used.</p>
+        <p>Removing a profile keeps its files on disk. Archive and restore profiles under Instances. Installed mods run on your computer. Only use trusted sources.</p>
+        <p>Public bugs only · github.com/Mylarz/blossom-client-releases/issues. Never post account data, raw logs, addresses, screenshots with identifying details or profiler traces there.</p>
+        <p>Licenses · resources/THIRD-PARTY-NOTICES.txt inside your installation folder. Optional signed downloads contact GitHub. Installation is manual.</p>
+      </details>
       <div class="settings-card">
         <div class="settings-card-head">
           <div class="settings-head-icon">☕</div>
@@ -98,8 +122,30 @@ export async function renderSettingsPage() {
   `;
 
   mountPreferences(container);
+  const buttons=['signed-new','signed-old'].map(id=>document.getElementById(id) as HTMLButtonElement);
+  const status=document.getElementById('signed-result')!;
+  buttons.forEach((b,i)=>b.onclick=async()=>{
+    buttons.forEach(x=>x.disabled=true);
+    status.textContent='Checking release and signature…';
+    try{status.textContent=await invoke<string>('cmd_signed_update',{rollback:i===1,reveal:true});}
+    catch(e){status.textContent=String(e);}
+    finally{buttons.forEach(x=>x.disabled=false);}
+  });
   const javaPathInput = document.getElementById('java-path') as HTMLInputElement;
   javaPathInput.value = javaPath;
+  let limits={workers:16,bandwidth:0,retain:0};
+  try{limits={...limits,...JSON.parse(localStorage.getItem('perch.limits')||'{}')};}catch{}
+  for(const key of ['workers','bandwidth','retain'] as const){
+    const select=container.querySelector<HTMLSelectElement>('#perch-'+key)!;
+    for(const n of key==='workers'?[16,8,4,2]:key==='retain'?[0,3,5,10,20]:[0,2,5,10,25,50]){
+      select.add(new Option(n?String(n)+(key==='bandwidth'?' MiB/s':''):'Unlimited',String(n),false,n===limits[key]));
+    }
+    select.onchange=()=>{limits[key]=Number(select.value);};
+  }
+  container.querySelector<HTMLButtonElement>('#apply-limits')!.onclick=async()=>{
+    try{await invoke('cmd_local_limits',limits);localStorage.setItem('perch.limits',JSON.stringify(limits));showToast('Limits applied','success');}
+    catch(e){showToast(String(e),'error');}
+  };
   (document.getElementById('setting-close') as HTMLInputElement).checked = settings.close_on_launch;
   (document.getElementById('setting-discord') as HTMLInputElement).checked = settings.discord_rpc;
 

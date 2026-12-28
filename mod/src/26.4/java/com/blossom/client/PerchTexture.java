@@ -34,8 +34,19 @@ public final class PerchTexture extends TextureProvider2d {
         return new TextureContents(image,null);
     }
 
+    private NativeImage staging;
+    public NativeImage buffer() {
+        if (staging == null) staging = new NativeImage(width,height,false);
+        return staging;
+    }
+
+    public void closeBuffer() {
+        if (staging != null) staging.close();
+        staging = null;
+    }
+
     public synchronized void update(NativeImage image) {
-        try (image) {
+        if (image == staging) {
             image.getPixelBytes().get(rgba);
             if (manager.getTexture(id) instanceof TextureResources texture) {
                 image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(),texture.texture());

@@ -40,6 +40,28 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  assert.equal(profiles[1].disabled_mods.length,0)
  const build=(id,deps=[])=>({id,version_type:'release',loaders:['fabric'],game_versions:['26.1.2'],
     files:[f(id)],dependencies:deps.map(project_id=>({project_id,dependency_type:'required'}))})
+ const testInst={...a,custom_mods:['x','y']};
+ storage.set('perch.mod.x',JSON.stringify({filename:'alpha.jar',project:'alpha',version:'a1',dependencies:[{dependency_type:'incompatible',project_id:'beta'}]}))
+ storage.set('perch.mod.y',JSON.stringify({filename:'beta.jar',project:'beta',version:'b1',games:['1.21.8']}))
+ assert.equal(ctx.modWarnings(testInst).length,2)
+ assert.equal(ctx.modWarnings({...testInst,disabled_mods:['y']}).length,0)
+ storage.set('perch.mod.z',JSON.stringify({filename:'dependent.jar',project:'dependent',version:'c1',dependencies:[{dependency_type:'required',project_id:'beta'}]}))
+ const clone=ctx.compatibilityCopy({...testInst,custom_mods:['x','y','z']},'other')
+ assert.deepEqual(Array.from(clone.disabled_mods),['y','z'])
+ assert.equal(clone.game_dir,null)
+ assert.equal(ctx.modWarnings(clone).length,0)
+ assert.equal(testInst.disabled_mods,undefined)
+ const pin=build('p1'),file=pin.files[0]
+ file.url='https://cdn.modrinth.com/data/pinned/versions/p1/p1.jar'
+ file.hashes.sha512='a'.repeat(128);file.size=20
+ catalog.pinned=[pin]
+ const pack={formatVersion:1,game:'minecraft',dependencies:{minecraft:b.version,'fabric-loader':'0.18.5'},
+  files:[{path:'mods/p1.jar',downloads:[file.url],fileSize:20,hashes:{...file.hashes}}]}
+ assert.equal((await ctx.packPlan(b,pack)).get('pinned').id,'p1')
+ pack.files[0].hashes.sha512='b'.repeat(128)
+ await assert.rejects(ctx.packPlan(b,pack),/metadata/)
+ assert.equal(ctx.splitGroups(new Map([['a',pin]])),null)
+ assert.equal(ctx.splitGroups(new Map([['a',pin],['b',build('p2')]])).length,2)
  catalog.lib=[build('lib1',['root'])]
  const root=build('r1',['lib','lib'])
  assert.equal((await ctx.resolvePlan(b,'root',root)).size,2)
@@ -47,6 +69,11 @@ const f=name=>({filename:name+'.jar',url:'https://cdn.modrinth.com/data/test/'+n
  assert.deepEqual(Array.from(profiles[1].custom_mods),['cache/r1.jar','cache/lib1.jar'])
  await ctx.applyPlan(profiles[1],'root',{...build('r2',['lib']),date_published:'2026-01-01'})
  assert.equal(storage.get(ctx.rollbackKey(b,'root')),'r1')
+ catalog.root=[build('r2',['lib'])]
+ assert.match((await ctx.inspectDependencies(profiles[1])).join(' '),/lib1.jar · ready/)
+ assert.match((await ctx.inspectDependencies({...profiles[1],disabled_mods:['cache/lib1.jar']})).join(' '),/missing or disabled/)
+ catalog.root[0].dependencies.push({dependency_type:'incompatible',version_id:'lib1'})
+ assert.match((await ctx.inspectDependencies(profiles[1])).join(' '),/conflict/)
  catalog.root=[{...build('r3'),date_published:'2026-02-01'}]
  assert.equal((await ctx.availableUpdates(profiles[1])).get('root').id,'r3')
  assert.equal((await ctx.availableUpdates({...profiles[1],disabled_mods:['cache/r2.jar']})).size,0)
@@ -169,15 +196,19 @@ assert.equal(sample.tail,10)
 assert.equal(sample.p99,10)
 assert.equal(sample.low.toFixed(2),'52.63')
 const summary=bench.parseRun('frames,avg_fps,low_1,low_0_1,p50_ms,p99_ms\n1000,99.11,52.63,10,10,10')
-assert.equal(bench.medianRun([sample,summary,bench.parseRun('frame_ms\n100\n')]).fps,sample.fps)
+assert.throws(()=>bench.medianRun([sample,summary]))
+assert.equal(bench.medianRun([sample,sample,bench.parseRun('frame_ns\n100000000\n')]).fps,sample.fps)
 assert.throws(()=>bench.parseRun('frame_ms\n0\n'))
 assert.throws(()=>bench.parseRun('frame_ms\nNaN\n'))
 assert.throws(()=>bench.parseRun('slot,draws\n0,1\n'))
 console.log('Frame imports, invalid CSV rejection and median checks passed')
 const pmHeader='"Application",ProcessID,SwapChainAddress,MsBetweenPresents,MsGPUActive,Dropped\n'
-const capture=bench.parseRun(pmHeader+'"java,w",5,0xa,0,NA,0\n"java,w",5,0xa,10,5,0\n"java,w",5,0xa,10,NA,1\n"java,w",5,0xa,10,4,0\nother,9,0x1,40,9,0')
+const capture=bench.parseRun(pmHeader+'"javaw.exe",5,0xa,0,NA,0\n"javaw.exe",5,0xa,10,5,0\n"javaw.exe",5,0xa,10,NA,1\n"javaw.exe",5,0xa,10,4,0\nother,9,0x1,40,9,0')
 assert.equal(capture.fps,100)
-assert.equal(capture.gpu,4)
+assert.equal(capture.busy,4.5)
+assert.match(bench.frameHint(capture),/headroom/)
+assert.match(bench.frameHint({...capture,busy:9.5}),/resolution/)
+assert.equal(bench.frameHint({...capture,busy:undefined}),'')
 assert.equal(capture.dropped,1)
 assert.throws(()=>bench.parseRun(pmHeader+'game,1,x,10,1,0\ngame,1,y,15,2,0'))
 assert.throws(()=>bench.regressions(capture,sample))
@@ -187,3 +218,28 @@ const before={...sample,heap:500,startup:4000,stalls:0}
 assert.equal(bench.regressions(before,{...before,heap:601,startup:4501,stalls:2,low:1,p99:11,fps:85}).length,6)
 assert.equal(bench.regressions(before,before).length,0)
 console.log('PresentMon parsing, mixed source rejection and regression checks passed')
+const mixed=bench.parseRun('Application,ProcessID,SwapChainAddress,FrameTime,DisplayedTime,MsGPUBusy,MsCPUWait\nlauncher,7,x,5,NA,1,1\nlauncher,7,x,5,NA,1,1\nlauncher,7,x,5,NA,1,1\njavaw,9,y,20,20,9,2')
+assert.equal(mixed.fps,50)
+assert.equal(mixed.displayedFps,50)
+assert.equal(mixed.busy,9)
+assert.equal(mixed.cpuWait,2)
+assert.throws(()=>bench.parseRun('ProcessID,SwapChainAddress,FrameTime,FrameType\n1,x,8,Generated'))
+const period='10\n'.repeat(99)+'60\n'
+assert.equal(bench.regressions(bench.parseRun('frame_ms\n'+period),bench.parseRun('frame_ms\n'+period.repeat(3))).length,0)
+const history=Array.from({length:6},(_,i)=>['run-'+i+'.csv',
+ 'frames,avg_fps,low_1,low_0_1,p50_ms,p99_ms,jfr,backend_active,game,gpu_driver,target_fps,preset,scene,settings\n6000,100,80,40,9,'+(i<3?'10,false,Vulkan':'15,false,OpenGL')+',26.4.1,test,120,balanced,route1,1080p-12'])
+assert.equal(bench.historyReport(history).recommendation,'vulkan')
+assert.equal(bench.historyReport(history).calibrated,60)
+assert.equal(bench.historyReport(history.slice(0,2)).calibrated,0)
+for(const [a,b] of [['route1','route2'],['1080p-12','1080p-4'],['1080p-12','']]){
+  assert.equal(bench.historyReport(history.map(([f,s],i)=>[f,i<3?s:s.replace(a,b)])).recommendation,'')
+}
+assert.throws(()=>bench.regressions(bench.parseRun(history[0][1]),bench.parseRun(history[1][1].replace('route1','route2'))),/context/)
+assert.equal(bench.historyReport(history.slice(1)).recommendation,'')
+assert.equal(bench.historyReport(history.map(([file,s],i)=>[file,i===5?s.replace('test','other'):s])).recommendation,'')
+assert.equal(bench.diagnostics('frame_ns\n5000000').values[0],5)
+assert.match(bench.diagnostics('slot,draws,mean_cpu_us,total_cpu_ms,max_us,over_100us\n3,50,123,6,700,7').label,/slot 3/)
+console.log('Process selection, normalized stalls, diagnostics and graphics recommendations passed')
+const cross=Array.from({length:6},(_,i)=>[String(i),history[0][1].replace('scene,settings','scene,settings,perch_version').replace('6000,100,80',i<3?'6000,65,48':'6000,100,80')+(i<3?',1.1.0-beta.3':',1.1.0-beta.2')])
+assert.equal(bench.historyReport(cross).baseline,'1.1.0-beta.2')
+assert.ok(bench.historyReport(cross).flags.length)

@@ -36,7 +36,7 @@ public class MouseMixin {
         if (GameGui.screen(Minecraft.getInstance()) == null) com.blossom.client.modules.HudSignals.scroll(y);
     }
 
-    @Inject(method = "turnPlayer", at = @At("HEAD"), require = 1)
+    @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true, require = 1)
     private void onUpdateMouse(double elapsed, CallbackInfo ci) {
         com.blossom.client.modules.HudSignals.move(accumulatedDX, accumulatedDY);
         if (BlossomClient.freeCamera == null || !BlossomClient.freeCamera.isEnabled()) return;
@@ -49,5 +49,7 @@ public class MouseMixin {
         sens = sens * sens * sens * 8.0f;
 
         BlossomClient.freeCamera.updateLook(accumulatedDX, accumulatedDY, sens);
+        accumulatedDX=accumulatedDY=0;
+        ci.cancel();
     }
 }

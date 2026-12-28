@@ -19,6 +19,7 @@ using Forms = System.Windows.Forms;
 [assembly: AssemblyProduct("Perch Client")]
 [assembly: AssemblyCompany("Perch")]
 [assembly: AssemblyFileVersion(Package.Version)]
+[assembly: AssemblyInformationalVersion(Package.Version + "-rc.1")]
 
 internal static class Setup
 {
