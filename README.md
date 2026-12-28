@@ -149,7 +149,7 @@ The displays share the existing five updates per second. Music checks for a new 
 
 ## Development
 
-Use Node 24, Java 25, Gradle 9.5.1, Rust stable and the Windows Tauri toolchain. Run the following from the repository root.
+Use Node 24, Java 25, Gradle 9.8.0, Rust stable and the Windows Tauri toolchain. Run the following from the repository root.
 
 ```sh
 npm ci

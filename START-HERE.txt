@@ -18,7 +18,7 @@ Keep any old source folder and game backups separate from this folder.
    - Rust stable x64 MSVC from https://rustup.rs/
    - Standard Windows curl, tar and .NET Framework 4.x desktop tools.
 3. Double-click Build-Perch.cmd. Leave the console open. An internet connection
-   is needed for dependencies. The helper fetches Gradle 9.5.1 to a local
+   is needed for dependencies. The helper fetches Gradle 9.8.0 to a local
    build cache and checks its SHA-256 before extraction. It runs npm ci,
    tests, frontend compilation, 13 Fabric builds, Tauri and custom setup.
    A PowerShell alternative in this folder is .\Build-Perch.cmd

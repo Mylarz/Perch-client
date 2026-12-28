@@ -4,8 +4,8 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {execFileSync,spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
-const gradle='9.5.1';
-const digest='bafc141b619ad6350fd975fc903156dd5c151998cc8b058e8c1044ab5f7b031f';
+const gradle='9.8.0';
+const digest='bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c';
 function run(name,args,capture=false){
   return execFileSync(name,args,{cwd:root,encoding:'utf8',stdio:capture?'pipe':'inherit'});
 }
