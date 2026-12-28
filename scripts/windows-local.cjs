@@ -70,7 +70,6 @@ function main(){
   console.log('Building the 13 game targets and Windows setup. Keep this window open.');
   run(process.env.ComSpec||'cmd.exe',['/d','/c','npm run build:windows:local']);
   console.log('Local build completed. The output folder contains the setup file, checksum and unpacked application.');
-  spawnSync('explorer.exe',[path.join(root,'releases')],{timeout:3000});
 }
 module.exports={verified,check};
 if(require.main===module){

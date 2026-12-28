@@ -17,3 +17,37 @@ assert.throws(()=>checkRelease([{tag_name:tag,draft:true}]),/exists/);
 assert.throws(()=>checkRelease([{tag_name:'v1.1.0'}]),/newer/);
 assert.throws(()=>checkRelease([{tag_name:'v1.2.0'}]),/newer/);
 console.log('Version agreement, legacy upgrade, duplicate and downgrade checks passed');
+
+const { buildAndOpen } = require('../scripts/build-and-open.cjs');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'Perch test '));
+try {
+  const out = path.join(dir, 'Perch Setup.exe');
+  const build = () => ({out, bytes:data});
+  const never = () => assert.fail('Unexpected setup launch');
+  fs.writeFileSync(out, 'changed');
+  assert.throws(() => buildAndOpen(build, never, {}), /verification failed/);
+  assert.throws(() => buildAndOpen(() => { throw Error('build failed'); }, never, {}), /build failed/);
+  fs.writeFileSync(out, data);
+  buildAndOpen(build, never, {CI:'true'});
+  buildAndOpen(build, never, {PERCH_NO_OPEN:'1'});
+  let launches = 0;
+  const child = new EventEmitter();
+  let detached = false;
+  child.unref = () => { detached = true; };
+  buildAndOpen(build, (file, args, opts) => {
+    assert.equal(file, out);
+    assert.deepEqual(args, []);
+    assert.deepEqual(opts, {cwd:dir, detached:true, stdio:'ignore'});
+    launches++;
+    return child;
+  }, {});
+  child.emit('spawn');
+  assert.equal(launches, 1);
+  assert.ok(detached);
+} finally {
+  fs.rmSync(dir, {recursive:true, force:true});
+}
+console.log('Local installer auto-open checks passed');

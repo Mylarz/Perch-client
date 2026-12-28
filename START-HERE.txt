@@ -22,17 +22,18 @@ Keep any old source folder and game backups separate from this folder.
    build cache and checks its SHA-256 before extraction. It runs npm ci,
    tests, frontend compilation, 13 Fabric builds, Tauri and custom setup.
    A PowerShell alternative in this folder is .\Build-Perch.cmd
-4. Open releases, then the newest candidate-* folder.
+4. Setup opens automatically after a successful local build. Follow the prompts.
+   To reopen it, use the candidate-* path printed in the console under releases.
    Perch-Setup-1.1.0-rc.1-x64.exe is the custom installer.
    The adjacent .sha256 file holds its expected checksum.
    Perch-unpacked contains the app for a direct launch without installation.
    Keep the unpacked resources together with the executable. Perch uses your
    Windows profile for settings and saves. The unpacked folder is not a
    portable copy of your accounts, worlds or downloaded Minecraft data.
-5. The script does not publish or install anything for you. The resulting
+5. No release is published. You choose whether to install. The resulting
    setup is unsigned unless you provide a Windows code signing certificate.
-   Run the local installer on a test account before sharing. Close any running
-   Perch and game windows first. Follow TEST-CHECKLIST.md.
+   Close Perch and Minecraft before installing. Follow TEST-CHECKLIST.md.
+   Set PERCH_NO_OPEN=1 to build without opening setup.
 
 If the script stops, read the first error. Reopen the terminal after changing
 PATH. Check node -v, javac -version, cargo -V and rustc -vV. If JAVA_HOME is

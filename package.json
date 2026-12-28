@@ -9,7 +9,7 @@
     "build:ensure-jar": "node scripts/ensure-jar.cjs",
     "build:frontend": "tsc --noEmit && vite build",
     "build": "node scripts/notices.cjs && npm run build:mod && npm run build:ensure-jar && tsc --noEmit && vite build",
-    "build:windows:local": "node -e \"require('./scripts/publish-windows.cjs').buildLocal()\"",
+    "build:windows:local": "node scripts/build-and-open.cjs",
     "test:local": "node scripts/test-local.cjs",
     "cleanup:generated": "node scripts/clean-generated.cjs",
     "publish:windows": "node scripts/publish-windows.cjs",
