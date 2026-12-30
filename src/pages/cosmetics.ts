@@ -15,10 +15,10 @@ export async function renderCosmeticsPage() {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">Capes</h1>
-        <div class="page-subtitle">Choose a cape for each account.</div>
+        <div class="page-subtitle">Custom cape per account, rendered in-game via Fabric mixin</div>
       </div>
       <div class="empty-state">
-
+        <div class="empty-icon">✿</div>
         <div class="empty-title">No accounts added</div>
         <div class="empty-sub">Use the account button at the top to sign in.</div>
       </div>
@@ -29,14 +29,14 @@ export async function renderCosmeticsPage() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Capes</h1>
-      <div class="page-subtitle">Choose a cape for each account.</div>
+      <div class="page-subtitle">Custom cape per account, rendered in-game via Fabric mixin</div>
     </div>
 
     <div class="cosmetics-grid">
       <div style="display:flex;flex-direction:column;gap:16px">
         <div class="settings-card">
           <div class="settings-card-head">
-
+            <div class="settings-head-icon">◈</div>
             <div class="settings-head-title">Account</div>
           </div>
           <div class="settings-card-body">
@@ -51,7 +51,7 @@ export async function renderCosmeticsPage() {
 
         <div class="settings-card">
           <div class="settings-card-head">
-
+            <div class="settings-head-icon">🌸</div>
             <div class="settings-head-title">Cape Source</div>
           </div>
           <div class="settings-card-body">
@@ -72,9 +72,9 @@ export async function renderCosmeticsPage() {
               Choose local file
             </button>
 
-            <div style="margin-top:14px;padding:12px 14px;background:#ffffff04;
-              border:1px solid #ffffff17;border-radius:var(--radius-md)">
-              <div style="font-size:13px;font-family:var(--font-sans);color:var(--text-muted);line-height:1.9">
+            <div style="margin-top:14px;padding:12px 14px;background:rgba(168,85,247,0.04);
+              border:1px solid rgba(168,85,247,0.14);border-radius:var(--radius-md)">
+              <div style="font-size:10px;font-family:var(--font-mono);color:var(--text-muted);line-height:1.9">
                 <span style="color:var(--accent-bright);font-weight:700">Cape Requirements</span><br>
                 Format: PNG, transparent background<br>
                 Size: 64×32 px (classic) or 64×64 px<br>
@@ -145,32 +145,36 @@ export async function renderCosmeticsPage() {
   document.getElementById('btn-remove-cape')?.addEventListener('click', () => saveCape(true));
 }
 
-function createCapePlaceholder(message: string): HTMLElement {
+function createCapePlaceholder(iconText: string, message: string): HTMLElement {
   const placeholder = document.createElement('div');
   placeholder.className = 'cape-placeholder';
+
+  const icon = document.createElement('div');
+  icon.className = 'cape-ph-icon';
+  icon.textContent = iconText;
 
   const text = document.createElement('div');
   text.className = 'cape-ph-text';
   text.textContent = message;
 
-  placeholder.append(text);
+  placeholder.append(icon, text);
   return placeholder;
 }
 
 function renderCapePreviewContent(url: string | null): HTMLElement {
-  if (!url) return createCapePlaceholder('No cape set');
+  if (!url) return createCapePlaceholder('✿', 'No cape set');
 
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return createCapePlaceholder('Invalid image URL');
+    return createCapePlaceholder('✗', 'Invalid image URL');
   }
 
   const isHttps = parsed.protocol === 'https:';
   const isLocalAsset = parsed.protocol === 'asset:' && parsed.hostname === 'localhost';
   if (!isHttps && !isLocalAsset) {
-    return createCapePlaceholder('Only HTTPS images and local assets are supported');
+    return createCapePlaceholder('✗', 'Only HTTPS images and local assets are supported');
   }
 
   const image = document.createElement('img');
@@ -179,7 +183,7 @@ function renderCapePreviewContent(url: string | null): HTMLElement {
   image.src = parsed.href;
   image.addEventListener('error', () => {
     const parent = image.parentElement;
-    if (parent) parent.replaceChildren(createCapePlaceholder('Invalid image'));
+    if (parent) parent.replaceChildren(createCapePlaceholder('✗', 'Invalid image'));
   }, { once: true });
   return image;
 }

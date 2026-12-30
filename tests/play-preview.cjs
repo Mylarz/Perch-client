@@ -6,6 +6,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const read = file => fs.readFileSync(file, 'utf8')
 const home = stripTypeScriptTypes(fs.readFileSync('src/hud.ts', 'utf8').replace(/^export /gm, '') + '\n' + read('src/pages/home.ts').replace(/^import .*$/gm, '').replace(/^export /gm, ''))
+const mark = 'data:image/svg+xml;base64,' + fs.readFileSync('public/perch.svg').toString('base64')
 const page = read('index.html')
   .replace(/<link rel="stylesheet".*?>/, () => '<style>' + read('src/styles/index.css') + '</style>')
   .replace('<script type="module" src="/src/main.ts"></script>', () => `<script>
@@ -27,17 +28,15 @@ const page = read('index.html')
       document.documentElement.dataset.prefExtras = 'true'
       const expanded = getComputedStyle(recovery).display !== 'none'
       delete document.documentElement.dataset.prefExtras
-      const valid = original && expanded && rect('#btn-launch').bottom <= innerHeight - 28 &&
-        !document.querySelector('#page-home img,#page-home svg,#topbar img,#topbar svg') &&
-        getComputedStyle(document.querySelector('.flight')).backgroundImage === 'none' &&
-        document.querySelectorAll('#quick-list button').length === 3 &&
+      const valid = original && expanded && rect('.play-bottom').bottom <= innerHeight+1 &&
         rect('.top-tabs').right <= rect('.topbar-right').left &&
-        rect('.quick-profiles').right <= rect('.play-content').left &&
-        rect('#btn-launch').width >= 420 &&
+        rect('.play-controls').right <= rect('.play-rail').left+1 &&
+        rect('#btn-launch').width > innerWidth * .6 &&
         document.querySelector('#btn-launch').textContent === 'Play'
       parent.postMessage(valid ? 'passed' : 'failed', '*')
     })
   </script>`)
+  .replaceAll('/perch.svg', mark)
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'perch-preview-'))
 const html = path.join(dir,'index.html')
 fs.writeFileSync(path.join(dir,'play.html'),page)

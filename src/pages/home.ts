@@ -1,7 +1,7 @@
 import { historyReport } from '../benchmarks';
 import { showToast } from '../utils/toast';
 import { preferences } from '../preferences';
-import { actionLabel, modWarnings, presets, targets, backends, readPerformance, hasHud, hudRequirement } from '../hud';
+import { modWarnings, presets, targets, backends, readPerformance, hasHud, hudRequirement } from '../hud';
 import { invoke } from '@tauri-apps/api/core';
 import { appConfig, navigateTo } from '../main';
 import { editFromHome } from './instances';
@@ -94,37 +94,30 @@ export async function renderHomePage() {
   account = user?.uuid ?? '';
   root.innerHTML = `
     <section class="flight">
-      <aside class="quick-profiles" aria-label="Profiles">
-        <div class="profile-heading">
-          <h2>${actionLabel('Profiles')}</h2>
-          <button id="all-profiles">${actionLabel('Manage')}</button>
+      <div class="play-column">
+        <div class="play-hero">
+          <div class="orbit-art" aria-hidden="true"><img src="/perch.svg" alt=""></div>
+          <div class="play-details">
+            <div class="eyebrow" id="play-caption"></div>
+            <h1></h1>
+            <div class="play-tags"><span id="loader-name"></span><span id="ram-size"></span></div>
+          </div>
+          <div class="hero-tools">
+            <button id="perch-edit" title="Edit profile" aria-label="Edit profile">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+            </button>
+            <button id="profile-mods" aria-label="Manage mods">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
+              <span></span>
+            </button>
+          </div>
         </div>
-        <div id="quick-list"></div>
-        <button id="new-profile">${actionLabel('New profile')}</button>
-      </aside>
-      <div class="play-details">
-        <div class="play-content">
-          <div id="play-caption" role="status"></div>
-          <div class="selection">
-            <div class="profile-picker">
-              <h1></h1>
-              <select id="perch-profiles" aria-label="Switch profile"></select>
-            </div>
-            <button id="perch-edit">${actionLabel('Edit profile')}</button>
-          </div>
-          <dl class="play-tags">
-            <div><dt>${actionLabel('Minecraft version')}</dt><dd id="game-version"></dd></div>
-            <div><dt>Loader</dt><dd id="loader-name"></dd></div>
-            <div><dt>${actionLabel('Memory')}</dt><dd id="ram-size"></dd></div>
-          </dl>
-          <div class="profile-links">
-            <button id="profile-mods"><span></span></button>
-            <button id="rail-action" class="play-rail">${actionLabel('Modules')}</button>
-            <button id="open-performance">${actionLabel('Performance')}</button>
-          </div>
-          <div class="launch-options">
-            <label class="play-as">${actionLabel('Play as')} <select id="select-account" aria-label="Play as"></select></label>
-            <button id="perch-recovery" type="button" class="recovery-action">${actionLabel('Recovery launch')}</button>
+        <div class="play-controls">
+          <button id="btn-launch"></button>
+          <button id="perch-recovery" type="button" class="recovery-action">Recovery launch</button>
+          <div class="play-pickers">
+            <label class="profile-picker">Profile<select id="perch-profiles" aria-label="Switch profile"></select></label>
+            <label class="play-as">Account<select id="select-account" aria-label="Play as"></select></label>
           </div>
           <p id="perch-state" role="status"></p>
           <div id="progress-section" class="launch-progress" role="status">
@@ -132,9 +125,27 @@ export async function renderHomePage() {
             <div id="progress-label"></div>
             <div class="lp-bar"><div class="lp-fill" id="progress-fill"></div></div>
           </div>
-          <button id="btn-launch"></button>
+        </div>
+        <div class="play-bottom">
+          <button id="open-performance">
+            <span class="eyebrow">Performance</span>
+            <strong>Browse performance mods <span aria-hidden="true">↗</span></strong>
+          </button>
+          <div class="quick-profiles">
+            <button id="all-profiles">Profiles <span>Manage ↗</span></button>
+            <div id="quick-list"></div>
+          </div>
         </div>
       </div>
+      <aside class="play-rail">
+        <img src="/perch.svg" alt="">
+        <div class="rail-note">
+          <img src="/perch.svg" alt="">
+          <strong>Perch Client</strong>
+          <p id="perch-tip"></p>
+          <button id="rail-action"></button>
+        </div>
+      </aside>
     </section>`;
   const picker = root.querySelector<HTMLSelectElement>('#perch-profiles')!;
   const userSelect = root.querySelector<HTMLSelectElement>('#select-account')!;
@@ -152,41 +163,36 @@ export async function renderHomePage() {
     root.querySelector<HTMLSelectElement>('#perch-profiles')?.focus({preventScroll:true});
   }
   if (root.classList.contains('active')) selectModsProfile(selected);
-  root.querySelector('h1')!.textContent = current?.name ?? actionLabel('Welcome to Perch');
-  root.querySelector('#game-version')!.textContent = current?.version ?? '';
-  root.querySelector<HTMLElement>('.play-tags')!.hidden = !current;
-  root.querySelector<HTMLElement>('.play-as')!.hidden = users.length < 2;
+  root.querySelector('h1')!.textContent = current?.version ?? 'Welcome';
   root.querySelector('#loader-name')!.textContent = current?.loader ?? 'Minecraft';
   let automatic=false;
   try{automatic=!!current && localStorage.getItem('perch.autoMemory.'+current.id)==='true';}catch{}
-  root.querySelector('#ram-size')!.textContent = automatic?'Automatic':current ? (current.memory_mb % 1024 ? current.memory_mb + ' MB' : current.memory_mb/1024 + ' GB') : '';
-  root.querySelector('h1')!.title = current?.name ?? '';
+  root.querySelector('#ram-size')!.textContent = automatic?'Auto RAM':current ? current.memory_mb + ' MB' : 'Java Edition';
   picker.title = current?.name ?? 'Create your first profile';
   const performance = root.querySelector<HTMLButtonElement>('#open-performance')!;
   const rail = root.querySelector<HTMLButtonElement>('#rail-action')!;
   const fabric = current?.loader === 'Fabric';
   const bundled = current && hasHud(current.loader, current.version);
-  rail.title = bundled
-    ? 'Manage Perch modules for this profile.'
+  root.querySelector('#perch-tip')!.textContent = bundled
+    ? 'Open the in-game menu to move widgets and customize your HUD.'
     : hudRequirement;
-  rail.hidden = !bundled;
+  rail.textContent = bundled ? 'Modules ↗' : 'Profiles ↗';
   rail.onclick = () => {
     if (!bundled) return navigateTo('instances');
     selectModsProfile(selected, 'modules');
     navigateTo('mods');
   };
-  performance.hidden = !fabric;
+  if (!fabric) performance.querySelector('strong')!.textContent = 'Manage Fabric profiles ↗';
   performance.onclick = () => {
     if (!fabric) return navigateTo('instances');
     selectModsProfile(selected, 'performance');
     navigateTo('mods');
   };
   root.querySelector<HTMLButtonElement>('#all-profiles')!.onclick = () => navigateTo('instances');
-  const create = root.querySelector<HTMLButtonElement>('#new-profile')!;
-  create.onclick = () => editFromHome(null,choose);
-  create.hidden = !current;
   const list = root.querySelector<HTMLElement>('#quick-list')!;
-  for (const profile of profiles) {
+  const quick = [current, ...profiles.filter(p => p !== current).slice(0, 2)];
+  for (const profile of quick) {
+    if (!profile) continue;
     const row = document.createElement('button');
     const name = document.createElement('strong');
     const detail = document.createElement('small');
@@ -194,21 +200,12 @@ export async function renderHomePage() {
     detail.textContent = profile.loader + ' · ' + profile.version;
     row.append(name, detail);
     row.title = profile.name;
-    row.disabled = phase !== 'idle';
+    row.disabled = profile === current || phase !== 'idle';
     if (profile === current) row.setAttribute('aria-current', 'true');
-    row.onclick = () => {
-      if (profile === current) return;
-      const offset = list.scrollTop;
-      choose(profile.id);
-      root.querySelector<HTMLElement>('#quick-list')!.scrollTop = offset;
-      root.querySelector<HTMLElement>('#quick-list [aria-current]')?.focus({preventScroll:true});
-    };
+    row.onclick = () => choose(profile.id);
     list.append(row);
   }
-  if (!current) list.textContent = document.documentElement?.lang === 'de'
-    ? 'Erstelle ein Profil und wähle deine Version und Mods.'
-    : 'Create a profile to choose your Minecraft version and mods.';
-  list.querySelector<HTMLElement>('[aria-current]')?.scrollIntoView?.({block:'nearest'});
+  if (!current) list.textContent = 'Create a profile to get started.';
   profiles.forEach(p => picker.add(new Option([p.name, p.version, p.loader].join(' · '), p.id)));
   if (!profiles.length) picker.add(new Option('Your first profile', ''));
   picker.value = selected;
@@ -223,9 +220,8 @@ export async function renderHomePage() {
   summary.hidden = !current;
   summary.querySelector('span')!.textContent = files.length
     ? files.length + (files.length === 1 ? ' mod' : ' mods')
-    : actionLabel('Add mods');
+    : 'Add mods';
   if (enabled < files.length) summary.querySelector('span')!.textContent = enabled + '/' + files.length + ' enabled';
-  summary.setAttribute('aria-label', 'Manage mods, ' + summary.querySelector('span')!.textContent);
   summary.title = files.length ? 'Manage installed mods' : 'Browse mods';
   summary.onclick = () => {
     if (!current) return;
@@ -235,12 +231,11 @@ export async function renderHomePage() {
 
   function update() {
     const busy = phase !== 'idle';
-    create.disabled = performance.disabled = rail.disabled = summary.disabled = button.disabled = edit.disabled = busy;
-    list.querySelectorAll<HTMLButtonElement>('button').forEach(row => row.disabled = busy);
+    performance.disabled = rail.disabled = summary.disabled = button.disabled = edit.disabled = busy;
+    list.querySelectorAll<HTMLButtonElement>('button:not([aria-current])').forEach(row => row.disabled = busy);
     root.querySelector('#play-caption')!.textContent = phase === 'starting' ? 'Launching'
-      : phase === 'running' ? 'In game' : !current ? 'Perch Client' : !account ? 'Sign in to play'
+      : phase === 'running' ? 'In game' : !current ? 'Perch Client' : !user ? 'Sign in to play'
       : message ? 'Launch failed' : 'Ready to play';
-    root.querySelector('#play-caption')!.setAttribute('data-state', busy ? phase : message ? 'error' : current && account ? 'ready' : 'idle');
     picker.disabled = busy || profiles.length < 2;
     edit.hidden = !current;
     userSelect.disabled = busy || users.length < 2;
@@ -252,7 +247,7 @@ export async function renderHomePage() {
       ? 'Running' : !current ? 'Create profile' : !user ? 'Sign in' : message ? 'Retry' : 'Play';
     if(document.documentElement?.lang==='de'){
       button.textContent=phase==='starting'?'Startet…':phase==='running'?'Läuft':!current?'Profil erstellen':!user?'Anmelden':message?'Erneut versuchen':'Spielen';
-      root.querySelector('#play-caption')!.textContent=phase==='starting'?'Spiel startet':phase==='running'?'Im Spiel':!current?'Perch Client':!account?'Zum Spielen anmelden':message?'Start fehlgeschlagen':'Spielbereit';
+      root.querySelector('#play-caption')!.textContent=phase==='starting'?'Spiel startet':phase==='running'?'Im Spiel':!current?'Perch Client':!user?'Zum Spielen anmelden':message?'Start fehlgeschlagen':'Spielbereit';
     }
     progress.classList.toggle('visible', phase === 'starting');
   }
