@@ -54,9 +54,8 @@ export async function renderModsPage() {
         <div class="page-subtitle">Perch modules · Modrinth browser · installed mods</div>
       </div>
       <div class="empty-state">
-        <div class="empty-icon">◈</div>
-        <div class="empty-title">No instances found</div>
-        <div class="empty-sub">Create one in the Instances tab first.</div>
+        <div class="empty-title">No profiles found</div>
+        <div class="empty-sub">Create a profile under Profiles first.</div>
       </div>
     `;
     return;
@@ -171,7 +170,6 @@ function renderToggles(mods: ModConfig) {
       return `
         <div class="toggle-row">
           <div class="toggle-left">
-            <div class="toggle-icon-wrap">${meta.icon}</div>
             <div class="toggle-info">
               <div class="toggle-name">${meta.name}</div>
               <div class="toggle-desc">${meta.desc}</div>
@@ -448,18 +446,7 @@ function buildRow(hit: Hit, inst: Instance, installed: ReadonlyMap<string, strin
   if (hit.project_id === HOTWIRE) return hotwireCard(inst);
   const row = document.createElement('article');
   row.className = 'listing-row';
-  row.innerHTML = '<div class="mod-art"></div><div class="result-copy"><strong></strong><p></p><small></small></div>';
-  const art = row.querySelector<HTMLElement>('.mod-art')!;
-  art.textContent = hit.title.slice(0,1);
-  if (hit.icon_url?.startsWith('https://cdn.modrinth.com/')) {
-    const img = document.createElement('img');
-    img.loading = 'lazy';
-    img.alt = '';
-    img.referrerPolicy = 'no-referrer';
-    img.onerror = () => { art.textContent = hit.title.slice(0,1); };
-    img.src = hit.icon_url;
-    art.replaceChildren(img);
-  }
+  row.innerHTML = '<div class="result-copy"><strong></strong><p></p><small></small></div>';
   row.querySelector('strong')!.textContent = hit.title;
   row.querySelector('p')!.textContent = hit.description;
   row.querySelector('small')!.textContent = hit.downloads.toLocaleString() + ' downloads · License · ' + licenseLabel(hit.license);

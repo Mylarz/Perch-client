@@ -67,13 +67,13 @@ export async function renderInstancesPage() {
   const instances = appConfig?.instances ?? [];
   container.innerHTML = `
     <div class="page-header">
-      <h1 class="page-title">Instances</h1>
-      <div class="page-subtitle">Manage your Minecraft instances</div>
+      <h1 class="page-title">Profiles</h1>
+      <div class="page-subtitle">Manage your Minecraft versions, mods and memory.</div>
     </div>
     <div class="instance-grid" id="instance-grid">
       <button type="button" class="btn-new-instance" id="btn-new-instance">
         <span class="plus-icon">+</span>
-        <span>${actionLabel('New Instance')}</span>
+        <span>${actionLabel('New profile')}</span>
       </button>
     </div>
   `;
@@ -372,7 +372,7 @@ function openInstanceModal(existing: Instance | null, onSaved?: (id: string) => 
   `;
 
   const title = overlay.querySelector('#instance-modal-title')!;
-  title.textContent = actionLabel(existing ? 'Edit Instance' : 'New Instance');
+  title.textContent = actionLabel(existing ? 'Edit profile' : 'New profile');
 
   const nameInput = overlay.querySelector('#inst-name') as HTMLInputElement;
   nameInput.value = existing?.name ?? source?.label.slice(0,40) ?? '';
